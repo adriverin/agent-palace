@@ -95,7 +95,8 @@ Control daemon (Node, TypeScript)
    |-- Kanvas boards, read only
    |-- Chain ------------------------ planned agents, and what starts them
    |-- Control ---------------------- what an orchestrator may do
-   |-- Helper ----------------------- what any other agent may do: start the next one
+   |-- Helper ----------------------- handoffs for ordinary agents
+   |-- task-tools ------------------- project planning for both roles
    '------ WebSocket, own key ------- mcp.ts, started by the agent that uses it
 ```
 
@@ -126,7 +127,7 @@ interface ProviderAdapter {
 
 Capabilities belong to the session because the table in section 3 differs by how a session was started. The UI disables what a session cannot do and says why.
 
-`launch` and `attach` also take a tool server and extra instructions. Every agent gets three tools for starting the next one (phase 8). Only orchestrators get the tools to direct others, and only they get instructions.
+`launch` and `attach` also take a tool server and extra instructions. Ordinary agents can use the handoff tools (phase 8). Only orchestrators get the tools to direct others and the extra instructions. Both roles can use the dashboard planning tools.
 
 Every `AgentEvent` keeps the untouched provider payload in `raw`, so provider-specific features stay reachable.
 
@@ -201,8 +202,9 @@ This process can approve shell commands, so any web page that reaches it could t
 - Known limit: an agent that may run any command as you can also read the token, just as it can read your other files.
 - Check `Host` and `Origin` headers.
 - Reading changes runs `git` in the agent's folder, without the diff programs and file monitors that a repository can name. Known limit: content filters from the Git configuration, such as Git LFS, still run, as they do for any `git diff`.
-- An orchestrator gets a key of its own, which opens only the methods in `control.ts`: no approvals, no sign-in links, no settings. It is an agent, and text from other agents reaches it, so it could be talked into something. The limits are therefore in the daemon and not in its instructions.
-- Every other agent gets a key that opens only the three methods in `helper.ts`. It can start an agent in its own folder, with no more rights than its own ("ask about every step" is inherited), and at most three at a time. One that was started by an agent can only propose the next one. It cannot start what waits for the user's yes, nor what is not planned after it. The user can switch this off.
+- Agent keys give no access to approvals, sign-in links or settings. The daemon enforces these limits on every call. An orchestrator can direct agents through `control.ts`.
+- Both roles can call `list_tasks`, `create_task` and `create_subtask` when `planTasks` is on. The daemon checks the agent’s current project or the orchestrator’s scope on each request. An all-projects orchestrator must name an existing project when adding work. Only the user can edit or delete existing cards. Dependencies refer to subtask IDs under the same parent and never trigger a handoff.
+- Ordinary agents use `helper.ts` for handoffs. An agent can start another in its own folder, with no more rights than its own ("ask about every step" is inherited), and at most three at a time. One that was started by an agent can only propose the next one. It cannot start what waits for the user's yes, nor what is not planned after it. The user can switch this off independently of planning.
 - What one agent said is passed on to the next marked as information, after the prompt. That does not make a model immune to text that tries to direct it, so the permissions of the next agent are what counts.
 - An agent asks what it would ask in its own app. Claude starts in auto mode in a terminal, but in the mode that asks about everything when a program starts it. So the app passes `auto`, unless the user's own settings name a mode; a mode that a repository gives itself does not count if it asks less. If the settings cannot be read, it asks.
 - Claude's auto mode is Claude's decision, not the app's. What is shown is the mode that Claude reports, and only the user can switch it. When a conversation is resumed the app sets the mode again, because Claude forgets it when its process ends.

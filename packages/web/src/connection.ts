@@ -23,6 +23,7 @@ export interface State {
   link: 'connecting' | 'online' | 'offline' | 'locked';
   /** The files were updated while the app was running: this page can do more than the app behind it. */
   older?: boolean;
+  supportsSubtasks?: boolean;
   adapters: Adapter[];
   sessions: Map<string, Item>;
   inbox: Map<string, InboxItem>;
@@ -67,7 +68,7 @@ function deviceName(): string {
 /** Keeps a live copy of the daemon's state and reconnects by itself. */
 export class Connection {
   onOpened: (item: InboxItem) => void = () => {};
-  private state: State = { link: 'connecting', adapters: [], sessions: new Map(), inbox: new Map(), layout: new Map(), links: [], planned: new Map(), boards: new Map(), boardTasks: new Map(), briefs: new Map(), cardProblem: '', settings: { cardSummaries: false, autoSummaries: false, summariesBy: '', network: false, handOver: true }, tasks: [], devices: [], door: {} };
+  private state: State = { link: 'connecting', adapters: [], sessions: new Map(), inbox: new Map(), layout: new Map(), links: [], planned: new Map(), boards: new Map(), boardTasks: new Map(), briefs: new Map(), cardProblem: '', settings: { cardSummaries: false, autoSummaries: false, summariesBy: '', network: false, handOver: true, planTasks: true }, tasks: [], devices: [], door: {} };
   private listeners = new Set<() => void>();
   private watchers = new Map<string, Set<(e: AgentEvent) => void>>();
   private waiting = new Map<number, { res: (v: any) => void; rej: (e: Error) => void }>();
@@ -185,7 +186,7 @@ export class Connection {
     this.connecting = false;
     this.retry = 500;
     this.set({
-      link: 'online', older: !s.planned, adapters: s.adapters,
+      link: 'online', older: !s.planned, supportsSubtasks: !!s.supportsSubtasks, adapters: s.adapters,
       sessions: new Map(s.sessions.map((i: Item) => [i.session.key, i])), inbox: new Map(s.inbox.map((i: InboxItem) => [i.key, i])),
       layout: new Map(s.layout.map((p: Position) => [p.key, p])), links: s.links, planned: new Map((s.planned ?? []).map((p: Planned) => [p.key, p])),
       boards: new Map(s.boards.map((b: Board) => [b.path, b])), boardTasks: new Map(Object.entries(s.boardTasks)),

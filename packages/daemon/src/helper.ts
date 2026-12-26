@@ -1,10 +1,9 @@
-// What an ordinary agent may do here: see what comes after it, start that, or plan
-// something new. As with orchestrators, the limits are kept here and not in the
-// descriptions of the tools.
+// An ordinary agent can plan tasks in its own project and hand work on.
 import { finishedAt, NotPossible, type Session } from '@acc/core';
 import { shortId, taskKey } from './chain.ts';
 import type { Hub } from './hub.ts';
 import type { Planned } from './store.ts';
+import { taskTools } from './task-tools.ts';
 
 /** Agents that one agent may have at work or waiting of its own accord. */
 const most = 3;
@@ -31,7 +30,12 @@ export class Helper {
 
   private me(): Session {
     if (!this.hub.settings.handOver) throw new NotPossible('The user has switched this off. Say in your answer what should come next.');
-    return this.hub.sessions.get(this.self)!;
+    const s = this.hub.sessions.get(this.self);
+    if (!s) throw new NotPossible('This agent is no longer on the dashboard.');
+    return s;
+  }
+  get tasks() {
+    return taskTools(this.hub, this.self, null);
   }
   /** The lines that lead from it, or from its task, to something planned. */
   private following() {

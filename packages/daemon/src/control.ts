@@ -9,6 +9,7 @@ import { shortId } from './chain.ts';
 import { whenStarts } from './helper.ts';
 import type { Change, Hub } from './hub.ts';
 import type { Planned } from './store.ts';
+import { taskTools } from './task-tools.ts';
 
 /** Agents at work at the same time that one orchestrator may have started, and those that it may have planned. */
 const maxStarted = 5, maxPlanned = 10;
@@ -135,6 +136,10 @@ export class Control {
   }
 
   // --- tools --------------------------------------------------------------
+
+  get tasks() {
+    return taskTools(this.hub, this.self, this.scope);
+  }
 
   list() {
     this.news.clear();
@@ -288,6 +293,7 @@ export class Control {
 export const instructions = (scope: string) => `You are the orchestrator in the user's Agent Control Centre. You direct ${scope ? `the coding agents of the project "${scope}"` : "the user's coding agents in all projects"} on the user's behalf, with the tools of the "control_centre" server. Agents that you start with its start_agent have a card there; sub-agents of your own do not, so do not use those.
 
 - Begin with list_agents. Read an agent (read_agent) before you judge its work or change its direction.
+- When asked to structure a project, check list_tasks first. Use create_task for shared goals and create_subtask for the steps and their dependencies. Planning alone never calls for starting an agent.
 - Direct the agents rather than doing their work: leave code to them unless the user asks you to write it yourself.
 - An agent does not see this conversation. Give it one clear task with the context, the limits and the result you expect. Do not let two agents change the same files at the same time.
 - Prefer an agent that already knows the subject. Start new ones only when the work can really be split: each uses the user's plan limits.

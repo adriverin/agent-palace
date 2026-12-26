@@ -16,10 +16,10 @@ import { atWork, Chain, taskKey, type Plan } from './chain.ts';
 import { Helper } from './helper.ts';
 import { Limits, type Ages } from './limits.ts';
 import { retell } from './retell.ts';
-import type { Device, Link, Planned, Position, Store, Task } from './store.ts';
+import type { Device, Link, Planned, Position, Store, Subtask, Task } from './store.ts';
 
 export type { AgentBrief, Board, BoardTask, Brief, ProjectBrief, Settings };
-export type { ChangedFile, Changes, Device, FileDiff, Link, Plan, Planned, Position, Scope, Task, TaskDetail, TaskRef };
+export type { ChangedFile, Changes, Device, FileDiff, Link, Plan, Planned, Position, Scope, Subtask, Task, TaskDetail, TaskRef };
 /** `byAgent`: this agent edited the file with its own tools. Other changes may come from a command it ran, another agent or the user. */
 export type ReviewFile = ChangedFile & { byAgent: boolean };
 
@@ -486,7 +486,7 @@ export class Hub {
 
   // --- the tools of agents ----------------------------------------------
 
-  /** What an agent may do here, for the holder of its key: an orchestrator directs others, any other one can start the next. */
+  /** A ticket identifies who is calling. Each tool checks its own scope and settings. */
   control(ticket: string): Promise<Control | Helper> | null {
     const t = this.tickets.get(ticket);
     if (!t) return null;
@@ -535,6 +535,7 @@ export class Hub {
       briefs: Object.fromEntries(this.briefs),
       settings: this.settings,
       cardProblem: this.cards.problem,
+      supportsSubtasks: true,
       tasks: [...this.tasks.values()],
       devices: this.deviceList(),
     };
@@ -569,7 +570,7 @@ export class Hub {
     const { task, directs = null, project = directs === '' ? 'Orchestrator' : directs ?? undefined, name = directs === null ? undefined : 'Orchestrator', boardTask, startedBy, ...options } = { ...o, cwd: this.folder(o.cwd || (o.directs === undefined ? '' : this.folderFor(o.directs))) };
     if (boardTask) this.findTask(options.cwd, boardTask); // before anything starts
     this.allowed(adapterId, options.approvals);
-    const a = this.adapter(adapterId), helps = !!this.info && (directs !== null || this.settings.handOver);
+    const a = this.adapter(adapterId), helps = !!this.info && (directs !== null || this.settings.handOver || this.settings.planTasks);
     // Its tools can call before the launch is over.
     const ticket = randomBytes(24).toString('base64url'), known = Promise.withResolvers<string>();
     if (helps) this.tickets.set(ticket, { directs, key: known.promise });
@@ -621,11 +622,11 @@ export class Hub {
     return { ...(s.cwd ? { cwd: s.cwd } : {}), ...(a.setApprovals && s.approvals !== 'unknown' ? { approvals: s.approvals === 'user' ? 'ask' as const : 'automatic' as const } : {}), ...this.toolsOf(s) };
   }
   private toolsOf(s: Session): Extras {
+    if (!this.info || (s.directs === null && !this.settings.handOver && !this.settings.planTasks)) return {};
     let ticket = this.equipped.get(s.key);
     // It counts as its tools once they have called: a session that runs already does not get them.
-    if (!ticket && this.info && s.directs === null && this.settings.handOver) this.tickets.set((ticket = randomBytes(24).toString('base64url')), { directs: null, key: Promise.resolve(s.key) });
-    if (s.directs === null && !this.settings.handOver) ticket = undefined;
-    return ticket && this.info ? this.extras(ticket, s.directs) : {};
+    if (!ticket && s.directs === null) this.tickets.set((ticket = randomBytes(24).toString('base64url')), { directs: null, key: Promise.resolve(s.key) });
+    return ticket ? this.extras(ticket, s.directs) : {};
   }
   private settled(key: string) {
     if (this.changing.has(key)) throw new NotPossible('Its agent is being changed. Try again in a moment.');
@@ -868,13 +869,51 @@ export class Hub {
     this.dropTask(t);
     return name;
   }
-  /** Only the task goes. Its agents stay in the project. */
+  /** Editing one card never overwrites changes to the other cards or their positions. */
+  saveSubtask(project: string, name: string, change: Partial<Omit<Subtask, 'number'>>): string {
+    const task = this.task(project, name), cards = task.subtasks ?? [];
+    const old = cards.find((c) => c.key === change.key);
+    if (change.key !== undefined && !old) throw new NotPossible('This subtask no longer exists.');
+    const title = (change.title ?? old?.title ?? '').replace(/\s+/g, ' ').trim();
+    if (!title) throw new NotPossible('A subtask needs a title.');
+    const key = old?.key ?? `subtask:${randomBytes(12).toString('hex')}`;
+    const deps = [...new Set(change.deps ?? old?.deps ?? [])];
+    const byKey = new Map(cards.map((c) => [c.key, c]));
+    const pending = [...deps], seen = new Set<string>();
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (id === key) throw new NotPossible('These dependencies would create a cycle.');
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const before = byKey.get(id);
+      if (!before) throw new NotPossible('Choose a subtask from this task.');
+      pending.push(...before.deps);
+    }
+    const card: Subtask = {
+      key, number: old?.number ?? (cards.at(-1)?.number ?? 0) + 1, title, deps,
+      about: (change.about ?? old?.about ?? '').trim(), state: change.state ?? old?.state ?? 'todo',
+    };
+    this.saveTask({ ...task, subtasks: old ? cards.map((c) => c === old ? card : c) : [...cards, card] });
+    return key;
+  }
+
+  removeSubtask(project: string, name: string, key: string) {
+    const task = this.task(project, name), cards = task.subtasks ?? [];
+    if (!cards.some((c) => c.key === key)) throw new NotPossible('This subtask no longer exists.');
+    const subtasks = cards.filter((c) => c.key !== key).map((c) => ({ ...c, deps: c.deps.filter((id) => id !== key) }));
+    const at = this.layout.get(key);
+    this.saveTask({ ...task, subtasks, ...(!subtasks.length && at ? { x: at.x, y: at.y } : {}) });
+    this.unplace(key);
+  }
+
+  /** Only the task and its subtasks go. Its agents stay in the project. */
   removeTask(project: string, name: string) {
     const t = this.task(project, name);
     for (const s of this.workersOf(t)) {
       this.unplace(s.key);
       this.keep({ ...s, task: '' });
     }
+    for (const c of t.subtasks ?? []) this.unplace(c.key);
     this.chain.taskRemoved(project, name);
     this.dropTask(t);
   }
@@ -910,7 +949,8 @@ export class Hub {
   place(positions: Position[], tasks: Pick<Task, 'project' | 'name' | 'x' | 'y'>[] = [], fresh = false) {
     for (const { project, name, x, y } of tasks) { const t = this.tasks.get(taskId(project, name)); if (t) this.saveTask({ ...t, x: x!, y: y! }); }
     // Another page may still show a session that was just removed.
-    const known = positions.filter((p) => (this.sessions.has(p.key) || this.chain.planned.has(p.key)) && !(fresh && this.layout.has(p.key)));
+    const subtasks = new Set([...this.tasks.values()].flatMap((t) => t.subtasks?.map((c) => c.key) ?? []));
+    const known = positions.filter((p) => (this.sessions.has(p.key) || this.chain.planned.has(p.key) || subtasks.has(p.key)) && !(fresh && this.layout.has(p.key)));
     for (const p of known) this.layout.set(p.key, p);
     if (!known.length) return;
     this.store.place(known);

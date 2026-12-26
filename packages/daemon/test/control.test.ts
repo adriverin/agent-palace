@@ -171,6 +171,23 @@ test('server: the key of an orchestrator opens only its own tools', async () => 
   c.close();
 });
 
+test('an all-projects orchestrator chooses an existing project for each addition', async () => {
+  const { hub, adapter, server } = await boot();
+  await hub.launch('fake', { cwd: shop });
+  hub.addTask('site', 'Deploy');
+  const { ticket } = await lead(hub, adapter), c = await Client.connect({ port: server.port, token: ticket });
+  open.push(async () => c.close());
+  assert.deepEqual((await c.call('list_tasks')).projects.sort(), ['shop', 'site']);
+  await assert.rejects(c.call('create_task', { task: 'Deploy' }), /Choose a project/);
+  await assert.rejects(c.call('create_task', { project: 'typo', task: 'Deploy' }), /Choose a project/);
+  await c.call('create_task', { project: 'shop', task: 'Deploy' });
+  await c.call('create_subtask', { project: 'site', task: 'Deploy', title: 'Check DNS' });
+  assert.deepEqual((await c.call('list_tasks', { project: 'shop' })).tasks, [{ project: 'shop', task: 'Deploy', description: '', subtasks: [] }]);
+  assert.equal((await c.call('list_tasks', { project: 'site' })).tasks[0].subtasks[0].title, 'Check DNS');
+  hub.set({ planTasks: false });
+  await assert.rejects(c.call('create_task', { project: 'site', task: 'Release' }), /switched off dashboard/);
+});
+
 test('mcp: the tools work through the program that the agent starts, also after the app was restarted', async () => {
   const store = new Store(path.join(dir, 'b.db')), world = new FakeProvider(), first = await boot({ store, world });
   await first.hub.launch('fake', { cwd: shop, prompt: 'hello', name: 'Worker' });
@@ -179,10 +196,13 @@ test('mcp: the tools work through the program that the agent starts, also after 
   const mcp = new Mcp({ name: 'test', version: '1' });
   await mcp.connect(new StdioClientTransport({ command, args, env }));
   open.push(() => mcp.close());
-  assert.deepEqual((await mcp.listTools()).tools.map((t) => t.name), ['list_agents', 'read_agent', 'send_prompt', 'answer_question', 'interrupt_agent', 'start_agent', 'start_next', 'wait_for_agents', 'report_project']);
+  assert.deepEqual((await mcp.listTools()).tools.map((t) => t.name), ['list_agents', 'read_agent', 'send_prompt', 'answer_question', 'interrupt_agent', 'start_agent', 'start_next', 'wait_for_agents', 'report_project', 'list_tasks', 'create_task', 'create_subtask']);
   const call = async (name: string, a: object = {}) => { const r = await mcp.callTool({ name, arguments: a as any }); const { text } = (r.content as any)[0]; return { failed: !!r.isError, text: text as string }; };
   const { agents } = JSON.parse((await call('list_agents')).text);
   assert.equal(agents[0].name, 'Worker');
+  assert.equal((await call('create_task', { project: 'site', task: 'Release' })).failed, true);
+  await call('create_task', { task: 'Release' });
+  const { id } = JSON.parse((await call('create_subtask', { task: 'Release', title: 'Test' })).text);
   await call('send_prompt', { id: agents[0].id, text: 'say done' });
   assert.equal(JSON.parse((await call('read_agent', { id: agents[0].id, messages: 1 })).text).messages[0].text, 'done');
   assert.deepEqual(await call('send_prompt', { id: 'nobody', text: 'x' }), { failed: true, text: 'There is no agent "nobody". Use an id from list_agents.' });
@@ -199,4 +219,5 @@ test('mcp: the tools work through the program that the agent starts, also after 
   // The scripted agent stops with the app, and that is what the wait reports.
   assert.deepEqual([(await wait).failed, JSON.parse((await wait).text).stopped], [false, 'None of them is working.'], 'a wait survives a restart of the app');
   assert.equal(JSON.parse((await call('list_agents')).text).agents[0].name, 'Worker');
+  assert.equal(JSON.parse((await call('list_tasks')).text).tasks[0].subtasks[0].id, id);
 });

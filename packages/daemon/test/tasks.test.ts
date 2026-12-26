@@ -88,3 +88,34 @@ test('upgrade: tasks of agents become tasks, and nobody is asked because no mode
   assert.deepEqual(sessions.map((s) => s.approvals), ['unknown', 'automatic', 'user', 'unknown']);
   store.close();
 });
+
+test('subtasks and their dependencies belong to the main task, independent of agents', async () => {
+  const file = path.join(dir, 'subtasks.db'), first = await boot(file);
+  first.hub.addTask('p', 'Release');
+  first.hub.addTask('q', 'Release');
+  const save = first.hub.saveSubtask.bind(first.hub, 'p', 'Release');
+  assert.throws(() => save({ title: '  ' }), /needs a title/);
+  const api = save({ title: ' Update  API ', about: '  Keep v1. ' });
+  const ui = save({ title: 'Build UI', deps: [api, api] });
+  const test = save({ title: 'Test', deps: [ui] });
+  assert.throws(() => save({ key: api, deps: [test] }), /cycle/);
+  assert.throws(() => first.hub.saveSubtask('q', 'Release', { title: 'Other', deps: [api] }), /from this task/);
+  save({ key: api, state: 'done' });
+  first.hub.place([{ key: api, x: 16, y: 16 }, { key: ui, x: 352, y: 16 }]);
+  first.hub.editTask('p', 'Release', 'Launch', 'Go live');
+  await first.stop();
+  const { hub, stop } = await boot(file);
+  const cards = () => hub.tasks.get('p\nLaunch')!.subtasks!;
+  assert.equal(hub.sessions.size, 0);
+  assert.deepEqual(cards()[0], { key: api, number: 1, title: 'Update API', about: 'Keep v1.', state: 'done', deps: [] });
+  assert.deepEqual(cards()[1]!.deps, [api]);
+  assert.equal(hub.layout.get(api)?.x, 16);
+  hub.removeSubtask('p', 'Launch', api);
+  assert.deepEqual(cards()[0]!.deps, []);
+  assert.equal(hub.layout.has(api), false);
+  assert.throws(() => hub.saveSubtask('p', 'Launch', { key: api, title: 'Gone' }), /no longer exists/);
+  hub.removeTask('p', 'Launch');
+  assert.equal(hub.layout.has(ui), false);
+  assert.equal(hub.tasks.get('q\nRelease')?.subtasks, undefined);
+  await stop();
+});

@@ -72,7 +72,19 @@ export const migrations = [
    UPDATE tasks SET y = round(y * 240 / 208 / 16) * 16;`,
   // A conversation can go on with another agent. Its key stays, so the key no longer says who has it.
   `ALTER TABLE sessions ADD COLUMN earlier TEXT NOT NULL DEFAULT '[]';`,
+  // A task may have work planned before any sessions exist.
+  `ALTER TABLE tasks ADD COLUMN subtasks TEXT NOT NULL DEFAULT '[]';`,
 ];
+
+export interface Subtask {
+  key: string;
+  number: number;
+  title: string;
+  about: string;
+  state: 'todo' | 'doing' | 'review' | 'done';
+  /** Keys of other subtasks of the same task. */
+  deps: string[];
+}
 
 /** Something to get done in a project. Sessions belong to it by its name. */
 export interface Task {
@@ -81,7 +93,8 @@ export interface Task {
   /** What it is about, in the words of the user. Can be empty. */
   about: string;
   createdAt: number;
-  /** Where it is on the canvas while no agent works on it. */
+  subtasks?: Subtask[];
+  /** Where an empty task is on the canvas. */
   x?: number;
   y?: number;
 }
@@ -203,7 +216,7 @@ export class Store {
       boardTasks: this.db.prepare('SELECT * FROM board_tasks ORDER BY rowid').all().map((r: any) => ({ key: r.session_key as string, task: r.task_id ? { board: r.board, id: r.task_id } as TaskRef : null, named: r.named as string })),
       orchestrators: this.db.prepare('SELECT * FROM orchestrators').all().map((r: any) => ({ key: r.session_key as string, directs: r.directs as string, ticket: r.ticket as string })),
       briefs: this.db.prepare('SELECT * FROM briefs').all().map((r: any) => ({ subject: r.subject as string, brief: { body: JSON.parse(r.body), madeAt: r.made_at, by: r.made_by } as Brief })),
-      tasks: this.db.prepare('SELECT * FROM tasks').all().map((r: any): Task => ({ project: r.project, name: r.name, about: r.about, createdAt: r.created_at, ...(r.x === null || r.y === null ? {} : { x: r.x, y: r.y }) })),
+      tasks: this.db.prepare('SELECT * FROM tasks').all().map((r: any): Task => ({ project: r.project, name: r.name, about: r.about, ...(r.subtasks === '[]' ? {} : { subtasks: JSON.parse(r.subtasks) }), createdAt: r.created_at, ...(r.x === null || r.y === null ? {} : { x: r.x, y: r.y }) })),
       devices: this.db.prepare('SELECT * FROM devices ORDER BY added_at').all().map((r: any): Device & { key: string } => ({ id: r.id, key: r.key, name: r.name, addedAt: r.added_at, seenAt: r.seen_at })),
       settings: { ...defaults, ...Object.fromEntries(this.db.prepare('SELECT * FROM settings').all().map((r: any) => [r.name, JSON.parse(r.value)])) } as Settings,
       inbox: items.map((r): InboxItem => ({ key: r.key, sessionKey: r.session_key, kind: r.kind, title: r.title, detail: r.detail, openedAt: r.opened_at })),
@@ -267,7 +280,7 @@ export class Store {
     this.db.prepare('INSERT INTO tickets VALUES (?, ?) ON CONFLICT(session_key) DO UPDATE SET ticket = excluded.ticket').run(key, ticket);
   }
   saveTask(t: Task) {
-    this.db.prepare('INSERT INTO tasks (project, name, about, created_at, x, y) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(project, name) DO UPDATE SET about = excluded.about, x = excluded.x, y = excluded.y').run(t.project, t.name, t.about, t.createdAt, t.x ?? null, t.y ?? null);
+    this.db.prepare('INSERT INTO tasks (project, name, about, subtasks, created_at, x, y) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project, name) DO UPDATE SET about = excluded.about, subtasks = excluded.subtasks, x = excluded.x, y = excluded.y').run(t.project, t.name, t.about, JSON.stringify(t.subtasks ?? []), t.createdAt, t.x ?? null, t.y ?? null);
   }
   removeTask(t: Task) {
     this.db.prepare('DELETE FROM tasks WHERE project = ? AND name = ?').run(t.project, t.name);

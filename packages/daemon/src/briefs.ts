@@ -39,8 +39,10 @@ export interface Settings {
   network: boolean;
   /** Agents started here can start the one that comes next. */
   handOver: boolean;
+  /** Allow dashboard planning independently of starting other agents. */
+  planTasks: boolean;
 }
-export const defaults: Settings = { cardSummaries: true, autoSummaries: false, summariesBy: '', network: false, handOver: true };
+export const defaults: Settings = { cardSummaries: true, autoSummaries: false, summariesBy: '', network: false, handOver: true, planTasks: true };
 
 const text = { type: 'string' }, list = { type: 'array', items: text };
 const shape = (properties: Record<string, object>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });

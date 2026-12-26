@@ -369,7 +369,7 @@ test('mcp: the tools of an ordinary agent, and its key opens nothing else', asyn
   const mcp = new Mcp({ name: 'test', version: '1' });
   await mcp.connect(new StdioClientTransport({ command, args, env: { ...process.env, ...env } as Record<string, string> }));
   open.push(() => mcp.close());
-  assert.deepEqual((await mcp.listTools()).tools.map((t) => t.name), ['next_agents', 'start_next', 'start_agent']);
+  assert.deepEqual((await mcp.listTools()).tools.map((t) => t.name), ['next_agents', 'start_next', 'start_agent', 'list_tasks', 'create_task', 'create_subtask']);
   for (let i = 0; i < 50 && !hub.canStart(a); i++) await settle(20);
   assert.equal(hub.can(hub.sessions.get(a)!).startNext, true, 'it said hello');
   plan('Review', [a]);
@@ -378,8 +378,63 @@ test('mcp: the tools of an ordinary agent, and its key opens nothing else', asyn
   assert.equal((await call('start_agent', { prompt: 'say x', name: 'X' })).planned, true);
   assert.match(await call('start_agent', { prompt: '', name: 'X' }), /needs its prompt/);
   const c = await Client.connect({ port: server.port, token: env.ACC_TICKET! });
-  for (const m of ['snapshot', 'launch', 'respond', 'approvals', 'plan', 'start_planned', 'list_agents', 'send_prompt', 'login_link']) await assert.rejects(c.call(m, {}), { code: 'bad_request' }, m);
+  for (const m of ['snapshot', 'launch', 'respond', 'approvals', 'plan', 'start_planned', 'list_agents', 'send_prompt', 'login_link', 'add_task', 'rename_task', 'remove_task', 'save_subtask', 'remove_subtask']) await assert.rejects(c.call(m, {}), { code: 'bad_request' }, m);
   c.close();
+});
+
+test('mcp: an agent can structure its current project without starting anyone or editing existing cards', async () => {
+  const { hub, adapter, start, changes } = await boot(), server = await serve(hub, { port: 0, token: 'secret' });
+  open.push(() => server.close());
+  server.ready();
+  fs.writeFileSync(info, JSON.stringify({ port: server.port }));
+  hub.set({ handOver: false });
+  hub.addTask('shop', 'Research', { about: 'Background for the release' });
+  const a = await start('Planner', 'hang', { task: 'Research' });
+  assert.equal(adapter.given!.prompt, 'hang');
+  const mcp = new Mcp({ name: 'test', version: '1' });
+  await mcp.connect(new StdioClientTransport(adapter.given!.tools!));
+  open.push(() => mcp.close());
+  const call = async (name: string, args = {}) => {
+    const r = await mcp.callTool({ name, arguments: args }) as any;
+    if (r.isError) throw new Error(r.content[0].text);
+    return JSON.parse(r.content[0].text);
+  };
+  hub.addTask('site', 'Release');
+  const other = hub.saveSubtask('site', 'Release', { title: 'Private' });
+  assert.deepEqual(await call('list_tasks'), { projects: ['shop'], current_task: 'Research', tasks: [{ project: 'shop', task: 'Research', description: 'Background for the release', subtasks: [] }] });
+  for (const method of ['list_tasks', 'create_task', 'create_subtask']) {
+    await assert.rejects(call(method, { project: 'site', task: 'Release', title: 'Wrong project' }), /Choose a project/);
+  }
+  assert.deepEqual(await call('create_task', { task: '  Release ', description: ' Ship v2 ' }), { project: 'shop', task: 'Release' });
+  await assert.rejects(call('create_task', { task: 'release' }), /already/);
+  const add = (args = {}) => call('create_subtask', { task: 'release', title: 'Test', ...args });
+  await assert.rejects(add({ task: 'Unknown' }), /no task/);
+  await assert.rejects(add({ title: '  ' }), /needs a title/);
+  await assert.rejects(add({ blocked_by: [other] }), /from this task/);
+  await assert.rejects(add({ blocked_by: 'bad' }), /list of texts/);
+  await assert.rejects(add({ status: 'invalid' }), /must be one of/);
+  const build = await add({ title: 'Build', description: 'Compile v2', status: 'doing' });
+  const check = await add({ key: build.id, blocked_by: [build.id] });
+  assert.deepEqual((await call('list_tasks')).tasks[1], {
+    project: 'shop', task: 'Release', description: 'Ship v2', subtasks: [
+      { id: build.id, number: 1, title: 'Build', description: 'Compile v2', status: 'doing', blocked_by: [] },
+      { id: check.id, number: 2, title: 'Test', description: '', status: 'todo', blocked_by: [build.id] },
+    ],
+  });
+  assert.notEqual(build.id, check.id);
+  assert.ok(changes.some((c) => c.type === 'tasks' && c.tasks.some((t) => t.subtasks?.some((s) => s.key === check.id))));
+  assert.deepEqual([hub.sessions.size, hub.chain.planned.size, hub.sessions.get(a)!.task], [1, 0, 'Research']);
+  hub.edit(a, { project: 'site' });
+  const moved = await call('list_tasks');
+  assert.deepEqual(moved.projects, ['site']);
+  assert.equal(moved.current_task, undefined);
+  await assert.rejects(add({ project: 'shop' }), /Choose a project/);
+  await assert.rejects(call('start_agent', { prompt: 'say hi', name: 'Worker' }), /switched this off/);
+  hub.set({ planTasks: false });
+  await assert.rejects(call('list_tasks'), /switched off dashboard/);
+  await assert.rejects(add(), /switched off dashboard/);
+  await start('Without tools', 'hang');
+  assert.equal(adapter.given!.tools, undefined);
 });
 
 test('loops are found through tasks, too', () => {
