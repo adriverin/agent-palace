@@ -428,6 +428,24 @@ test('commands: shortening the conversation is a turn for the server, but no wor
   await adapter.stop();
 });
 
+test('models: those that Codex shows, and another one for a thread', async () => {
+  const { server, rec, adapter, id, set, params } = await commanded();
+  assert.deepEqual((await adapter.models()).map((m) => m.id), ['gpt-big', 'gpt-small'], 'not the hidden one');
+  set({});
+  await adapter.setModel(id, 'gpt-small');
+  assert.deepEqual(params('thread/settings/update'), { threadId: id, model: 'gpt-small', effort: 'low' }, 'it has no high reasoning');
+  set({ model: 'gpt-small', effort: 'low' });
+  assert.equal(rec.sessions.get(id)!.model, 'gpt-small');
+  await adapter.setModel(id, 'gpt-big');
+  assert.deepEqual(params('thread/settings/update'), { threadId: id, model: 'gpt-big' });
+  await adapter.setModel(id, 'of-another-maker');
+  assert.deepEqual(params('thread/settings/update'), { threadId: id, model: 'of-another-maker' });
+  assert.equal(server.calls('turn/start').length, 0);
+  server.on['thread/settings/update'] = () => { throw new Error('unknown model'); };
+  await assert.rejects(adapter.setModel(id, 'gpt-big'), /unknown model/);
+  await adapter.stop();
+});
+
 test('skills are listed with $, and go along when they are named', async () => {
   const { server, adapter, id, params } = await commanded(), skill = (name: string, enabled = true) => ({ name, description: `Long text about ${name}`, interface: { shortDescription: `About ${name}` }, path: `/skills/${name}/SKILL.md`, scope: 'user', enabled });
   server.on['skills/list'] = (p) => ({ data: [{ cwd: p.cwds[0], skills: [skill('pdf'), skill('off', false)] }] });

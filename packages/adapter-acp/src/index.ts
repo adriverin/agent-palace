@@ -2,7 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   NeedsConfirmation, NotPossible,
-  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type HistoryItem, type LaunchOptions, type ProviderAdapter, type SessionInfo, type StoredSession,
+  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type HistoryItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type SessionInfo, type StoredSession,
 } from '@acc/core';
 import { Rpc, RpcError, type Msg } from '@acc/core/rpc';
 import type { AcpAgent } from './agents.ts';
@@ -31,6 +31,8 @@ interface Open {
   instructions: string;
   /** Null until it has said which commands it has. */
   commands: Command[] | null;
+  /** What can be set for it, as the agent said last. */
+  options: unknown;
 }
 
 const protocolVersion = 1;
@@ -61,6 +63,7 @@ export class AcpAdapter implements ProviderAdapter {
   private known: any = null;
   /** What a session offered last. Without one, the agent does not say. */
   private offered: Command[] = [];
+  private choice: ModelChoice[] = [];
   private healthy = false;
   private stopped = false;
   private retry: NodeJS.Timeout | undefined;
@@ -156,7 +159,7 @@ export class AcpAdapter implements ProviderAdapter {
   private async session(cwd: string, enter: (a: Agent, listen: (id: string) => Open) => Promise<{ id: string; reply: any }>): Promise<string> {
     const agent = await this.begin(cwd);
     let id = '';
-    const open: Open = { agent, cwd, talk: new Transcript(cwd), busy: false, stopping: undefined, requests: new Map(), toldAt: 0, instructions: '', commands: null };
+    const open: Open = { agent, cwd, talk: new Transcript(cwd), busy: false, stopping: undefined, requests: new Map(), toldAt: 0, instructions: '', commands: null, options: null };
     let replaying = true;
     agent.rpc.onServer = (m) => {
       if (m.method === 'session/update' && m.params?.update?.sessionUpdate === 'available_commands_update') this.offered = open.commands = toCommands(m.params.update.availableCommands);
@@ -172,7 +175,7 @@ export class AcpAdapter implements ProviderAdapter {
       this.open.set(id, open);
       this.ours.add(id);
       this.closed.delete(id);
-      this.emit(id, { kind: 'info', info: { cwd, approvals: 'unknown', ...modelOf(entered.reply?.configOptions) } });
+      this.emit(id, { kind: 'info', info: { cwd, approvals: 'unknown', ...this.heardOptions(open, entered.reply?.configOptions) } });
       this.emit(id, { kind: 'connection', connection: 'live', attached: true });
       this.emit(id, { kind: 'execution', execution: 'idle' });
       if (open.talk.plan.length) this.emit(id, { kind: 'plan', steps: open.talk.plan });
@@ -252,7 +255,7 @@ export class AcpAdapter implements ProviderAdapter {
       const u = m.params.update;
       for (const body of o.talk.apply(u)) this.emit(id, body, m);
       if (u?.sessionUpdate === 'session_info_update' && u.title) this.emit(id, { kind: 'info', info: { name: u.title } }, m);
-      if (u?.sessionUpdate === 'config_option_update') this.emit(id, { kind: 'info', info: modelOf(u.configOptions) }, m);
+      if (u?.sessionUpdate === 'config_option_update') this.emit(id, { kind: 'info', info: this.heardOptions(o, u.configOptions) }, m);
       return this.stillThere(id, o, String(u?.sessionUpdate));
     }
     if (m.method === 'session/request_permission' && asks) {
@@ -376,6 +379,23 @@ export class AcpAdapter implements ProviderAdapter {
     return this.open.get(nativeId)?.commands ?? this.offered;
   }
 
+  /** The agent only says it for a session, and opening one just to ask would leave an empty conversation behind. */
+  async models({ nativeId = '' }: { nativeId?: string } = {}): Promise<ModelChoice[]> {
+    const own = this.open.get(nativeId);
+    return own ? toModels(own.options) : this.choice;
+  }
+  async setModel(id: string, model: string) {
+    const o = this.need(id), { configId, value } = findModel(o.options, model);
+    const reply = await o.agent.rpc.call('session/set_config_option', { sessionId: id, configId, value }).catch((e) => { throw e instanceof RpcError ? new NotPossible(`${this.name}: ${e.message}`) : e; });
+    this.emit(id, { kind: 'info', info: { model: value, ...this.heardOptions(o, reply?.configOptions) } });
+  }
+  private heardOptions(o: Open, options: unknown): SessionInfo {
+    if (!Array.isArray(options)) return {};
+    o.options = options;
+    this.choice = toModels(options);
+    return modelOf(options);
+  }
+
   capabilities(id: string): Capabilities {
     const o = this.open.get(id);
     if (o) return { send: o.busy ? no(oneAtATime) : yes, steer: no(oneAtATime), respond: yes, interrupt: yes, attach: no('Already attached.') };
@@ -402,11 +422,12 @@ function outcomeOf(stopReason: unknown): { outcome: 'completed' | 'interrupted' 
 
 const toCommands = (all: any): Command[] => (Array.isArray(all) ? all : []).filter((c) => typeof c?.name === 'string').map((c) => ({ name: `/${c.name.replace(/^\//, '')}`, about: String(c.description ?? ''), ...(c.input?.hint ? { hint: String(c.input.hint) } : {}) }));
 
-type Choice = { value: string; name?: string };
+type Choice = { value: string; name?: string; description?: string };
 function modelOption(options: any): { id: string; current: string; choices: Choice[] } | null {
   const o = (Array.isArray(options) ? options : []).find((x: any) => x?.category === 'model' && Array.isArray(x.options));
   return o ? { id: o.id, current: String(o.currentValue ?? ''), choices: o.options.flatMap((c: any) => c.options ?? [c]) } : null;
 }
+const toModels = (options: unknown): ModelChoice[] => (modelOption(options)?.choices ?? []).map((c) => ({ id: c.value, name: c.name || c.value, ...(c.description ? { about: c.description } : {}) }));
 const modelOf = (options: any): SessionInfo => {
   const m = modelOption(options);
   return m?.current ? { model: m.current } : {};

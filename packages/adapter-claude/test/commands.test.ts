@@ -84,6 +84,28 @@ test('the list: what Claude offers here, without what makes no sense, and withou
   await adapter.stop();
 });
 
+test('models: the list of the account, and another one for a conversation that runs', async () => {
+  const { adapter, rec, log } = await setup();
+  log.models = [
+    { value: 'default', resolvedModel: 'claude-opus-5-6', displayName: 'Default (recommended)', description: 'Opus 5.6' }, { value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus 5.6', description: 'For complex work' },
+    { value: 'claude-opus-5-5', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5', description: '', overflow: true },
+  ];
+  const wanted = [{ id: 'opus', name: 'Opus 5.6', about: 'For complex work', reported: 'claude-opus-5-6' }, { id: 'claude-opus-5-5', name: 'Opus 5.5', earlier: true }];
+  assert.deepEqual(await adapter.models(), wanted, 'without the default, which the settings of the user can change');
+  await adapter.models();
+  assert.deepEqual([log.all.length, log.closed, log.prompts, log.options.settings, log.options.settingSources], [1, 1, [], { disableAllHooks: true }, undefined]);
+  const id = await adapter.launch({ cwd: '/work', model: 'claude-opus-5-5' });
+  assert.equal(log.options.model, 'claude-opus-5-5');
+  await adapter.setModel(id, 'opus');
+  assert.deepEqual([log.model, rec.sessions.get(id)!.model], [['opus'], 'claude-opus-5-6'], 'called as Claude itself reports it');
+  await adapter.setModel(id, 'not-listed');
+  assert.equal(rec.sessions.get(id)!.model, 'not-listed');
+  await assert.rejects(adapter.setModel(id, 'refused'), /did not change the model: not allowed here/);
+  assert.equal(rec.sessions.get(id)!.model, 'not-listed');
+  await assert.rejects(adapter.setModel('unknown', 'opus'), /Attach/);
+  await adapter.stop();
+});
+
 test('limits: as Claude reports them, and as it mentions them with an answer', async () => {
   const reset = '2026-12-26T14:00:00Z', at = Date.parse(reset);
   const usage = { subscription_type: 'pro', rate_limits_available: true, rate_limits: { five_hour: { utilization: 22, utilization_precise: 21.6, resets_at: reset }, seven_day: { utilization: 100, utilization_precise: 99.7, resets_at: null }, seven_day_opus: null, model_scoped: [{ display_name: 'Opus', utilization: 5, resets_at: reset }] } } as any;

@@ -168,6 +168,18 @@ export interface Command {
   also?: string[];
 }
 
+/** A model that an agent can work with. */
+export interface ModelChoice {
+  /** What `launch` and `setModel` take. */
+  id: string;
+  name: string;
+  about?: string;
+  /** What a session says that it uses, where that is not the id: `opus` stands for `claude-opus-5-6`. */
+  reported?: string;
+  /** An earlier one, which the provider lists apart from the others. */
+  earlier?: true;
+}
+
 /** One limit of a plan. It is full again at `resetsAt`. */
 export interface Limit {
   /** The time it is for, such as `5 hours`, and the model if it is only for one. */
@@ -240,6 +252,10 @@ export interface ProviderAdapter {
    * it like any other text and does what the provider's own app would do.
    */
   commands?(o: { cwd: string; nativeId?: string }): Promise<Command[]>;
+  /** The models of this account, or of this session if it runs here. Empty if the agent does not say. Asking costs nothing of the plan. */
+  models?(o?: { nativeId?: string }): Promise<ModelChoice[]>;
+  /** Another model for a session that is attached, from its next step or turn on. */
+  setModel?(nativeId: string, model: string): Promise<void>;
   /** Asks the provider how much of the plan is used. It costs nothing of the plan. */
   usage?(): Promise<Usage>;
   /** The model behind `oneOff`, in words. */

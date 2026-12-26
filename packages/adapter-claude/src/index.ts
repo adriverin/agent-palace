@@ -4,10 +4,10 @@ import path from 'node:path';
 import { query, type Options, type PermissionResult, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import {
   NeedsConfirmation, NotPossible,
-  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type LaunchOptions, type ProviderAdapter, type Usage,
+  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Usage,
 } from '@acc/core';
 import { claudeCli, claudeEnv, toExecution, type ClaudeCli, type LiveAgent } from './cli.ts';
-import { Compaction, heardLimits, isAside, toCommands, toUsage } from './commands.ts';
+import { Compaction, heardLimits, isAside, toCommands, toModels, toUsage } from './commands.ts';
 import { listen, toAsk, translateHook, type Held, type Hook } from './hooks.ts';
 import { copyConversation } from './move.ts';
 import { Plan } from './plan.ts';
@@ -84,6 +84,8 @@ export class ClaudeAdapter implements ProviderAdapter {
   private brief = new Set<Query>();
   /** Its commands by folder. They hardly ever change, and asking takes a moment. */
   private listed = new Map<string, { at: number; commands: Promise<Command[]> }>();
+  /** Its models, which belong to the account and not to a folder. */
+  private offered: { at: number; models: Promise<ModelChoice[]> } | null = null;
   private used: Usage | null = null;
   /** When a hook last told us about a session. */
   private heardAt = new Map<string, number>();
@@ -506,6 +508,24 @@ export class ClaudeAdapter implements ProviderAdapter {
     this.listed.set(cwd, { at: Date.now(), commands });
     commands.catch(() => this.listed.delete(cwd));
     return commands;
+  }
+
+  /** With the user's own settings, because those can limit the choice. */
+  async models(): Promise<ModelChoice[]> {
+    if (this.offered && Date.now() - this.offered.at < 300_000) return this.offered.models;
+    const ask = async (q: Query) => toModels(await q.supportedModels()), own = [...this.owned.values()].find((s) => !s.closing);
+    const models = own ? inTime(ask(own.q)) : this.briefly(os.tmpdir(), { settings: { disableAllHooks: true }, settingsDelivery: 'initialize' }, ask);
+    const now = (this.offered = { at: Date.now(), models });
+    models.catch(() => { if (this.offered === now) this.offered = null; });
+    return models;
+  }
+
+  /** Claude reads it before its next step. It names the model itself at the beginning of the next turn. */
+  async setModel(id: string, model: string) {
+    const { q } = this.need(id);
+    await q.setModel(model).catch((e: Error) => { throw new NotPossible(`Claude did not change the model: ${e.message}`); });
+    const known = (await this.models().catch(() => [])).find((m) => m.id === model);
+    this.emit(id, { kind: 'info', info: { model: known?.reported ?? model } });
   }
 
   async usage(): Promise<Usage> {

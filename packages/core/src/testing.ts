@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { inboxChanges, type InboxItem } from './inbox.ts';
 import { readPassed, readSigned } from './signature.ts';
 import { applyEvent, newSession, type Session } from './state.ts';
-import { NeedsConfirmation, NotPossible, type AdapterHealth, type AdapterSink, type AgentEvent, type AgentEventBody, type Answer, type Capabilities, type Command, type Execution, type HistoryItem, type LaunchOptions, type ProviderAdapter, type Step, type StoredSession, type Usage } from './types.ts';
+import { NeedsConfirmation, NotPossible, type AdapterHealth, type AdapterSink, type AgentEvent, type AgentEventBody, type Answer, type Capabilities, type Command, type Execution, type HistoryItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Step, type StoredSession, type Usage } from './types.ts';
 
 interface Fake {
   cwd: string;
@@ -35,6 +35,7 @@ export class FakeAdapter implements ProviderAdapter {
   /** What is left of its plan. A text is why it cannot say. */
   plan: Omit<Usage, 'at'> | string | null = null;
   known: Command[] = [{ name: '/compact', about: 'Shorten the conversation to a summary' }, { name: '/usage', about: 'Show what is left of the plan', also: ['/cost'] }, { name: '/review', about: 'Look for mistakes in what is not committed', hint: '[what to review]' }];
+  offers: ModelChoice[] = [{ id: 'big', name: 'Big', about: 'For hard work', reported: 'fake-1' }, { id: 'small', name: 'Small', about: 'For quick answers', reported: 'fake-2' }, { id: 'old', name: 'Old', earlier: true }];
   private last = new Map<string, Execution>();
   private sink!: AdapterSink;
   private world: FakeProvider;
@@ -89,7 +90,7 @@ export class FakeAdapter implements ProviderAdapter {
     const id = randomUUID();
     this.world.sessions.set(id, { cwd: o.cwd, history: o.forkOf ? [...this.get(o.forkOf).history] : [], running: true, pending: null });
     this.attached.add(id);
-    this.emit(id, { kind: 'info', info: { cwd: o.cwd, model: o.model ?? 'fake-1' } });
+    this.emit(id, { kind: 'info', info: { cwd: o.cwd, model: this.reported(o.model) } });
     this.decide(id, o.approvals === 'automatic');
     this.emit(id, { kind: 'connection', connection: 'live', attached: true });
     this.emit(id, { kind: 'execution', execution: 'idle' });
@@ -202,6 +203,19 @@ export class FakeAdapter implements ProviderAdapter {
   async commands({ cwd }: { cwd: string }): Promise<Command[]> {
     this.asked.push(`commands ${cwd}`);
     return this.known;
+  }
+  /** Without a choice it is the first one, as if the user's settings said so. */
+  private reported(model = this.offers[0]?.id ?? 'fake-1') {
+    return this.offers.find((m) => m.id === model)?.reported ?? model;
+  }
+  async models(): Promise<ModelChoice[]> {
+    this.asked.push('models');
+    return this.offers;
+  }
+  async setModel(id: string, model: string) {
+    if (!this.attached.has(id)) throw new NotPossible('Attach to this session first.');
+    this.calls.push(`model ${model}`);
+    this.emit(id, { kind: 'info', info: { model: this.reported(model) } });
   }
   async usage(): Promise<Usage> {
     this.asked.push('usage');

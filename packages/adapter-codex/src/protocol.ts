@@ -21,6 +21,7 @@ export interface Model {
   /** What a thread calls it. */
   model: string;
   displayName: string;
+  description: string;
   hidden: boolean;
   supportedReasoningEfforts: { reasoningEffort: string }[];
   defaultReasoningEffort: string;
@@ -66,7 +67,7 @@ export const used = {
   ],
   /** Type name in the generated schema, and the fields read from it. */
   fields: {
-    Model: ['id', 'model', 'displayName', 'hidden', 'supportedReasoningEfforts', 'defaultReasoningEffort', 'serviceTiers'],
+    Model: ['id', 'model', 'displayName', 'description', 'hidden', 'supportedReasoningEfforts', 'defaultReasoningEffort', 'serviceTiers'],
     GetAccountRateLimitsResponse: ['rateLimits', 'rateLimitsByLimitId'],
     RateLimitSnapshot: ['limitId', 'limitName', 'primary', 'secondary', 'planType'],
     RateLimitWindow: ['usedPercent', 'windowDurationMins', 'resetsAt'],

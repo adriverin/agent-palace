@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import {
   NeedsConfirmation, NotPossible,
-  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type HistoryItem, type LaunchOptions, type ProviderAdapter, type StoredSession, type Usage,
+  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type HistoryItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type StoredSession, type Usage,
 } from '@acc/core';
 import { leftText } from '@acc/core/limits';
 import { Rpc, RpcError, type Msg, type Transport } from '@acc/core/rpc';
 import { connectSocket, readPages } from './client.ts';
-import { commands, findCommand, type Outcome, type Settings, type Thread as Target } from './commands.ts';
+import { commands, findCommand, setModel, type Outcome, type Settings, type Thread as Target } from './commands.ts';
 import { testedVersion, type Model, type RateLimits, type Skill, type Thread, type ThreadStatus } from './protocol.ts';
 import { requestKey, toApprovals, toExecution, toHistory, toLimits, toResponse, translate } from './translate.ts';
 
@@ -376,11 +376,24 @@ export class CodexAdapter implements ProviderAdapter {
     this.emit(id, { kind: 'message', id: `aside-${randomUUID()}`, role, text, aside: true });
   }
 
-  private async command(id: string, text: string, run: (t: Target) => Promise<Outcome>) {
+  /** Codex lists its models with the newest first. */
+  private async offered(rpc: Rpc): Promise<Model[]> {
+    return (await rpc.call('model/list', {})).data;
+  }
+  async models(): Promise<ModelChoice[]> {
+    return (await this.offered(await this.open())).filter((m) => !m.hidden).map((m) => ({ id: m.model, name: m.displayName, ...(m.description ? { about: m.description } : {}) }));
+  }
+  /** Codex reports the change itself. A turn that runs is finished with the model it began with. */
+  async setModel(id: string, model: string) {
+    await setModel(this.target(id), model);
+  }
+
+  /** What a command can see and do of one thread. */
+  private target(id: string): Target {
     const { rpc, f } = this.need(id);
-    const done = await run({
+    return {
       id, cwd: f.cwd, busy: !!f.turnId, now: f.now, context: f.context ? `${thousand(f.context.full)}${f.context.of ? ` of ${thousand(f.context.of)} tokens` : ' tokens'}` : '',
-      models: async () => (await rpc.call('model/list', {})).data,
+      models: () => this.offered(rpc),
       limits: async () => { const { limits } = await this.usage(); return limits.map((l) => `${l.name} ${leftText(l, Date.now())}`).join('; ') || 'no limits reported'; },
       call: async (method, params) => {
         // It can report the turn before it replies.
@@ -391,7 +404,10 @@ export class CodexAdapter implements ProviderAdapter {
           throw e instanceof RpcError ? new NotPossible(e.message) : e;
         });
       },
-    });
+    };
+  }
+  private async command(id: string, text: string, run: (t: Target) => Promise<Outcome>) {
+    const done = await run(this.target(id));
     if ('prompt' in done) return this.prompt(id, done.prompt);
     if ('works' in done) return done.unsaid ? this.emit(id, { kind: 'message', id: `aside-${randomUUID()}`, role: 'user', text }) : undefined;
     this.answer(id, text, 'user');

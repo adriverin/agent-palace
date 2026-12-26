@@ -1,7 +1,7 @@
 // Claude Code reads slash commands itself, also when it runs as a child of this app.
 // What is needed here is which ones there are, and which say nothing about the work.
-import type { SDKControlGetUsageResponse, SDKMessage, SDKRateLimitInfo, SlashCommand } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentEventBody, Command, Limit, Usage } from '@acc/core';
+import type { ModelInfo, SDKControlGetUsageResponse, SDKMessage, SDKRateLimitInfo, SlashCommand } from '@anthropic-ai/claude-agent-sdk';
+import type { AgentEventBody, Command, Limit, ModelChoice, Usage } from '@acc/core';
 
 /** Claude Code answers these itself, and does not write down that they were asked. No task was given, so none is finished. */
 const aside = /^\/(usage|cost|stats|context|compact|model|effort|fast|rename|name|config|settings|mcp|autocompact|output-style|reload-skills|reload-plugins|advisor|color|focus|list-agents|peers|skill-doctor|heapdump|usage-credits|extra-usage)(\s|$)/;
@@ -12,6 +12,15 @@ const useless = /^(_.*|clear|new|reset|color|focus|heapdump|workflow-launch-exec
 export const toCommands = (all: SlashCommand[]): Command[] =>
   all.filter((c) => !useless.test(c.name) && !/^(\(removed\)|Renamed to )/i.test(c.description)).map((c) => ({
     name: `/${c.name}`, about: c.description, ...(c.argumentHint ? { hint: c.argumentHint } : {}), ...(c.aliases?.length ? { also: c.aliases.map((a) => `/${a}`) } : {}),
+  }));
+
+/**
+ * `default` is left out: it is the default of the account, and the user's own settings can name
+ * another one. Choosing no model leaves that to Claude. `overflow` is not among the types of the SDK.
+ */
+export const toModels = (all: ModelInfo[]): ModelChoice[] =>
+  all.filter((m) => m.value !== 'default').map((m) => ({
+    id: m.value, name: m.displayName, ...(m.description ? { about: m.description } : {}), ...(m.resolvedModel && m.resolvedModel !== m.value ? { reported: m.resolvedModel } : {}), ...((m as { overflow?: boolean }).overflow ? { earlier: true as const } : {}),
   }));
 
 type Window = { utilization: number | null; utilization_precise?: number | null; resets_at: string | null } | null | undefined;

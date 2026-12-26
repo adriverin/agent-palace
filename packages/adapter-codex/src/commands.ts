@@ -35,8 +35,17 @@ const code = (s: string) => `\`${s}\``;
 const between = (t: Thread) => { if (t.busy) throw new NotPossible('Codex can do this when its turn is over. Interrupt it first, or wait.'); };
 const set = (t: Thread, change: object) => t.call('thread/settings/update', { threadId: t.id, ...change });
 
+const efforts = (m: Model | undefined) => m?.supportedReasoningEfforts.map((e) => e.reasoningEffort) ?? [];
+/** The level it reasons at now may not exist for another model. Then it is the usual one of that model. */
+const levelFor = (t: Thread, to: Model) => (t.now.effort && !efforts(to).includes(t.now.effort) ? to.defaultReasoningEffort : undefined);
+/** One that is not in the list is passed on as it is: Codex can be set up with models of other makers. */
+export async function setModel(t: Thread, name: string) {
+  const to = (await t.models()).find((m) => m.model === name || m.id === name), level = to && levelFor(t, to);
+  await set(t, { model: to?.model ?? name, ...(level ? { effort: level } : {}) });
+}
+
 async function model(t: Thread, args: string): Promise<Outcome> {
-  const every = await t.models(), all = every.filter((m) => !m.hidden), efforts = (m: Model | undefined) => m?.supportedReasoningEfforts.map((e) => e.reasoningEffort) ?? [];
+  const every = await t.models(), all = every.filter((m) => !m.hidden);
   const find = (w: string) => all.find((m) => [m.id, m.displayName].some((n) => n.toLowerCase() === w)) ?? (all.filter((m) => m.id.includes(w)).length === 1 ? all.find((m) => m.id.includes(w)) : undefined);
   const now = every.find((m) => m.model === t.now.model);
   if (!args) return { say: `This conversation uses ${code(t.now.model)}${t.now.effort ? ` with ${t.now.effort} reasoning` : ''}. Change it with ${code('/model <model> <reasoning>')}.\n\n| Model | Reasoning |\n|---|---|\n${all.map((m) => `| ${code(m.id)} | ${efforts(m).join(', ')} |`).join('\n')}` };
@@ -49,8 +58,7 @@ async function model(t: Thread, args: string): Promise<Outcome> {
   }
   const next = to ?? now;
   if (effort && next && !efforts(next).includes(effort)) throw new NotPossible(`${next.id} offers ${efforts(next).join(', ')}.`);
-  // The level it has now may not exist for the new model.
-  const level = effort ?? (to && t.now.effort && !efforts(to).includes(t.now.effort) ? to.defaultReasoningEffort : undefined);
+  const level = effort ?? (to && levelFor(t, to));
   await set(t, { ...(to ? { model: to.model } : {}), ...(level ? { effort: level } : {}) });
   return { say: `From the next prompt on it uses ${code(next?.id ?? t.now.model)}${level ?? t.now.effort ? ` with ${level ?? t.now.effort} reasoning` : ''}.` };
 }
