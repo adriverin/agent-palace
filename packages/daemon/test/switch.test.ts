@@ -81,6 +81,34 @@ test('an agent of another kind is told what was said, and the page shows one con
   await w.stop();
 });
 
+test('another model: for the next prompt of a conversation, also a stored one, and for the agent that goes on', async () => {
+  const boot = world(), w = await boot(), key = await w.hub.launch('claude', { cwd: dir, prompt: 'say one', model: 'small' });
+  assert.equal(w.s(key).model, 'fake-2');
+  assert.deepEqual((await w.hub.models({ key })).map((m) => m.id), ['big', 'small', 'old']);
+  assert.deepEqual((await w.hub.models({ adapter: 'codex' })).map((m) => m.id), ['big', 'small', 'old']);
+  await w.hub.send(key, 'say two');
+  assert.deepEqual([w.s(key).model, w.one.calls], ['fake-2', []], 'nobody chose, so nothing is set');
+  await w.hub.release(key);
+  await w.hub.send(key, 'say three', false, 'old');
+  assert.deepEqual([w.s(key).attached, w.s(key).model, w.s(key).said], [true, 'old', 'three']);
+
+  // The same conversation under another account, and an agent of another kind.
+  await w.hub.continueWith(key, 'claude-two', 'say four', 'small');
+  assert.deepEqual([w.s(key).adapterId, w.s(key).model, w.two.calls.at(-1)], ['claude-two', 'fake-2', 'model small']);
+  await w.hub.continueWith(key, 'codex', 'say five', 'old');
+  assert.deepEqual([w.s(key).adapterId, w.s(key).model, w.codex.given?.model], ['codex', 'old', 'old']);
+  await w.hub.continueWith(key, 'claude', 'say six');
+  assert.ok(!('model' in w.one.given!), 'without a choice it is the usual one');
+
+  // One that cannot do it is not sent the prompt either.
+  const other = await w.hub.launch('codex', { cwd: dir, prompt: 'say x' });
+  Object.assign(w.codex, { setModel: undefined });
+  assert.equal(w.hub.snapshot().adapters.find((a) => a.id === 'codex')!.canModel, false);
+  await assert.rejects(w.hub.send(other, 'say y', false, 'old'), /only be chosen in its own settings/);
+  assert.equal(w.s(other).said, 'x');
+  await w.stop();
+});
+
 test('what the agent before still reports is no news, and past conversations lead to the card', async () => {
   const w = await world()();
   const key = await w.hub.launch('codex', { cwd: dir, prompt: 'say one' }), old = w.s(key).nativeId;

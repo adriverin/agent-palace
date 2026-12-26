@@ -58,6 +58,11 @@ test('limits are read again after turns, and while a page is open', async () => 
   assert.deepEqual((await c.call('commands', { key })).map((x: any) => x.name), ['/compact', '/usage', '/review']);
   assert.equal((await c.call('commands', { adapter: 'codex', cwd: dir })).length, 3);
   await assert.rejects(c.call('commands', { adapter: 'codex', cwd: '/nowhere' }), /Not a folder/);
+  assert.deepEqual([(await c.call('models', { key })).length, (await c.call('models', { adapter: 'codex' }))[1].id], [3, 'small']);
+  await assert.rejects(c.call('models', {}), /"adapter" must be text/);
+  await c.call('send', { key, text: 'say on', model: 'small' });
+  assert.equal(t.hub.sessions.get(key)!.model, 'fake-2');
+  await assert.rejects(c.call('send', { key, text: 'say on', model: 1 }), /"model" must be text/);
   c.close();
   await pause(30);
   assert.equal(t.hub.clients.size, 0);

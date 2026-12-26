@@ -228,8 +228,8 @@ export class FakeAdapter implements ProviderAdapter {
   /** One line for each agent in the question. */
   async oneOff(question: string): Promise<unknown> {
     this.calls.push(`oneOff ${question}`);
-    const agents = [...question.matchAll(/<agent id="(\w+)" name="([^"]*)"/g)].map((m) => ({ id: m[1], goal: `Finish ${m[2]}`, progress: `${m[2]} is under way.`, next: 'Go on.', stage: 'building' }));
-    return { agents, ...(question.includes('- headline:') ? { project: { headline: 'Under way', status: `${agents.length} agents are at work.`, watch: [], next: ['Look at the results'] } } : {}) };
+    const agents = [...question.matchAll(/<agent id="(\w+)" name="([^"]*)"/g)].map((m) => ({ id: m[1], title: `About ${m[2]}`, goal: `Finish ${m[2]}`, progress: `${m[2]} is under way.`, next: 'Go on.', stage: 'building' }));
+    return { agents, ...(question.includes('- headline:') ? { project: { headline: 'Under way', status: `${agents.length} agents are at work.`, watch: [], next: ['Look at the results'], ...(question.includes('- story:') ? { story: ['It began with a first commit.', `Then ${(question.match(/^\S+ (?:agent|commit)\b/gm) ?? []).length} steps followed.`] } : {}) } } : {}) };
   }
   capabilities(id: string): Capabilities {
     const ok = { ok: true } as const;

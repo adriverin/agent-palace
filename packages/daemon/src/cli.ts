@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { knownAgents } from '@acc/adapter-acp';
 import { apply, plan, settingsFile } from '@acc/adapter-claude';
-import { leftText, type Command, type Session } from '@acc/core';
+import { chosenTask, codeOf, leftText, type Command, type Session } from '@acc/core';
 import { Client } from './client.ts';
 import { accounts, appHome, hookSocket, setAgent, setUp } from './config.ts';
 import type { Planned } from './hub.ts';
-import type { Link } from './store.ts';
+import type { Link, Task } from './store.ts';
 
 const usage = `npm run acc -- <command>
 
@@ -45,7 +45,7 @@ const usage = `npm run acc -- <command>
   hooks [--full]                    whether your Claude terminals report here, and what installing would change
   hooks install | uninstall [account]  changes that account's Claude settings, or all of them
 
-  <session> and <planned> are any unique part of its key or name.`;
+  <session> and <planned> are its code, such as UTG-02, or any unique part of its key or name.`;
 
 const [command = 'help', ...rest] = process.argv.slice(2);
 const valued = ['--model', '--name', '--task', '--fork', '--project'];
@@ -77,18 +77,20 @@ if (command === 'hooks' || command === 'agents') {
 }
 
 const c = await Client.local().catch(() => fail('The daemon is not running. Start it with: npm run daemon'));
-type Snapshot = { adapters: any[]; sessions: { session: Session }[]; inbox: any[]; planned: Planned[]; links: Link[]; briefs: Record<string, { body: any; madeAt: number; by: string }> };
+type Snapshot = { adapters: any[]; sessions: { session: Session }[]; inbox: any[]; planned: Planned[]; links: Link[]; tasks: Task[]; briefs: Record<string, { body: any; madeAt: number; by: string }> };
 const snap: Snapshot = await c.call('snapshot');
 const all = snap.sessions.map((s) => s.session);
 
+const code = (of: Session | Planned) => codeOf(of, snap.tasks), isCode = (of: Session | Planned, part: string) => code(of) !== '' && code(of) === part.toUpperCase();
 /** Its agent may have changed since it got its key. */
 const who = (s: Session) => `${s.adapterId}/${s.nativeId}`;
 function find(part = ''): Session {
-  const hits = part ? all.filter((s) => s.key.includes(part) || who(s).includes(part) || s.name.toLowerCase().includes(part.toLowerCase())) : [];
+  // The same code can be in use in several projects.
+  const named = part ? all.filter((s) => isCode(s, part)) : [], hits = named.length ? named : part ? all.filter((s) => s.key.includes(part) || who(s).includes(part) || s.name.toLowerCase().includes(part.toLowerCase())) : [];
   return hits.length === 1 ? hits[0]! : fail(hits.length ? `"${part}" matches ${hits.length} sessions:\n${hits.map((h) => `  ${h.key}  ${h.name}`).join('\n')}` : `No session matches "${part}".`);
 }
 function findPlanned(part = ''): Planned {
-  const hits = part ? snap.planned.filter((p) => p.key.includes(part) || p.name.toLowerCase().includes(part.toLowerCase())) : [];
+  const hits = part ? snap.planned.filter((p) => isCode(p, part) || p.key.includes(part) || p.name.toLowerCase().includes(part.toLowerCase())) : [];
   return hits.length === 1 ? hits[0]! : fail(hits.length ? `"${part}" matches ${hits.length} planned agents:\n${hits.map((h) => `  ${h.key}  ${h.name}`).join('\n')}` : `No planned agent matches "${part}".`);
 }
 const ago = (t: number) => {
@@ -112,7 +114,7 @@ const commands: Record<string, () => Promise<void> | void> = {
   list() {
     for (const a of snap.adapters) if (!a.health.ok) console.log(`! ${a.id}: ${a.health.note}`);
     const shown = all.filter((s) => options['--all'] || s.connection !== 'stored' || s.origin === 'app').sort((a, b) => b.lastEventAt - a.lastEventAt);
-    table(shown.map((s) => [short(who(s)), state(s), s.attached ? 'attached' : s.origin === 'app' ? 'app' : 'observed', s.taskState.replace('_', ' '), `${s.project}${s.branch ? `@${s.branch}` : ''}`, s.task || s.name]));
+    table(shown.map((s) => [short(who(s)), code(s), state(s), s.attached ? 'attached' : s.origin === 'app' ? 'app' : 'observed', s.taskState.replace('_', ' '), `${s.project}${s.branch ? `@${s.branch}` : ''}`, s.task || s.name]));
     if (!shown.length) console.log('No sessions.');
   },
   inbox() {
@@ -173,7 +175,7 @@ const commands: Record<string, () => Promise<void> | void> = {
       console.log(`\n${project || 'No project'}${b ? `: ${b.body.headline} (${b.by}, ${ago(b.madeAt)} ago)\n${[b.body.status, ...b.body.watch.map((w: string) => `! ${w}`), ...b.body.next.map((n: string) => `> ${n}`)].map((l) => `  ${l}`).join('\n')}` : ''}`);
       for (const s of open.filter((x) => x.project === project)) {
         const own = snap.briefs[s.key]?.body, done = s.plan.filter((p) => p.state === 'done').length, now = s.plan.find((p) => p.state === 'doing');
-        console.log(`  ${short(s.key)}  ${state(s)}  ${s.name}\n      ${s.task || own?.goal || s.prompt || 'No task yet'}${s.plan.length ? `\n      ${done} of ${s.plan.length} steps done${now ? `, now: ${now.text}` : ''}` : ''}${own ? `\n      ${own.progress}` : ''}`);
+        console.log(`  ${short(s.key)}  ${state(s)}  ${code(s)} ${s.name}\n      ${chosenTask(s, snap.tasks) || own?.goal || s.prompt || 'No task yet'}${s.plan.length ? `\n      ${done} of ${s.plan.length} steps done${now ? `, now: ${now.text}` : ''}` : ''}${own ? `\n      ${own.progress}` : ''}`);
       }
     }
     if (!open.length) console.log('No open agents.');

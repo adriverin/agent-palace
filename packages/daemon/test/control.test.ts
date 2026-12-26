@@ -182,7 +182,7 @@ test('an all-projects orchestrator chooses an existing project for each addition
   await assert.rejects(c.call('create_task', { project: 'typo', task: 'Deploy' }), /Choose a project/);
   await c.call('create_task', { project: 'shop', task: 'Deploy' });
   await c.call('create_subtask', { project: 'site', task: 'Deploy', title: 'Check DNS' });
-  assert.deepEqual((await c.call('list_tasks', { project: 'shop' })).tasks, [{ project: 'shop', task: 'Deploy', description: '', subtasks: [] }]);
+  assert.deepEqual((await c.call('list_tasks', { project: 'shop' })).tasks, [{ project: 'shop', task: 'Deploy', prefix: 'DP', description: '', subtasks: [] }]);
   assert.equal((await c.call('list_tasks', { project: 'site' })).tasks[0].subtasks[0].title, 'Check DNS');
   hub.set({ planTasks: false });
   await assert.rejects(c.call('create_task', { project: 'site', task: 'Release' }), /switched off dashboard/);
@@ -207,8 +207,9 @@ test('mcp: the tools work through the program that the agent starts, also after 
   assert.equal(JSON.parse((await call('read_agent', { id: agents[0].id, messages: 1 })).text).messages[0].text, 'done');
   assert.deepEqual(await call('send_prompt', { id: 'nobody', text: 'x' }), { failed: true, text: 'There is no agent "nobody". Use an id from list_agents.' });
   assert.equal((await call('send_prompt', { id: agents[0].id })).failed, true);
+  first.hub.setBrief('project:shop', { body: { headline: 'x', status: 'x', watch: [], next: [], story: ['It began.'] }, madeAt: 1, by: 'x' });
   await call('report_project', { headline: 'All done', status: 'The worker is done.' });
-  assert.deepEqual((first.hub.briefs.get('project:shop')!.body as any).headline, 'All done');
+  assert.deepEqual(first.hub.briefs.get('project:shop')!.body, { headline: 'All done', status: 'The worker is done.', watch: [], next: [], story: ['It began.'] }, 'a report does not rewrite the past');
   await first.hub.send(first.hub.sessions.keys().next().value!, 'hang');
   const wait = call('wait_for_agents', { minutes: 0.05 });
   await settle();

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 import { FakeAdapter } from '@acc/core/testing';
-import { Hub, Store } from '../src/index.ts';
+import { Hub, Store, type Change } from '../src/index.ts';
 import { migrations } from '../src/store.ts';
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'acc-tasks-')));
@@ -31,7 +31,7 @@ test('agents share a task by its name, whoever gives it to them', async () => {
   hub.edit(b, { name: 'B' });
   assert.equal(get(b).task, 'Ship it');
   hub.edit(b, { project: 'q' });
-  assert.equal(get(b).task, '', 'a task belongs to its project');
+  assert.equal(get(b).task, 'General', 'a task belongs to its project');
   const lead = await start({ directs: 'p', task: 'Everything' });
   assert.equal(get(lead).task, 'Everything');
   assert.ok(!names().includes('Everything'), 'an orchestrator stands above the tasks');
@@ -47,7 +47,7 @@ test('renaming keeps agents and places; removing keeps the agents', async () => 
   hub.editTask('p', 'One', 'one');
   assert.deepEqual([names(), get(a).task, get(b).task, hub.layout.get(a)], [['Two', 'one'], 'one', 'one', { key: a, x: 16, y: 32 }]);
   hub.removeTask('p', 'one');
-  assert.deepEqual([names(), get(a).task, get(c).task, hub.layout.has(a)], [['Two'], '', 'Two', false]);
+  assert.deepEqual([names(), get(a).task, get(c).task, hub.layout.has(a)], [['Two', 'General'], 'General', 'Two', false]);
   await stop();
 });
 
@@ -65,7 +65,7 @@ test('a card goes where it was dropped, and a task stays where its last agent le
   assert.ok(!told.includes('unplaced'));
   await one.stop();
   const { hub, get, stop } = await boot(file);
-  assert.deepEqual([...hub.tasks.values()].map(({ createdAt: _, ...t }) => t), [{ project: 'p', name: 'One', about: '', x: 160, y: 48 }, { project: 'p', name: 'Two', about: 'It has to work\nby Friday', x: 640, y: 16 }]);
+  assert.deepEqual([...hub.tasks.values()].map(({ createdAt: _, ...t }) => t), [{ project: 'p', name: 'One', about: '', prefix: 'ON', x: 160, y: 48 }, { project: 'p', name: 'Two', about: 'It has to work\nby Friday', prefix: 'ZW', x: 640, y: 16 }]);
   assert.deepEqual([get(a).task, hub.layout.get(a)], ['Two', { key: a, x: 640, y: 16 }]);
   await stop();
 });
@@ -84,7 +84,7 @@ test('upgrade: tasks of agents become tasks, and nobody is asked because no mode
   db.exec("INSERT INTO orchestrators VALUES ('claude/lead', '', 't')");
   db.close();
   const store = new Store(file), { tasks, sessions, devices } = store.load();
-  assert.deepEqual([tasks, devices], [[{ project: 'p', name: 'Ship', about: '', createdAt: 3 }], []]);
+  assert.deepEqual([tasks, devices], [[{ project: 'p', name: 'Ship', about: '', prefix: '', createdAt: 3 }], []]);
   assert.deepEqual(sessions.map((s) => s.approvals), ['unknown', 'automatic', 'user', 'unknown']);
   store.close();
 });
@@ -102,7 +102,11 @@ test('subtasks and their dependencies belong to the main task, independent of ag
   assert.throws(() => first.hub.saveSubtask('q', 'Release', { title: 'Other', deps: [api] }), /from this task/);
   save({ key: api, state: 'done' });
   first.hub.place([{ key: api, x: 16, y: 16 }, { key: ui, x: 352, y: 16 }]);
+  const told: Change[] = [], listen = (c: Change) => void told.push(c);
+  first.hub.listeners.add(listen);
   first.hub.editTask('p', 'Release', 'Launch', 'Go live');
+  first.hub.listeners.delete(listen);
+  assert.deepEqual(told.map((c) => c.type), ['together'], 'nobody sees a task that is half renamed');
   await first.stop();
   const { hub, stop } = await boot(file);
   const cards = () => hub.tasks.get('p\nLaunch')!.subtasks!;

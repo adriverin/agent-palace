@@ -20,3 +20,24 @@ export const askOnMac = (number: string, question?: string): Promise<boolean> =>
     if (error && !refused.test(problem)) fail(new Error(`The question could not be asked: ${problem.trim() || error.message}`));
     else done(!error && out.trim() === 'Allow');
   }));
+
+/** `start`: where the window opens, if anywhere in particular. */
+export const chooser = `on run {theStart}
+  activate
+  if theStart is "" then
+    set chosen to choose folder with prompt "Choose the folder of the project"
+  else
+    set chosen to choose folder with prompt "Choose the folder of the project" default location (POSIX file theStart)
+  end if
+  return POSIX path of chosen
+end run`;
+/**
+ * The window in which one chooses a folder in every Mac app; it can also make a new one. A web page cannot
+ * do this by itself: what a browser lets a user choose there, it only gives the page without its path.
+ * Null if nothing was chosen.
+ */
+export const chooseOnMac = (start: string, signal?: AbortSignal): Promise<string | null> =>
+  new Promise((done, fail) => execFile('osascript', ['-e', chooser, start], { ...(signal ? { signal } : {}) }, (error, out, problem) => {
+    if (error && !signal?.aborted && !refused.test(problem)) fail(new Error(`The window could not be opened: ${problem.trim() || error.message}`));
+    else done(error ? null : out.trim().replace(/(.)\/$/, '$1') || null);
+  }));

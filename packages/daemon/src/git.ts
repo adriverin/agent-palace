@@ -29,6 +29,22 @@ export interface FileDiff {
   clipped: boolean;
 }
 
+/** One commit of the history. `by` is its author. */
+export interface Commit {
+  id: string;
+  at: number;
+  title: string;
+  by: string;
+}
+export interface Log {
+  branch: string;
+  /** Latest first. */
+  commits: Commit[];
+  /** How many there are in all, and when the first one was made. */
+  total: number;
+  since: number;
+}
+
 const maxFiles = 500, maxDiff = 400_000, maxCount = 1_000_000;
 
 /** `ok` lists exit codes that are results rather than errors. */
@@ -64,6 +80,25 @@ async function start(cwd: string, scope: Scope, needBase = true) {
   const head = commit || (await git(cwd, ['hash-object', '-t', 'tree', '/dev/null'])).trim();
   const base = needBase ? await findBase(cwd, branch) : null;
   return { branch, base, from: scope === 'branch' && base ? base.at : head };
+}
+
+/** The latest commits of what is checked out, or null if there are none. In a part of a larger repository, only those that touch it. */
+export async function log(cwd: string, limit: number): Promise<Log | null> {
+  if (!(await maybe(cwd, ['rev-parse', '--verify', '-q', 'HEAD']))) return null;
+  const inside = (await maybe(cwd, ['rev-parse', '--show-prefix'])) ? ['--', '.'] : [];
+  const [branch, latest, times] = await Promise.all([
+    maybe(cwd, ['branch', '--show-current']),
+    // When it was committed and not when it was written, which a rebase keeps: only that is in the order of the list.
+    git(cwd, ['log', '--no-show-signature', `--max-count=${limit}`, '-z', '--format=%h%x1f%ct%x1f%an%x1f%s', ...inside]),
+    git(cwd, ['log', '--no-show-signature', '--format=%ct', ...inside]),
+  ]);
+  const all = times.split('\n').filter(Boolean).map(Number);
+  if (!all.length) return null;
+  const commits = latest.split('\0').filter(Boolean).map((c): Commit => {
+    const [id = '', at, by = '', title = ''] = c.split('\x1f');
+    return { id, at: Number(at) * 1000, by, title };
+  });
+  return { branch, commits, total: all.length, since: all.reduce((a, b) => Math.min(a, b)) * 1000 };
 }
 
 const kinds: Record<string, ChangedFile['status']> = { A: 'added', M: 'modified', T: 'modified', D: 'deleted', R: 'renamed', C: 'added', U: 'conflict' };

@@ -66,7 +66,7 @@ const list = (p: any, name: string) => (p?.[name] === undefined ? {} : { [name]:
 const subtaskState = (p: any, name: string) => p[name] === undefined ? undefined : oneOf<Subtask['state']>(p, name, ['todo', 'doing', 'review', 'done']);
 const flag = (p: any, name: string): Record<string, boolean> => (typeof p?.[name] === 'boolean' ? { [name]: p[name] } : {});
 const planned = (p: any): Partial<Plan> => ({
-  ...optional(p, 'adapter'), ...optional(p, 'prompt'), ...optional(p, 'cwd'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'name'), ...optional(p, 'model'), ...list(p, 'after'), ...flag(p, 'passOn'), ...flag(p, 'now'), ...place(p),
+  ...optional(p, 'adapter'), ...optional(p, 'prompt'), ...optional(p, 'cwd'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'subtask'), ...optional(p, 'name'), ...optional(p, 'model'), ...list(p, 'after'), ...flag(p, 'passOn'), ...flag(p, 'now'), ...place(p),
   ...(p?.approvals === undefined ? {} : { approvals: oneOf(p, 'approvals', ['native', 'ask', 'automatic']) }), ...(p?.starts === undefined ? {} : { starts: oneOf(p, 'starts', ['itself', 'ok', 'agent']) }),
 });
 
@@ -78,17 +78,20 @@ const methods = (hub: Hub): Record<string, Method> => ({
   /** What is left of each plan is part of the snapshot. This asks for the latest. */
   limits: () => hub.limits.refresh(),
   commands: (p) => hub.commands(p.key === undefined ? { adapter: text(p, 'adapter'), cwd: text(p, 'cwd') } : { key: text(p, 'key') }),
+  models: (p) => hub.models(p.key === undefined ? { adapter: text(p, 'adapter') } : { key: text(p, 'key') }),
   launch: async (p) => ({
     key: await hub.launch(text(p, 'adapter'), {
-      cwd: text(p, 'cwd'), ...optional(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'project'), ...optional(p, 'boardTask'), ...optional(p, 'forkOf'), ...optional(p, 'directs'),
+      cwd: text(p, 'cwd'), ...optional(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'subtask'), ...optional(p, 'project'), ...optional(p, 'boardTask'), ...optional(p, 'forkOf'), ...optional(p, 'directs'),
       ...(p.approvals === undefined ? {} : { approvals: oneOf(p, 'approvals', ['native', 'ask', 'automatic']) }),
     }),
   }),
+  /** To the project as a whole; '' for all of them. The agent only matters for the first message. */
+  ask_project: async (p) => ({ key: await hub.ask(text(p, 'project'), text(p, 'text'), text(p, 'adapter'), p.confirmed === true, optional(p, 'model').model) }),
   attach: (p) => hub.attach(text(p, 'key'), p.confirmed === true),
   track: (p) => hub.track(text(p, 'key')),
   release: (p) => hub.release(text(p, 'key')),
-  send: (p) => hub.send(text(p, 'key'), text(p, 'text'), p.confirmed === true),
-  continue_with: (p) => hub.continueWith(text(p, 'key'), text(p, 'adapter'), text(p, 'text')),
+  send: (p) => hub.send(text(p, 'key'), text(p, 'text'), p.confirmed === true, optional(p, 'model').model),
+  continue_with: (p) => hub.continueWith(text(p, 'key'), text(p, 'adapter'), text(p, 'text'), optional(p, 'model').model),
   respond: (p) => hub.respond(text(p, 'key'), text(p, 'requestId'), answer(p)),
   approvals: (p) => hub.setApprovals(text(p, 'key'), oneOf(p, 'to', ['ask', 'automatic'])),
   interrupt: (p) => hub.interrupt(text(p, 'key')),
@@ -98,7 +101,7 @@ const methods = (hub: Hub): Record<string, Method> => ({
   board: (p) => hub.board(text(p, 'cwd')),
   board_task: (p) => hub.taskDetail(text(p, 'key')),
   edit: (p) => hub.edit(text(p, 'key'), {
-    ...optional(p, 'name'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'boardTask'),
+    ...optional(p, 'name'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'subtask'), ...optional(p, 'boardTask'),
     ...(p.taskState === undefined ? {} : { taskState: oneOf<TaskState>(p, 'taskState', ['active', 'needs_review', 'done']) }),
     ...place(p),
   }),
@@ -111,6 +114,9 @@ const methods = (hub: Hub): Record<string, Method> => ({
   }) }),
   remove_subtask: (p) => hub.removeSubtask(text(p, 'project'), text(p, 'name'), text(p, 'key')),
   remove_task: (p) => hub.removeTask(text(p, 'project'), text(p, 'name')),
+  /** With `parent` and `name`, its folder is made. */
+  add_project: async (p) => ({ name: await hub.addProject(p.parent === undefined ? { folder: text(p, 'folder') } : { parent: text(p, 'parent'), name: text(p, 'name'), ...flag(p, 'git') }) }),
+  remove_project: (p) => hub.removeProject(text(p, 'name')),
   plan: (p) => ({ key: hub.chain.plan({ ...planned(p), adapter: text(p, 'adapter'), prompt: text(p, 'prompt'), cwd: text(p, 'cwd') }) }),
   replan: (p) => hub.chain.replan(text(p, 'key'), planned(p)),
   unplan: (p) => hub.chain.unplan(text(p, 'key')),
@@ -120,6 +126,8 @@ const methods = (hub: Hub): Record<string, Method> => ({
   changes: (p) => hub.changes(text(p, 'key'), scope(p)),
   diff: (p) => hub.diff(text(p, 'key'), scope(p), text(p, 'path'), optional(p, 'from').from),
   summarise: (p) => hub.summarise(subject(p)),
+  /** What happened in it: the results of its agents and the commits. */
+  project_history: (p) => hub.pastOf(text(p, 'project'), limit(p)),
   settings: (p) => hub.set({ ...optional(p, 'summariesBy'), ...flag(p, 'cardSummaries'), ...flag(p, 'autoSummaries'), ...flag(p, 'handOver'), ...flag(p, 'planTasks') }),
   dismiss: (p) => hub.dismiss(text(p, 'item')),
   forget: (p) => hub.forget(text(p, 'key')),
@@ -137,15 +145,19 @@ const planning = (c: Control | Helper): Record<string, Method> => ({
   }),
 });
 
-/** All that the tools of an orchestrator can reach. */
-const controls = (c: Control, gone: AbortSignal): Record<string, Method> => ({
+/** All that the project's own conversation can reach: it looks, and it can add to the plan. */
+const looks = (c: Control): Record<string, Method> => ({
   ...planning(c),
   list_agents: () => c.list(),
   read_agent: (p) => c.read(text(p, 'id'), number(p, 'messages')),
+});
+/** All that the tools of an orchestrator can reach. */
+const controls = (c: Control, gone: AbortSignal): Record<string, Method> => ({
+  ...looks(c),
   send_prompt: (p) => c.prompt(text(p, 'id'), text(p, 'text')),
   answer_question: (p) => c.answer(text(p, 'id'), texts(p, 'answers')),
   interrupt_agent: (p) => c.interrupt(text(p, 'id')),
-  start_agent: (p) => c.start({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'folder'), ...optional(p, 'project'), ...optional(p, 'agent'), ...optional(p, 'task'), ...list(p, 'after'), ...(p.kanvas_task === undefined ? {} : { kanvasTask: text(p, 'kanvas_task') }) }),
+  start_agent: (p) => c.start({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'folder'), ...optional(p, 'project'), ...optional(p, 'agent'), ...optional(p, 'task'), ...optional(p, 'subtask'), ...list(p, 'after'), ...(p.kanvas_task === undefined ? {} : { kanvasTask: text(p, 'kanvas_task') }) }),
   start_next: (p) => c.startPlanned(text(p, 'id'), optional(p, 'note').note),
   wait_for_agents: (p) => c.wait(p.ids === undefined ? undefined : texts(p, 'ids'), number(p, 'minutes'), gone),
   report_project: (p) => c.report({ headline: text(p, 'headline'), status: text(p, 'status'), ...optional(p, 'project'), ...(p.watch === undefined ? {} : { watch: texts(p, 'watch') }), ...(p.next === undefined ? {} : { next: texts(p, 'next') }) }),
@@ -156,7 +168,7 @@ const helps = (h: Helper): Record<string, Method> => ({
   ...planning(h),
   next_agents: () => h.list(),
   start_next: (p) => h.start({ ...optional(p, 'id'), ...optional(p, 'note') }),
-  start_agent: (p) => h.create({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'agent'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'note'), ...flag(p, 'now') }),
+  start_agent: (p) => h.create({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'agent'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'subtask'), ...optional(p, 'note'), ...flag(p, 'now') }),
 });
 
 export interface ServerOptions {
@@ -165,6 +177,8 @@ export interface ServerOptions {
   web?: string;
   /** Asks the person at this Mac whether a browser that shows this number may come in. Fails if it cannot ask. */
   ask?: (number: string) => Promise<boolean>;
+  /** Lets the person at this Mac choose a folder in a window of the system. Null if they chose none. */
+  choose?: (start: string, gone: AbortSignal) => Promise<string | null>;
   network?: Pick<NetworkOptions, 'listen' | 'names'> & { port?: number };
 }
 /** After a refusal. Nobody should be asked until they give in. */
@@ -234,6 +248,7 @@ export async function serve(hub: Hub, o: ServerOptions): Promise<Server> {
   const whenReady = new Promise<void>((r) => (ready = r));
   const common = methods(hub);
   const network = () => net;
+  let choosing: AbortController | undefined;
   const api: Record<string, Method> = {
     ...common,
     // Who comes in from the network is decided at this Mac alone.
@@ -243,6 +258,15 @@ export async function serve(hub: Hub, o: ServerOptions): Promise<Server> {
       hub.set({ network: p.on });
     },
     invite: () => network().invite(),
+    /** The window opens on this Mac, so a phone cannot ask for it. */
+    choose_folder: async (p) => {
+      if (!o.choose) throw new BadRequest('There is no window to choose a folder in on this system. Type its path.');
+      choosing?.abort(); // only one at a time, and the last one counts
+      const mine = (choosing = new AbortController()), { start = '' } = optional(p, 'start');
+      let at = '';
+      try { at = hub.folder(start); } catch { /* then the window opens where it was last */ }
+      return { folder: await o.choose(at, mine.signal) };
+    },
     remove_device: (p) => hub.removeDevice(text(p, 'id')),
     login_link: () => {
       const code = randomBytes(24).toString('base64url');
@@ -272,7 +296,7 @@ export async function serve(hub: Hub, o: ServerOptions): Promise<Server> {
       let id: unknown = null;
       const send = (m: object) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m));
       try {
-        const m = JSON.parse(data.toString()), c = await control, all = c instanceof Control ? controls(c, gone.signal) : helps(c);
+        const m = JSON.parse(data.toString()), c = await control, all = c instanceof Control ? (c.chat ? looks(c) : controls(c, gone.signal)) : helps(c);
         id = m.id ?? null;
         if (!Object.hasOwn(all, m.method)) throw new BadRequest(`Not available to an agent: ${m.method}`);
         send({ id, result: (await all[m.method]!(m.params ?? {})) ?? null });
@@ -293,6 +317,7 @@ export async function serve(hub: Hub, o: ServerOptions): Promise<Server> {
     },
     network: net,
     close: async () => {
+      choosing?.abort();
       await net.close();
       for (const c of wss.clients) c.terminate();
       await new Promise<void>((r) => server.close(() => r()));

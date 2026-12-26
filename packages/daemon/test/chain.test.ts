@@ -401,7 +401,7 @@ test('mcp: an agent can structure its current project without starting anyone or
   };
   hub.addTask('site', 'Release');
   const other = hub.saveSubtask('site', 'Release', { title: 'Private' });
-  assert.deepEqual(await call('list_tasks'), { projects: ['shop'], current_task: 'Research', tasks: [{ project: 'shop', task: 'Research', description: 'Background for the release', subtasks: [] }] });
+  assert.deepEqual(await call('list_tasks'), { projects: ['shop'], current_task: 'Research', your_code: 'RS-01', tasks: [{ project: 'shop', task: 'Research', prefix: 'RS', description: 'Background for the release', subtasks: [] }] });
   for (const method of ['list_tasks', 'create_task', 'create_subtask']) {
     await assert.rejects(call(method, { project: 'site', task: 'Release', title: 'Wrong project' }), /Choose a project/);
   }
@@ -410,15 +410,16 @@ test('mcp: an agent can structure its current project without starting anyone or
   const add = (args = {}) => call('create_subtask', { task: 'release', title: 'Test', ...args });
   await assert.rejects(add({ task: 'Unknown' }), /no task/);
   await assert.rejects(add({ title: '  ' }), /needs a title/);
-  await assert.rejects(add({ blocked_by: [other] }), /from this task/);
+  await assert.rejects(add({ blocked_by: [other] }), /There is no subtask/);
   await assert.rejects(add({ blocked_by: 'bad' }), /list of texts/);
   await assert.rejects(add({ status: 'invalid' }), /must be one of/);
   const build = await add({ title: 'Build', description: 'Compile v2', status: 'doing' });
-  const check = await add({ key: build.id, blocked_by: [build.id] });
+  assert.equal(build.code, 'RL-01');
+  const check = await add({ key: build.id, blocked_by: ['rl-01'] });
   assert.deepEqual((await call('list_tasks')).tasks[1], {
-    project: 'shop', task: 'Release', description: 'Ship v2', subtasks: [
-      { id: build.id, number: 1, title: 'Build', description: 'Compile v2', status: 'doing', blocked_by: [] },
-      { id: check.id, number: 2, title: 'Test', description: '', status: 'todo', blocked_by: [build.id] },
+    project: 'shop', task: 'Release', prefix: 'RL', description: 'Ship v2', subtasks: [
+      { id: build.id, code: 'RL-01', title: 'Build', description: 'Compile v2', status: 'doing', blocked_by: [] },
+      { id: check.id, code: 'RL-02', title: 'Test', description: '', status: 'todo', blocked_by: [build.id] },
     ],
   });
   assert.notEqual(build.id, check.id);
@@ -456,7 +457,7 @@ test('upgrade: links and places are kept', () => {
   db.exec("INSERT INTO layout VALUES ('a', 304, 208); INSERT INTO links VALUES ('a', 'b', 'copy'); INSERT INTO tasks VALUES ('p', 'T', 1, 608, 0)");
   db.close();
   const store = new Store(file), { layout, links, tasks, planned } = store.load();
-  assert.deepEqual([layout, links, tasks[0]!.x, planned], [[{ key: 'a', x: 336, y: 240 }], [{ from: 'a', to: 'b', kind: 'copy' }], 672, []]);
+  assert.deepEqual([layout, links, tasks[0]!.x, planned], [[{ key: 'a', x: 384, y: 192 }], [{ from: 'a', to: 'b', kind: 'copy' }], 768, []]);
   store.forget('b');
   assert.deepEqual(store.load().links, []);
   store.close();

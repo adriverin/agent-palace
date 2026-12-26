@@ -24,10 +24,16 @@ export interface Session {
   name: string;
   /** The user chose the name, so the provider may not change it. */
   renamed: boolean;
+  /** Nobody named it: this is only how its first prompt begins, until there is something better. */
+  standIn: boolean;
   project: string;
   cwd: string;
   branch: string;
   task: string;
+  /** Key of the subtask it does, or empty. */
+  subtask: string;
+  /** Counts within its subtask, its task or, without one, its project. 0 as long as it has none. See codes.ts. */
+  number: number;
   taskState: TaskState;
   model: string;
   approvals: Approvals;
@@ -54,6 +60,8 @@ export interface Session {
   plan: Step[];
   /** For an orchestrator: the project whose agents it may direct, or '' for all of them. */
   directs: string | null;
+  /** With `directs`: it only talks with the user about that project, and directs nobody. */
+  chat: boolean;
   /** The agent that started it of its own accord. Empty if the user wanted it. */
   startedBy: string;
   requests: AgentRequest[];
@@ -69,9 +77,9 @@ export const sessionKey = (adapterId: string, nativeId: string) => `${adapterId}
 export function newSession(adapterId: string, nativeId: string, origin: Session['origin'], now: number): Session {
   return {
     key: sessionKey(adapterId, nativeId), adapterId, nativeId, earlier: [], origin,
-    name: '', renamed: false, project: '', cwd: '', branch: '', task: '', taskState: 'active', model: '', approvals: 'unknown', createdAt: now,
+    name: '', renamed: false, standIn: false, project: '', cwd: '', branch: '', task: '', subtask: '', number: 0, taskState: 'active', model: '', approvals: 'unknown', createdAt: now,
     connection: 'stored', connectionNote: '', attached: false, execution: 'unknown', evidence: 'observed', since: now, sinceExact: false, lastEventAt: now,
-    activity: '', prompt: '', said: '', plan: [], directs: null, startedBy: '', requests: [], lastTurn: null, question: null, reported: 'unknown',
+    activity: '', prompt: '', said: '', plan: [], directs: null, chat: false, startedBy: '', requests: [], lastTurn: null, question: null, reported: 'unknown',
   };
 }
 
@@ -113,7 +121,10 @@ export function applyEvent(prev: Session, e: AgentEvent): Session {
         s.cwd = cwd;
         s.project ||= path.basename(cwd);
       }
-      if (name && !s.renamed) s.name = oneLine(name, 80);
+      if (name && !s.renamed) {
+        s.name = oneLine(name, 80);
+        s.standIn = false;
+      }
       if (branch !== undefined) s.branch = branch;
       if (model) s.model = model;
       if (approvals) s.approvals = approvals;

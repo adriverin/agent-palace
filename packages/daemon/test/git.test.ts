@@ -6,7 +6,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { FakeAdapter } from '@acc/core/testing';
 import { Hub, Store } from '../src/index.ts';
-import { changes, fileDiff } from '../src/git.ts';
+import { changes, fileDiff, log } from '../src/git.ts';
+import { readme } from '../src/past.ts';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'acc-git-')));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -110,4 +111,45 @@ test('places and links are kept, and leave with their session', async () => {
   await hub.release(b);
   hub.forget(b);
   assert.deepEqual([hub.links.size, store.load().links.length, hub.layout.size], [0, 0, 1]);
+});
+
+test('the history: the latest commits, how many there are and since when, and in a part of a repository only its own', async () => {
+  const dir = repo('story', { 'README.md': '# Story\nTells one.\n' }), at = (n: number) => ({ GIT_COMMITTER_DATE: `${1_700_000_000 + n * 86_400} +0000` });
+  const later = (n: number, m: string, files: Record<string, string>) => (write(dir, files), sh(dir, 'add', '-A'), execFileSync('git', ['-c', 'user.name=Ada', '-c', 'user.email=a@t', '-c', 'commit.gpgsign=false', 'commit', '-qm', m], { cwd: dir, env: { ...process.env, ...at(n) } }));
+  sh(dir, 'update-ref', '-d', 'HEAD');
+  assert.equal(await log(dir, 5), null, 'nothing before the first commit');
+  later(0, 'Begin', { 'a.txt': 'a\n' });
+  later(1, 'Add the "part": 50%\n\nWith a body.', { 'part/b.txt': 'b\n' });
+  later(2, 'Go on', { 'a.txt': 'b\n' });
+  const all = (await log(dir, 2))!;
+  assert.deepEqual([all.branch, all.total, all.since], ['main', 3, 1_700_000_000_000]);
+  assert.deepEqual(all.commits.map((c) => [c.title, c.by, c.at]), [['Go on', 'Ada', 1_700_172_800_000], ['Add the "part": 50%', 'Ada', 1_700_086_400_000]]);
+  const part = (await log(path.join(dir, 'part'), 5))!;
+  assert.deepEqual([part.total, part.commits.map((c) => c.title)], [1, ['Add the "part": 50%']]);
+  assert.equal(await log(root, 5), null, 'no repository');
+  assert.equal(readme(dir), '# Story\nTells one.');
+  fs.symlinkSync(path.join(dir, 'README.md'), path.join(dir, 'part', 'README.md'));
+  assert.equal(readme(path.join(dir, 'part')), '', 'a link is not followed');
+});
+
+test('the history of a project: one line for each agent and day, and the commits, latest first', async () => {
+  const dir = repo('past', { 'a.txt': 'a\n' }), store = new Store(':memory:'), hub = new Hub(store, [new FakeAdapter('fake')], { info: path.join(root, 'daemon.json') });
+  await hub.start();
+  const a = await hub.launch('fake', { cwd: dir, prompt: 'say First.', name: 'Writer' });
+  await hub.send(a, 'say Second.');
+  const b = await hub.launch('fake', { cwd: dir, prompt: 'fail', name: 'Unlucky' });
+  hub.edit(b, { taskState: 'done' });
+  await hub.launch('fake', { cwd: dir, prompt: 'say Elsewhere.', project: 'other' });
+  await hub.ask('past', 'say From the bar.', 'fake');
+  const day = 86_400_000, now = Date.now();
+  store.openItem({ key: 'old', sessionKey: a, kind: 'finished', title: 'Finished its turn', detail: 'Long ago.', openedAt: now - 3 * day });
+  store.closeItem('old', 'seen');
+  const { steps, more, git } = await hub.pastOf('past');
+  const lines = steps.map((s) => (s.of === 'commit' ? s.title : `${s.code} ${s.name}, ${s.kind} ${s.turns}: ${s.text}`));
+  assert.deepEqual(lines.sort(), ['G-01 Writer, finished 1: Long ago.', 'G-01 Writer, finished 2: Second.', 'G-02 Unlucky, failed 1: Usage limit reached. It resets at 18:00.', 'first'].sort());
+  assert.deepEqual([steps.every((s, i) => !i || s.at <= steps[i - 1]!.at), steps.at(-1)!.at < now - 2 * day, more, git!.total], [true, true, false, 1]);
+  const short = await hub.pastOf('past', 2);
+  assert.deepEqual([short.steps, short.more], [steps.slice(0, 2), true]);
+  assert.deepEqual(await hub.pastOf('nowhere'), { steps: [], more: false, git: null });
+  await hub.stop();
 });

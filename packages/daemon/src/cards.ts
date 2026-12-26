@@ -66,7 +66,7 @@ export class Cards {
   /** When its card needs a new text, or null if it does not. */
   private when(s: Session): number | null {
     const now = Date.now(), { settings, briefs } = this.hub;
-    if (!settings.cardSummaries || !s.prompt || !s.cwd || s.taskState === 'done' || (s.connection !== 'live' && s.origin !== 'app') || now - s.lastEventAt > fresh) return null;
+    if (!settings.cardSummaries || s.chat || !s.prompt || !s.cwd || s.taskState === 'done' || (s.connection !== 'live' && s.origin !== 'app') || now - s.lastEventAt > fresh) return null;
     const writer = this.hub.cardWriter(s);
     if (!writer) return null;
     const not = this.paused.get(writer.id) ?? 0, brief = briefs.get(s.key) as Brief<AgentBrief> | undefined, last = this.last.get(s.key);

@@ -20,6 +20,8 @@ export interface Plan {
   cwd: string;
   project?: string;
   task?: string;
+  /** Key or code of a subtask of that task. */
+  subtask?: string;
   name?: string;
   model?: string;
   approvals?: Planned['approvals'];
@@ -37,6 +39,7 @@ export interface Plan {
 const cutOff = 'The app was closed while this was under way. It may or may not have happened, so look before you repeat it.';
 /** An agent can take this long to say that it works on a prompt. */
 const starting = 10_000;
+const firstLine = (prompt: string) => prompt.split('\n')[0]!.slice(0, 80);
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max).trimEnd()}\n[shortened]` : s);
 /** Or held up in it. A question in its last words is not: it has stopped. */
 export const atWork = (s: Session) => s.connection === 'live' && (s.execution === 'working' || (s.execution.startsWith('waiting_') && s.evidence === 'observed'));
@@ -75,6 +78,17 @@ export class Chain {
   }
   load(all: Planned[]) {
     for (const p of all) this.planned.set(p.key, p);
+  }
+  /** For those planned before there were codes or default tasks. */
+  giveNumbers() {
+    for (const p of [...this.planned.values()].sort((a, b) => a.createdAt - b.createdAt)) if (!p.number || !p.task) {
+      const at = { ...p, task: this.hub.home(p.project, p.task) };
+      this.keep({ ...at, number: p.number || this.hub.nextNumber(at) });
+    }
+  }
+  private keep(p: Planned) {
+    this.planned.set(p.key, p);
+    this.store.savePlanned(p);
   }
   /** Once the state of the agents is known. What waits for the user is said again. */
   begin() {
@@ -181,6 +195,7 @@ export class Chain {
 
   private set(p: Planned, change: Partial<Planned>) {
     const next: Planned = { ...p, error: '', ...change };
+    next.number ||= this.hub.nextNumber(next);
     if (JSON.stringify(next) === JSON.stringify(p)) return;
     this.planned.set(p.key, next);
     this.store.savePlanned(next.state === 'starting' ? { ...next, state: 'failed', error: cutOff } : next);
@@ -235,7 +250,7 @@ export class Chain {
     let session: string;
     try {
       session = await this.hub.launch(p.adapterId, {
-        cwd: p.cwd, name: p.name, ...(p.project ? { project: p.project } : {}), approvals: p.approvals, startedBy: p.by, ...(p.model ? { model: p.model } : {}), ...(p.task ? { task: p.task } : {}),
+        cwd: p.cwd, name: p.name, ...(p.project ? { project: p.project } : {}), approvals: p.approvals, startedBy: p.by, ...(p.model ? { model: p.model } : {}), ...(p.task ? { task: p.task } : {}), ...(p.subtask ? { subtask: p.subtask } : {}), number: p.number, ...(p.standIn ? { standIn: true } : {}),
       });
     } catch (e) {
       this.set(this.planned.get(key)!, { state: 'failed', error: (e as Error).message });
@@ -316,37 +331,41 @@ export class Chain {
     this.hub.allowed(o.adapter, o.approvals);
     const project = o.project ?? path.basename(cwd), key = `next/${randomUUID()}`, after = [...new Set(o.after ?? [])];
     for (const a of after) this.exists(a);
+    const given = this.hub.taskNamed(project, o.task ?? ''), step = o.subtask ? this.hub.step(project, given, o.subtask) : undefined, task = this.hub.home(project, given), name = o.name?.trim() || step?.title;
     const p: Planned = {
-      key, adapterId: o.adapter, cwd, project, task: this.hub.taskNamed(project, o.task ?? ''), name: o.name?.trim() || prompt.split('\n')[0]!.slice(0, 80), prompt, model: o.model?.trim() ?? '', approvals: o.approvals ?? 'native',
+      key, adapterId: o.adapter, cwd, project, task, subtask: step?.key ?? '', number: 0, name: name ?? firstLine(prompt), ...(name ? {} : { standIn: true }), prompt, model: o.model?.trim() ?? '', approvals: o.approvals ?? 'native',
       starts: o.starts ?? 'itself', passOn: o.passOn ?? true, createdAt: Date.now(), by, state: 'waiting', error: '',
     };
     const links = after.map((from): Link => ({ from, to: key, kind: 'then', since: o.now ? 0 : Date.now() }));
     this.check([...this.planned.values(), p], [...this.open(), ...links]);
     this.hub.needTask(project, p.task);
-    this.planned.set(key, p);
-    this.store.savePlanned(p);
-    this.hub.tell({ type: 'planned', planned: p });
+    p.number = this.hub.nextNumber(p);
+    this.keep(p);
+    // Its place and its lines first: a page that shows it without them would look for a place itself, and keep that.
     if (o.at) this.hub.place([{ key, ...o.at }]);
     for (const l of links) this.put(l);
+    this.hub.tell({ type: 'planned', planned: p });
     this.look(0);
     return key;
   }
   /** Only what is given changes. */
-  replan(key: string, { adapter, after, now, at, ...o }: Partial<Plan>) {
-    const p = this.get(key), project = o.project ?? p.project;
+  replan(key: string, { adapter, after, now, at, subtask, ...o }: Partial<Plan>) {
+    const p = this.get(key), project = o.project ?? p.project, task = this.hub.home(project, o.task !== undefined ? this.hub.taskNamed(project, o.task) : project === p.project ? p.task : ''), moves = project !== p.project || task !== p.task;
+    const part = subtask ? this.hub.step(project, task, subtask).key : subtask ?? (moves ? '' : p.subtask);
     const next: Planned = {
-      ...p, ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v])), adapterId: adapter ?? p.adapterId, project, task: o.task !== undefined ? this.hub.taskNamed(project, o.task) : project === p.project ? p.task : '',
+      ...p, ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v])), adapterId: adapter ?? p.adapterId, project, task, subtask: part, number: moves || part !== p.subtask ? 0 : p.number,
       ...(o.cwd !== undefined ? { cwd: this.hub.folder(o.cwd) } : {}),
     };
     if (!next.prompt) throw new NotPossible('An agent that starts later needs its prompt now.');
-    if (!next.name) next.name = next.prompt.split('\n')[0]!.slice(0, 80);
+    // A name that was only how the prompt began follows the prompt.
+    next.standIn = !next.name || (!!p.standIn && next.name === p.name);
+    if (next.standIn) next.name = firstLine(next.prompt);
     if (adapter !== undefined || o.approvals !== undefined) this.hub.allowed(next.adapterId, next.approvals);
     const links = this.before(key), gone = after ? links.filter((l) => !after.includes(l.from)) : [], fresh = (after ?? []).filter((a, i) => after!.indexOf(a) === i && !links.some((l) => l.from === a));
     for (const a of fresh) this.exists(a);
     const added = fresh.map((from): Link => ({ from, to: key, kind: 'then', since: now ? 0 : Date.now() }));
     this.check([...[...this.planned.values()].filter((x) => x.key !== key), next], [...this.open().filter((l) => !gone.includes(l)), ...added]);
     this.hub.needTask(project, next.task);
-    const moves = next.project !== p.project || next.task !== p.task;
     if (moves && at) this.hub.place([{ key, ...at }]); // before it moves, so that it is never seen elsewhere
     const { asked: _, ...rest } = next;
     this.set(p, { ...rest, state: 'waiting' });
@@ -425,7 +444,11 @@ export class Chain {
   }
   taskRemoved(project: string, name: string) {
     this.left(taskKey(project, name));
-    for (const p of [...this.planned.values()]) if (p.project === project && p.task === name) { this.hub.unplace(p.key); this.set(p, { task: '', error: p.error }); }
+    for (const p of [...this.planned.values()]) if (p.project === project && p.task === name) { this.hub.unplace(p.key); this.set(p, { task: this.hub.home(project), subtask: '', number: 0, error: p.error }); }
+  }
+  /** `now`: where one of its agents stands then. */
+  subtaskRemoved(key: string, now: (p: Planned) => Pick<Planned, 'subtask' | 'number'>) {
+    for (const p of [...this.planned.values()]) if (p.subtask === key) this.set(p, { ...now(p), error: p.error });
   }
 }
 

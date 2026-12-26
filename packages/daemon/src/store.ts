@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import { defaults, type Brief, type Settings } from './briefs.ts';
 import type { TaskRef } from './kanvas.ts';
+import type { Result } from './past.ts';
+import type { Project } from './projects.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { newSession, type Answer, type InboxItem, type Session } from '@acc/core';
 
@@ -74,6 +76,20 @@ export const migrations = [
   `ALTER TABLE sessions ADD COLUMN earlier TEXT NOT NULL DEFAULT '[]';`,
   // A task may have work planned before any sessions exist.
   `ALTER TABLE tasks ADD COLUMN subtasks TEXT NOT NULL DEFAULT '[]';`,
+  // Work gets short names, such as UTG-02: a prefix for each task, and a number for each agent.
+  // The hub gives them to what is here already. Names that are just the start of a prompt, which
+  // for planned agents counted as chosen, are marked, so that they can be replaced. An orchestrator can be there only to talk to.
+  // Cards became wider and lower, so what is on the canvas moves with them.
+  `ALTER TABLE tasks ADD COLUMN prefix TEXT NOT NULL DEFAULT '';
+   ALTER TABLE sessions ADD COLUMN subtask TEXT NOT NULL DEFAULT '';
+   ALTER TABLE sessions ADD COLUMN number INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE sessions ADD COLUMN stand_in INTEGER NOT NULL DEFAULT 0;
+   UPDATE sessions SET stand_in = 1, renamed = 0 WHERE origin = 'app' AND name != '' AND ((renamed = 0 AND (length(name) >= 79 OR name LIKE '/%/%' OR substr(prompt, 1, length(name)) = name)) OR (length(name) = 80 AND substr(prompt, 1, 80) = name));
+   ALTER TABLE orchestrators ADD COLUMN chat INTEGER NOT NULL DEFAULT 0;
+   UPDATE layout SET x = round(x * 384 / 336 / 16) * 16, y = round(y * 192 / 240 / 16) * 16;
+   UPDATE tasks SET x = round(x * 384 / 336 / 16) * 16, y = round(y * 192 / 240 / 16) * 16;`,
+  // A project can be there before any agent is.
+  `CREATE TABLE projects (name TEXT PRIMARY KEY, folder TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;`,
 ];
 
 export interface Subtask {
@@ -93,6 +109,8 @@ export interface Task {
   /** What it is about, in the words of the user. Can be empty. */
   about: string;
   createdAt: number;
+  /** What the codes of its work begin with. It stays when the task is renamed, because people have used it. */
+  prefix: string;
   subtasks?: Subtask[];
   /** Where an empty task is on the canvas. */
   x?: number;
@@ -146,7 +164,12 @@ export interface Planned {
   cwd: string;
   project: string;
   task: string;
+  /** As in a session. It keeps both when it starts. */
+  subtask: string;
+  number: number;
   name: string;
+  /** The name is only how the prompt begins. */
+  standIn?: boolean;
   prompt: string;
   model: string;
   approvals: 'native' | 'ask' | 'automatic';
@@ -171,8 +194,8 @@ const isBusy = (s: Session) => s.connection === 'live' && s.attached && (s.execu
 
 function toRow(s: Session) {
   return {
-    key: s.key, adapter_id: s.adapterId, native_id: s.nativeId, origin: s.origin, name: s.name, renamed: Number(s.renamed), project: s.project, cwd: s.cwd,
-    branch: s.branch, task: s.task, task_state: s.taskState, model: s.model, approvals: s.approvals, activity: s.activity, prompt: s.prompt, said: s.said, plan: JSON.stringify(s.plan),
+    key: s.key, adapter_id: s.adapterId, native_id: s.nativeId, origin: s.origin, name: s.name, renamed: Number(s.renamed), stand_in: Number(s.standIn), project: s.project, cwd: s.cwd,
+    branch: s.branch, task: s.task, subtask: s.subtask, number: s.number, task_state: s.taskState, model: s.model, approvals: s.approvals, activity: s.activity, prompt: s.prompt, said: s.said, plan: JSON.stringify(s.plan),
     last_turn: JSON.stringify(s.lastTurn), question: JSON.stringify(s.question), attached: Number(s.attached), busy: Number(isBusy(s)),
     created_at: s.createdAt, last_event_at: s.lastEventAt, started_by: s.startedBy, earlier: JSON.stringify(s.earlier),
   };
@@ -182,7 +205,7 @@ function toRow(s: Session) {
 function fromRow(r: any): Session {
   return {
     ...newSession(r.adapter_id, r.native_id, r.origin, r.created_at), key: r.key, earlier: JSON.parse(r.earlier),
-    name: r.name, renamed: !!r.renamed, project: r.project, cwd: r.cwd, branch: r.branch, task: r.task, taskState: r.task_state, model: r.model,
+    name: r.name, renamed: !!r.renamed, standIn: !!r.stand_in, project: r.project, cwd: r.cwd, branch: r.branch, task: r.task, subtask: r.subtask, number: r.number, taskState: r.task_state, model: r.model,
     approvals: r.approvals, activity: r.activity, prompt: r.prompt, said: r.said, plan: JSON.parse(r.plan), lastTurn: JSON.parse(r.last_turn), question: JSON.parse(r.question), since: r.last_event_at, lastEventAt: r.last_event_at, startedBy: r.started_by,
   };
 }
@@ -211,12 +234,13 @@ export class Store {
       busy: rows.filter((r) => r.busy).map((r) => r.key as string),
       layout: this.db.prepare('SELECT * FROM layout').all().map((r: any): Position => ({ key: r.key, x: r.x, y: r.y })),
       links: this.db.prepare('SELECT * FROM links').all().map((r: any): Link => ({ from: r.from_key, to: r.to_key, kind: r.kind, ...(r.kind === 'then' ? { since: r.since, passOn: !!r.pass_on, ...(r.done_at ? { doneAt: r.done_at } : {}), ...(r.prompt ? { prompt: r.prompt } : {}), ...(r.released ? { released: true } : {}), ...(r.note ? { note: r.note } : {}), ...(r.error ? { error: r.error } : {}) } : {}) })),
-      planned: this.db.prepare('SELECT * FROM planned').all().map((r: any): Planned => ({ ...JSON.parse(r.body), key: r.key })),
+      planned: this.db.prepare('SELECT * FROM planned').all().map((r: any): Planned => ({ subtask: '', number: 0, ...JSON.parse(r.body), key: r.key })),
       tickets: this.db.prepare('SELECT * FROM tickets').all().map((r: any) => ({ key: r.session_key as string, ticket: r.ticket as string })),
       boardTasks: this.db.prepare('SELECT * FROM board_tasks ORDER BY rowid').all().map((r: any) => ({ key: r.session_key as string, task: r.task_id ? { board: r.board, id: r.task_id } as TaskRef : null, named: r.named as string })),
-      orchestrators: this.db.prepare('SELECT * FROM orchestrators').all().map((r: any) => ({ key: r.session_key as string, directs: r.directs as string, ticket: r.ticket as string })),
+      orchestrators: this.db.prepare('SELECT * FROM orchestrators').all().map((r: any) => ({ key: r.session_key as string, directs: r.directs as string, chat: !!r.chat, ticket: r.ticket as string })),
       briefs: this.db.prepare('SELECT * FROM briefs').all().map((r: any) => ({ subject: r.subject as string, brief: { body: JSON.parse(r.body), madeAt: r.made_at, by: r.made_by } as Brief })),
-      tasks: this.db.prepare('SELECT * FROM tasks').all().map((r: any): Task => ({ project: r.project, name: r.name, about: r.about, ...(r.subtasks === '[]' ? {} : { subtasks: JSON.parse(r.subtasks) }), createdAt: r.created_at, ...(r.x === null || r.y === null ? {} : { x: r.x, y: r.y }) })),
+      tasks: this.db.prepare('SELECT * FROM tasks').all().map((r: any): Task => ({ project: r.project, name: r.name, about: r.about, prefix: r.prefix, ...(r.subtasks === '[]' ? {} : { subtasks: JSON.parse(r.subtasks) }), createdAt: r.created_at, ...(r.x === null || r.y === null ? {} : { x: r.x, y: r.y }) })),
+      projects: this.db.prepare('SELECT * FROM projects ORDER BY created_at').all().map((r: any): Project => ({ name: r.name, folder: r.folder, createdAt: r.created_at })),
       devices: this.db.prepare('SELECT * FROM devices ORDER BY added_at').all().map((r: any): Device & { key: string } => ({ id: r.id, key: r.key, name: r.name, addedAt: r.added_at, seenAt: r.seen_at })),
       settings: { ...defaults, ...Object.fromEntries(this.db.prepare('SELECT * FROM settings').all().map((r: any) => [r.name, JSON.parse(r.value)])) } as Settings,
       inbox: items.map((r): InboxItem => ({ key: r.key, sessionKey: r.session_key, kind: r.kind, title: r.title, detail: r.detail, openedAt: r.opened_at })),
@@ -239,6 +263,14 @@ export class Store {
   }
   closeItem(key: string, reason: string) {
     this.db.prepare('UPDATE inbox_items SET closed_at = ?, closed_reason = ? WHERE key = ?').run(Date.now(), reason, key);
+  }
+  /** What the agents of a project came to, latest first: for each agent and day the last result. The day is that of this Mac. */
+  results(project: string, limit: number): Result[] {
+    // With max(), SQLite takes the other columns from the row that has the maximum.
+    return this.db.prepare(`SELECT session_key, max(opened_at) AS at, kind, title, detail, count(*) AS turns FROM inbox_items
+      WHERE kind IN ('finished', 'failed', 'question') AND session_key IN (SELECT key FROM sessions WHERE project = ?) AND session_key NOT IN (SELECT session_key FROM orchestrators)
+      GROUP BY session_key, date(opened_at / 1000, 'unixepoch', 'localtime') ORDER BY at DESC LIMIT ?`).all(project, limit)
+      .map((r: any): Result => ({ key: r.session_key, at: r.at, kind: r.kind, text: r.kind === 'question' ? r.title : r.detail || r.title, turns: r.turns }));
   }
   logDecision(sessionKey: string, requestId: string, title: string, detail: string, answer: Answer, by = '') {
     this.db.prepare('INSERT INTO decisions (at, session_key, request_id, title, detail, answer, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?)').run(Date.now(), sessionKey, requestId, title, detail, JSON.stringify(answer), by);
@@ -266,8 +298,8 @@ export class Store {
     this.db.prepare('DELETE FROM board_tasks WHERE session_key = ?').run(key);
     if (t || named) this.db.prepare('INSERT INTO board_tasks VALUES (?, ?, ?, ?)').run(key, t?.board ?? '', t?.id ?? '', named);
   }
-  setOrchestrator(key: string, directs: string, ticket: string) {
-    this.db.prepare('INSERT INTO orchestrators VALUES (?, ?, ?)').run(key, directs, ticket);
+  setOrchestrator(key: string, directs: string, ticket: string, chat: boolean) {
+    this.db.prepare('INSERT INTO orchestrators (session_key, directs, ticket, chat) VALUES (?, ?, ?, ?)').run(key, directs, ticket, Number(chat));
   }
   savePlanned({ key, ...body }: Planned) {
     this.db.prepare('INSERT INTO planned VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET body = excluded.body').run(key, JSON.stringify(body));
@@ -280,10 +312,16 @@ export class Store {
     this.db.prepare('INSERT INTO tickets VALUES (?, ?) ON CONFLICT(session_key) DO UPDATE SET ticket = excluded.ticket').run(key, ticket);
   }
   saveTask(t: Task) {
-    this.db.prepare('INSERT INTO tasks (project, name, about, subtasks, created_at, x, y) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project, name) DO UPDATE SET about = excluded.about, subtasks = excluded.subtasks, x = excluded.x, y = excluded.y').run(t.project, t.name, t.about, JSON.stringify(t.subtasks ?? []), t.createdAt, t.x ?? null, t.y ?? null);
+    this.db.prepare('INSERT INTO tasks (project, name, about, prefix, subtasks, created_at, x, y) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project, name) DO UPDATE SET about = excluded.about, prefix = excluded.prefix, subtasks = excluded.subtasks, x = excluded.x, y = excluded.y').run(t.project, t.name, t.about, t.prefix, JSON.stringify(t.subtasks ?? []), t.createdAt, t.x ?? null, t.y ?? null);
   }
   removeTask(t: Task) {
     this.db.prepare('DELETE FROM tasks WHERE project = ? AND name = ?').run(t.project, t.name);
+  }
+  saveProject(p: Project) {
+    this.db.prepare('INSERT INTO projects VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET folder = excluded.folder').run(p.name, p.folder, p.createdAt);
+  }
+  removeProject(name: string) {
+    this.db.prepare('DELETE FROM projects WHERE name = ?').run(name);
   }
   saveDevice(d: Device & { key: string }) {
     this.db.prepare('INSERT INTO devices VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen_at = excluded.seen_at').run(d.id, d.key, d.name, d.addedAt, d.seenAt);

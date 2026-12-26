@@ -42,7 +42,7 @@ export class Helper {
     const s = this.me(), from = [this.self, ...(s.task ? [taskKey(s.project, s.task)] : [])];
     return from.flatMap((f) => this.hub.chain.after(f)).flatMap((link) => { const planned = this.hub.chain.planned.get(link.to); return planned ? [{ link, planned }] : []; });
   }
-  private view = (p: Planned) => ({ id: shortId(p.key), name: p.name, agent: p.adapterId, prompt: p.prompt, starts: whenStarts(this.hub, p) });
+  private view = (p: Planned) => ({ id: shortId(p.key), code: this.hub.codeOf(p), name: p.name, agent: p.adapterId, prompt: p.prompt, starts: whenStarts(this.hub, p) });
 
   list() {
     return { after_you: this.following().map((f) => this.view(f.planned)) };
@@ -60,14 +60,14 @@ export class Helper {
   }
 
   /** One that nobody planned. An agent that was itself started this way can only propose, so that a chain never grows without the user. */
-  async create(o: { prompt: string; name?: string; agent?: string; model?: string; task?: string; note?: string; now?: boolean }) {
+  async create(o: { prompt: string; name?: string; agent?: string; model?: string; task?: string; subtask?: string; note?: string; now?: boolean }) {
     const s = this.me(), mine = [...this.hub.sessions.values()].filter((x) => x.startedBy === s.key && x.connection === 'live' && x.execution !== 'idle').length + [...this.hub.chain.planned.values()].filter((p) => p.by === s.key).length;
     if (mine >= most) throw new NotPossible(`${mine} agents already work or wait because of you. That is the limit: all of them use the user's plan.`);
     const adapter = o.agent ?? s.adapterId, asks = s.approvals === 'user' && this.hub.canAsk(adapter), propose = s.startedBy !== '';
     const key = this.hub.chain.plan({
       adapter, prompt: o.prompt, cwd: s.cwd, project: s.project, task: o.task ?? s.task, after: [s.key], starts: propose ? 'ok' : 'itself',
       // Never with more rights than this one has.
-      approvals: asks ? 'ask' : 'native', ...(o.name ? { name: o.name } : {}), ...(o.model ? { model: o.model } : {}),
+      approvals: asks ? 'ask' : 'native', ...(o.subtask ? { subtask: o.subtask } : {}), ...(o.name ? { name: o.name } : {}), ...(o.model ? { model: o.model } : {}),
     }, s.key);
     this.hub.chain.release(this.hub.links.get(`${s.key} ${key}`)!, o.note?.trim() ?? '');
     if (propose) return { planned: true, id: shortId(key), starts: 'when the user agrees, because you were started by an agent yourself. Tell the user what you propose' };

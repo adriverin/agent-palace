@@ -4,22 +4,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  addEvent, applyEvent, excerpt, fillGaps, inboxChanges, newSession, NotPossible, sessionKey, survivesRestart, withTold,
-  type AdapterHealth, type AgentEvent, type Answer, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ProviderAdapter, type Session, type TaskState, type Usage,
+  addEvent, applyEvent, chosenTask, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, newSession, NotPossible, sessionKey, subtaskCode, suggestPrefix, survivesRestart, withTold,
+  type AdapterHealth, type AgentEvent, type Answer, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Session, type TaskState, type Usage,
 } from '@acc/core';
-import { projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
+import { projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
 import { Cards, of, rhythm, type Rhythm } from './cards.ts';
-import { Control, instructions } from './control.ts';
-import { changes, fileDiff, type ChangedFile, type Changes, type FileDiff, type Scope } from './git.ts';
+import { chatInstructions, Control, instructions } from './control.ts';
+import { changes, fileDiff, log, type ChangedFile, type Changes, type FileDiff, type Scope } from './git.ts';
+import { merge, readme, type Past, type Step } from './past.ts';
 import { Boards, findBoard, readTask, taskAfter, type Board, type BoardTask, type TaskDetail, type TaskRef } from './kanvas.ts';
 import { atWork, Chain, taskKey, type Plan } from './chain.ts';
 import { Helper } from './helper.ts';
 import { Limits, type Ages } from './limits.ts';
 import { retell } from './retell.ts';
+import { isFolder, makeFolder, sameFolder, type Project } from './projects.ts';
 import type { Device, Link, Planned, Position, Store, Subtask, Task } from './store.ts';
 
 export type { AgentBrief, Board, BoardTask, Brief, ProjectBrief, Settings };
-export type { ChangedFile, Changes, Device, FileDiff, Link, Plan, Planned, Position, Scope, Subtask, Task, TaskDetail, TaskRef };
+export type { ChangedFile, Changes, Device, FileDiff, Link, Past, Plan, Planned, Position, Project, Scope, Step, Subtask, Task, TaskDetail, TaskRef };
 /** `byAgent`: this agent edited the file with its own tools. Other changes may come from a command it ran, another agent or the user. */
 export type ReviewFile = ChangedFile & { byAgent: boolean };
 
@@ -48,7 +50,10 @@ export type Change =
   /** Why summaries for the cards cannot be written at the moment, or empty. */
   | { type: 'card_problem'; problem: string }
   | { type: 'tasks'; tasks: Task[] }
+  | { type: 'projects'; projects: Project[] }
   | { type: 'devices'; devices: Device[] }
+  /** Several that are one step. In between them nothing would be true, so a page shows them all at once. Never holds an `event`. */
+  | { type: 'together'; changes: Change[] }
   | { type: 'event'; key: string; event: AgentEvent };
 
 export interface Edit {
@@ -56,6 +61,8 @@ export interface Edit {
   project?: string;
   /** The name of a task of its project. It is made if there is none. Empty for none. */
   task?: string;
+  /** Key or code of a subtask of that task. Empty for none. */
+  subtask?: string;
   taskState?: TaskState;
   /** Where its card goes when it moves to another task. */
   at?: { x: number; y: number };
@@ -71,6 +78,9 @@ function commonFolder(folders: string[]): string | null {
   return shared.split(path.sep).length > 2 && !os.homedir().startsWith(shared) ? shared : null;
 }
 
+/** What a number counts within: a subtask, or a task. */
+type Spot = Pick<Session, 'project' | 'task' | 'subtask'>;
+
 /** Between two summaries of a project that nobody asked for. */
 const pause = 3 * 60_000;
 const taskId = (project: string, name: string) => `${project}\n${name}`;
@@ -78,6 +88,7 @@ const untilde = (p: string) => p.replace(/^~(?=\/|$)/, os.homedir());
 
 /** Joins the adapters, the store and the clients. Knows no provider. */
 const ownSettings = 'This agent decides by its own settings when to ask. Change them there.';
+const ownModel = 'The model of this agent can only be chosen in its own settings.';
 
 export class Hub {
   readonly sessions = new Map<string, Session>();
@@ -97,9 +108,11 @@ export class Hub {
   settings!: Settings;
   /** By project and name. */
   readonly tasks = new Map<string, Task>();
+  /** Those that the user added, by name. There are others: every folder where an agent works is one. */
+  readonly projects = new Map<string, Project>();
   readonly devices = new Map<string, Device & { key: string }>();
   /** By the key that the tools of an agent use. The session is known once it has started. */
-  private tickets = new Map<string, { directs: string | null; key: Promise<string> }>();
+  private tickets = new Map<string, { directs: string | null; chat: boolean; key: Promise<string> }>();
   /** The other way round, for agents whose tools have called. */
   private equipped = new Map<string, string>();
   private controls = new Map<string, Promise<Control | Helper>>();
@@ -124,6 +137,8 @@ export class Hub {
   private left = new Set<string>();
   /** Cards that change their agent just now. */
   private changing = new Set<string>();
+  /** Conversations about a project that are being started, by the project. */
+  private beginning = new Map<string, Promise<string>>();
   /** While a card waits for the session of its new agent, by adapter: what was reported about sessions that nobody knows yet. */
   private arriving = new Map<string, { cards: number; events: AgentEvent[] }>();
   /** The latest messages of running sessions. In memory only. */
@@ -140,14 +155,15 @@ export class Hub {
   }
 
   async start() {
-    const { sessions, attached, busy, inbox, layout, links, boardTasks, orchestrators, briefs, settings, tasks, devices, planned, tickets } = this.store.load();
+    const { sessions, attached, busy, inbox, layout, links, boardTasks, orchestrators, briefs, settings, tasks, projects, devices, planned, tickets } = this.store.load();
     this.settings = settings;
     for (const t of tasks) this.tasks.set(taskId(t.project, t.name), t);
+    for (const p of projects) this.projects.set(p.name, p);
     for (const d of devices) this.devices.set(d.id, d);
     for (const { subject, brief } of briefs) this.briefs.set(subject, brief);
-    const leads = new Map(orchestrators.map((o) => [o.key, o.directs]));
-    for (const { key, directs, ticket } of [...orchestrators, ...tickets.map((t) => ({ ...t, directs: null }))]) {
-      this.tickets.set(ticket, { directs, key: Promise.resolve(key) });
+    const leads = new Map(orchestrators.map(({ key, directs, chat }) => [key, { directs, chat }]));
+    for (const { key, directs, chat, ticket } of [...orchestrators, ...tickets.map((t) => ({ ...t, directs: null, chat: false }))]) {
+      this.tickets.set(ticket, { directs, chat, key: Promise.resolve(key) });
       this.equipped.set(key, ticket);
     }
     this.chain.load(planned);
@@ -159,8 +175,10 @@ export class Hub {
     }
     for (const p of layout) this.layout.set(p.key, p);
     for (const l of links) this.links.set(`${l.from} ${l.to}`, l);
-    for (const s of sessions) this.sessions.set(s.key, { ...s, directs: leads.get(s.key) ?? null });
+    for (const s of sessions) this.sessions.set(s.key, { ...s, ...leads.get(s.key) });
     this.sortOut();
+    this.giveCodes();
+    for (const key of this.sessions.keys()) this.nameAfter(key);
     for (const i of inbox) {
       // A request from before is not answerable any more. If it still stands, the adapter reports it again.
       if (survivesRestart(i.kind)) this.inbox.set(i.key, i);
@@ -202,7 +220,20 @@ export class Hub {
 
   /** For the parts of this app. Clients cannot reach it. */
   tell(c: Change) {
-    for (const l of this.listeners) l(c);
+    if (this.held && c.type !== 'event') this.held.push(c);
+    else for (const l of this.listeners) l(c);
+  }
+  private held: Change[] | null = null;
+  /** Tells what `f` changes as one step. `f` must not wait for anything, or what others change meanwhile would be held too. */
+  private together(f: () => void) {
+    if (this.held) return f();
+    const changes: Change[] = (this.held = []);
+    try {
+      f();
+    } finally {
+      this.held = null;
+      if (changes.length) this.tell({ type: 'together', changes });
+    }
   }
   private setHealth(adapterId: string, h: AdapterHealth) {
     if (JSON.stringify(this.health.get(adapterId)) === JSON.stringify(h)) return;
@@ -222,7 +253,8 @@ export class Hub {
   }
   /** Whether an agent has the tools to start others, and may use them. */
   canStart(key: string): boolean {
-    return this.equipped.has(key) && (this.settings.handOver || this.sessions.get(key)?.directs !== null);
+    const s = this.sessions.get(key);
+    return this.equipped.has(key) && !s?.chat && (this.settings.handOver || s?.directs !== null);
   }
   canAsk(adapterId: string): boolean {
     return this.adapter(adapterId).canAsk ?? true;
@@ -253,6 +285,17 @@ export class Hub {
     const own = sessionKey(adapterId, nativeId);
     return this.cardOf.get(own) ?? own;
   }
+  /** Holds back what is reported about unknown sessions until one is known to be the one that is awaited. Returns how to end that. */
+  private hold(a: ProviderAdapter): () => void {
+    const held = this.arriving.get(a.id) ?? { cards: 0, events: [] };
+    this.arriving.set(a.id, held);
+    held.cards++;
+    return () => {
+      if (--held.cards) return;
+      this.letIn(a);
+      this.arriving.delete(a.id);
+    };
+  }
   /** Passes on what was held back, about this session or, once no card waits any more, about all. */
   private letIn(a: ProviderAdapter, nativeId?: string) {
     const held = this.arriving.get(a.id);
@@ -276,7 +319,9 @@ export class Hub {
     for (const c of changes.close) {
       for (const i of [...this.inbox.values()]) if (i.sessionKey === key && (i.key === c.key || c.kinds?.includes(i.kind))) this.close(i.key, c.reason);
     }
-    if (!(e.kind === 'turn_ended' && e.old)) for (const i of changes.open) this.open(i);
+    // An answer in the project's own conversation is not something to deal with, and neither is what it asks back there.
+    const talk = (i: InboxItem) => next.chat && (i.kind === 'finished' || (i.kind === 'question' && !i.request));
+    if (!(e.kind === 'turn_ended' && e.old)) for (const i of changes.open) if (!talk(i)) this.open(i);
     if (e.kind === 'message' || e.kind === 'tool') this.recent.set(key, addEvent(this.recent.get(key) ?? [], e).slice(-50));
     // Nothing more will come, and the provider has written down what there was.
     if (e.kind === 'connection' && e.connection !== 'live') this.recent.delete(key);
@@ -297,7 +342,13 @@ export class Hub {
   }
 
   private keep(s: Session) {
-    if (s.directs === null) this.needTask(s.project, s.task);
+    if (s.directs === null) {
+      // Its project follows from its folder, so before that is known there is no task for it either.
+      if (!s.task && s.cwd) s = { ...s, task: this.home(s.project) };
+      this.needTask(s.project, s.task);
+    }
+    const number = s.directs !== null || !s.cwd ? 0 : s.number || this.nextNumber(s);
+    if (number !== s.number) s = { ...s, number };
     this.sessions.set(s.key, s);
     this.store.saveSession(s);
     this.publish(s);
@@ -442,23 +493,57 @@ export class Hub {
     return running;
   }
   private async write(what: { key: string } | { project: string }) {
-    const all = 'key' in what ? [this.get(what.key).s] : this.inProject(what.project);
-    if (!all.length) throw new NotPossible('There is no open agent in this project.');
-    const project = 'key' in what ? all[0]!.project : what.project, whole = !('key' in what) && all.length > 1, a = this.writer(all), started = Date.now();
+    const all = 'key' in what ? [this.get(what.key).s] : this.inProject(what.project), started = Date.now();
+    const project = 'key' in what ? all[0]!.project : what.project, whole = 'key' in what ? undefined : await this.background(project);
+    const a = this.writer([...all, ...(whole?.steps ?? []).flatMap((s) => (s.of === 'agent' ? this.sessions.get(s.key) ?? [] : []))]);
     const material = await Promise.all(all.map(async (session): Promise<Material> => {
       const before = this.briefs.get(session.key) as Brief<AgentBrief> | undefined, task = this.boardTasks.get(session.key);
       // What has not changed needs no second reading.
       const known = whole && before && before.madeAt > session.lastEventAt;
       const items = known ? [] : await this.latest(session, before?.body);
       const about = this.tasks.get(taskId(session.project, session.task))?.about;
-      return { session, items, ...(known || (before && items.length) ? { before: before!.body } : {}), ...(about ? { task: about } : {}), ...(task ? { kanvas: `${task.id} ${this.boards.get(task.board)?.tasks.find((t) => t.id === task.id)?.title ?? ''}` } : {}) };
+      // The name of the default task is no word of the user's about this one.
+      const named = about ? session.task : chosenTask(session, this.tasks.values());
+      return { session: named === session.task ? session : { ...session, task: named }, code: this.codeOf(session), items, ...(known || (before && items.length) ? { before: before!.body } : {}), ...(about ? { task: about } : {}), ...(task ? { kanvas: `${task.id} ${this.boards.get(task.board)?.tasks.find((t) => t.id === task.id)?.title ?? ''}` } : {}) };
     }));
-    if (material.every((m) => !m.items.length && !m.before)) throw new NotPossible('There is no conversation to summarise yet.');
-    const answer = await a.oneOff!(question(project, material, whole), schemaFor(whole));
+    if (material.every((m) => !m.items.length && !m.before) && !whole?.steps.length) throw new NotPossible(whole ? 'Nothing has happened in this project yet.' : 'There is no conversation to summarise yet.');
+    const answer = await a.oneOff!(question(project, material, whole), schemaFor(!!whole));
     if (this.stopped) return;
     const { project: overall, agents } = readAnswer(answer, all.length), by = a.oneOffModel ?? a.id;
-    for (const [n, body] of agents) if (this.sessions.has(all[n]!.key) && material[n]!.items.length) this.setBrief(all[n]!.key, { body: { ...body, of: of(all[n]!) }, madeAt: started, by });
-    if (overall) this.setBrief(projectSubject(project), { body: overall, madeAt: started, by });
+    for (const [n, body] of agents) {
+      const { key } = all[n]!;
+      if (!this.sessions.has(key) || !material[n]!.items.length) continue;
+      this.setBrief(key, { body: { ...body, of: of(all[n]!) }, madeAt: started, by });
+      this.nameAfter(key);
+    }
+    if (overall) this.setBrief(projectSubject(project), { body: { ...(whole!.story.length ? { story: whole!.story } : {}), ...overall }, madeAt: started, by });
+  }
+  /** What the summary of a project is written from, besides its open agents. */
+  private async background(project: string): Promise<Background> {
+    const folder = this.folderOf(project), before = this.briefs.get(projectSubject(project))?.body as ProjectBrief | undefined;
+    return { ...(await this.pastOf(project, 60)), readme: folder ? readme(folder) : '', story: before?.story ?? [] };
+  }
+  /** What happened in a project, latest first. */
+  async pastOf(project: string, limit = 40): Promise<Past> {
+    // One more than asked for shows whether there are any left.
+    const folder = this.folderOf(project), git = folder ? await log(folder, limit + 1).catch(() => null) : null;
+    const { commits = [], ...rest } = git ?? {}, latest = new Set<string>();
+    const results = this.store.results(project, limit + 1).flatMap((r): Step[] => {
+      const s = this.sessions.get(r.key), b = this.briefs.get(r.key) as Brief<AgentBrief> | undefined;
+      if (!s) return [];
+      // Its summary says better what it came to than how its answer began, but only what it came to last.
+      const said = r.kind === 'finished' && !latest.has(r.key) && b && b.madeAt >= r.at ? b.body.progress : '';
+      latest.add(r.key);
+      return [{ of: 'agent', ...r, code: this.codeOf(s), name: s.name, text: said || r.text }];
+    });
+    return { ...merge(results, commits.map((c): Step => ({ of: 'commit', ...c })), limit), git: git && (rest as Past['git']) };
+  }
+  /** An agent that nobody has named is called what its summary calls it. The first title stays, so that it can be recognised. */
+  private nameAfter(key: string) {
+    const s = this.sessions.get(key)!, b = this.briefs.get(key)?.body as AgentBrief | undefined, name = b?.title || b?.goal;
+    if (!name || s.directs !== null || !(s.standIn || !s.name)) return;
+    // What it was asked last is better than how its first prompt began, but not yet a title.
+    if (name !== s.name || b?.title) this.keep({ ...s, name, standIn: !b?.title });
   }
   /** What was said last. To read all of a long conversation takes a while, so it comes from memory if that has enough. */
   private async latest(s: Session, before: AgentBrief | undefined): Promise<HistoryItem[]> {
@@ -493,7 +578,7 @@ export class Hub {
     let c = this.controls.get(ticket);
     if (!c) this.controls.set(ticket, (c = t.key.then((key) => {
       this.equip(key, ticket);
-      return t.directs === null ? new Helper(this, key) : new Control(this, key, t.directs);
+      return t.directs === null ? new Helper(this, key) : new Control(this, key, t.directs, t.chat);
     })));
     return c;
   }
@@ -506,14 +591,19 @@ export class Hub {
     if (s.directs === null) this.store.setTicket(key, ticket);
     this.publish(s);
   }
-  private extras(ticket: string, directs: string | null): Extras {
-    const args = [path.join(import.meta.dirname, 'mcp.ts'), ...(directs === null ? ['next'] : [])];
-    return { ...(directs === null ? {} : { instructions: instructions(directs) }), tools: { name: 'control_centre', command: process.execPath, args, env: { ACC_INFO: this.info!, ACC_TICKET: ticket } } };
+  private extras(ticket: string, directs: string | null, chat: boolean): Extras {
+    const args = [path.join(import.meta.dirname, 'mcp.ts'), ...(directs === null ? ['next'] : chat ? ['chat'] : [])];
+    return { ...(directs === null ? {} : { instructions: (chat ? chatInstructions : instructions)(directs) }), tools: { name: 'control_centre', command: process.execPath, args, env: { ACC_INFO: this.info!, ACC_TICKET: ticket } } };
   }
-  /** A folder that has nothing to do with one project more than with another. */
+  /** Where a project is: the folder that the user gave it, else the one where its agents are or were last. */
+  folderOf(project: string): string | undefined {
+    const at = [...this.sessions.values()].filter((s) => s.cwd && s.directs === null && s.project === project).sort((a, b) => b.lastEventAt - a.lastEventAt);
+    return [this.projects.get(project)?.folder, ...at.map((s) => s.cwd), ...[...this.chain.planned.values()].filter((p) => p.project === project).map((p) => p.cwd)].find((f) => f && isFolder(f));
+  }
+  /** For one that directs or talks about all projects, a folder that has nothing to do with one more than with another. */
   private folderFor(directs: string): string {
-    const all = [...this.sessions.values()].filter((s) => s.cwd && s.directs === null && (s.connection !== 'stored' || s.origin === 'app')).sort((a, b) => b.lastEventAt - a.lastEventAt);
-    const found = directs ? all.find((s) => s.project === directs)?.cwd : commonFolder(all.map((s) => s.cwd));
+    const all = [...this.sessions.values()].filter((s) => s.cwd && s.directs === null && (s.connection !== 'stored' || s.origin === 'app'));
+    const found = directs ? this.folderOf(directs) : commonFolder([...all.map((s) => s.cwd), ...[...this.projects.values()].map((p) => p.folder)]);
     if (found) return found;
     const own = path.join(path.dirname(this.info!), 'orchestrator');
     fs.mkdirSync(own, { recursive: true, mode: 0o700 });
@@ -524,7 +614,7 @@ export class Hub {
 
   snapshot() {
     return {
-      adapters: [...this.adapters.values()].map((a) => ({ id: a.id, provider: a.provider, canAsk: a.canAsk ?? true, canAutomatic: !!a.setApprovals, adopts: !!a.adopt, ...(a.oneOff ? { summaries: a.oneOffModel ?? a.id } : {}), ...(this.limits.usage.has(a.id) ? { usage: this.limits.usage.get(a.id)! } : {}), health: this.health.get(a.id) ?? { ok: false, note: 'Starting.' } })),
+      adapters: [...this.adapters.values()].map((a) => ({ id: a.id, provider: a.provider, canAsk: a.canAsk ?? true, canAutomatic: !!a.setApprovals, canModel: !!a.setModel, adopts: !!a.adopt, ...(a.oneOff ? { summaries: a.oneOffModel ?? a.id } : {}), ...(this.limits.usage.has(a.id) ? { usage: this.limits.usage.get(a.id)! } : {}), health: this.health.get(a.id) ?? { ok: false, note: 'Starting.' } })),
       sessions: [...this.sessions.values()].map((session) => ({ session, can: this.can(session) })),
       inbox: [...this.inbox.values()],
       layout: [...this.layout.values()],
@@ -536,7 +626,10 @@ export class Hub {
       settings: this.settings,
       cardProblem: this.cards.problem,
       supportsSubtasks: true,
+      supportsChat: true,
+      supportsHistory: true,
       tasks: [...this.tasks.values()],
+      projects: [...this.projects.values()],
       devices: this.deviceList(),
     };
   }
@@ -564,39 +657,82 @@ export class Hub {
     this.adapter(adapterId);
   }
 
-  /** `directs` makes it an orchestrator, for one project or, if empty, for all. It can do without a folder. `startedBy`: the agent that wanted it, if it was not the user. */
-  async launch(adapterId: string, o: LaunchOptions & { task?: string; project?: string; boardTask?: string; directs?: string; startedBy?: string }): Promise<string> {
+  /**
+   * `directs` makes it an orchestrator, for one project or, if empty, for all, and with `chat` one that is only
+   * there to talk to. It can do without a folder. `startedBy`: the agent that wanted it, if it was not the user.
+   * `number` and `standIn` come from the plan that it was.
+   */
+  async launch(adapterId: string, o: LaunchOptions & { task?: string; subtask?: string; number?: number; standIn?: boolean; project?: string; boardTask?: string; directs?: string; chat?: boolean; startedBy?: string }): Promise<string> {
     if (o.directs !== undefined && !this.info) throw new NotPossible('Orchestrators are not available here.');
-    const { task, directs = null, project = directs === '' ? 'Orchestrator' : directs ?? undefined, name = directs === null ? undefined : 'Orchestrator', boardTask, startedBy, ...options } = { ...o, cwd: this.folder(o.cwd || (o.directs === undefined ? '' : this.folderFor(o.directs))) };
-    if (boardTask) this.findTask(options.cwd, boardTask); // before anything starts
+    const { task, subtask, number, standIn = false, directs = null, chat = false, project = directs === '' ? 'Orchestrator' : directs ?? undefined, name: given, boardTask, startedBy, ...options } = { ...o, cwd: this.folder(o.cwd || (o.directs === undefined ? '' : this.folderFor(o.directs))) };
+    // Before anything starts.
+    if (boardTask) this.findTask(options.cwd, boardTask);
+    const step = subtask ? this.step(project ?? path.basename(options.cwd), task ?? '', subtask) : undefined;
+    const name = given ?? (directs === null ? step?.title : chat ? directs || 'All projects' : 'Orchestrator');
     this.allowed(adapterId, options.approvals);
     const a = this.adapter(adapterId), helps = !!this.info && (directs !== null || this.settings.handOver || this.settings.planTasks);
     // Its tools can call before the launch is over.
     const ticket = randomBytes(24).toString('base64url'), known = Promise.withResolvers<string>();
-    if (helps) this.tickets.set(ticket, { directs, key: known.promise });
-    let key: string;
+    if (helps) this.tickets.set(ticket, { directs, chat, key: known.promise });
+    // Its card is seen first when all is known about it, and never on a task or in a project that it is not in.
+    const release = this.hold(a);
+    let nativeId: string;
     try {
-      const nativeId = await a.launch({ ...options, ...(helps ? this.extras(ticket, directs) : {}) });
-      this.letIn(a, nativeId);
-      key = sessionKey(adapterId, nativeId);
+      nativeId = await a.launch({ ...options, ...(helps ? this.extras(ticket, directs, chat) : {}) });
     } catch (e) {
+      release();
       this.tickets.delete(ticket);
       this.controls.delete(ticket);
       throw e;
     }
-    if (directs !== null || startedBy) this.keep({ ...this.sessions.get(key)!, directs, startedBy: startedBy ?? '' });
-    if (directs !== null) {
-      this.store.setOrchestrator(key, directs, ticket);
-      this.equipped.set(key, ticket);
+    const key = sessionKey(adapterId, nativeId);
+    try {
+      this.together(() => {
+        if (directs !== null && !this.sessions.has(key)) this.sessions.set(key, { ...newSession(adapterId, nativeId, 'app', Date.now()), directs, chat });
+        this.letIn(a, nativeId);
+        if (directs !== null || startedBy) this.keep({ ...this.sessions.get(key)!, directs, chat, startedBy: startedBy ?? '' });
+        if (directs !== null) {
+          this.store.setOrchestrator(key, directs, ticket, chat);
+          this.equipped.set(key, ticket);
+        }
+        known.resolve(key);
+        const edit = { ...(name ? { name } : {}), ...(task ? { task } : {}), ...(step ? { subtask: step.key } : {}), ...(project ? { project } : {}), ...(boardTask ? { boardTask } : {}) };
+        if (Object.keys(edit).length || number) this.edit(key, edit, number);
+        const original = o.forkOf && this.keyOf(adapterId, o.forkOf);
+        if (original && this.sessions.has(original)) this.link(original, key, 'copy');
+        const s = this.sessions.get(key)!;
+        if (standIn) this.keep({ ...s, renamed: false, standIn });
+        else if (!s.name && o.prompt) this.keep({ ...s, name: o.prompt.trim().split('\n')[0]!.slice(0, 80), standIn: true });
+      });
+    } finally {
+      release();
     }
-    known.resolve(key);
-    const edit = { ...(name ? { name } : {}), ...(task ? { task } : {}), ...(project ? { project } : {}), ...(boardTask ? { boardTask } : {}) };
-    if (Object.keys(edit).length) this.edit(key, edit);
-    const original = o.forkOf && this.keyOf(adapterId, o.forkOf);
-    if (original && this.sessions.has(original)) this.link(original, key, 'copy');
-    const s = this.sessions.get(key)!;
-    if (!s.name && o.prompt) this.keep({ ...s, name: o.prompt.trim().split('\n')[0]!.slice(0, 80) });
     return key;
+  }
+
+  /** The conversation of the user with a project as a whole, or with all of them (''). One marked as done is over. */
+  private chatOf(project: string): Session | undefined {
+    return [...this.sessions.values()].filter((s) => s.chat && s.directs === project && s.taskState !== 'done').sort((a, b) => b.createdAt - a.createdAt)[0];
+  }
+  /** Says something in that conversation. It begins with the first message, with this agent. With `model`, it goes on with that one from here. */
+  async ask(project: string, text: string, adapterId: string, confirmed = false, model = ''): Promise<string> {
+    if (!text.trim()) throw new NotPossible('The message is empty.');
+    // Two messages in a row must not begin two conversations. So from finding that there is none to noting
+    // that one begins, nothing else may run: no `await` in between, not even for something that is there already.
+    let key: string | undefined;
+    while (!key && this.beginning.has(project)) key = await this.beginning.get(project)!.catch(() => undefined);
+    key ??= this.chatOf(project)?.key;
+    if (key) {
+      await this.send(key, text, confirmed, model);
+      return key;
+    }
+    const start = this.launch(adapterId, { cwd: '', directs: project, chat: true, prompt: text, ...(model ? { model } : {}) });
+    this.beginning.set(project, start);
+    try {
+      return await start;
+    } finally {
+      this.beginning.delete(project);
+    }
   }
 
   /** Adds a past conversation to the workspace, without starting anything. */
@@ -625,8 +761,8 @@ export class Hub {
     if (!this.info || (s.directs === null && !this.settings.handOver && !this.settings.planTasks)) return {};
     let ticket = this.equipped.get(s.key);
     // It counts as its tools once they have called: a session that runs already does not get them.
-    if (!ticket && s.directs === null) this.tickets.set((ticket = randomBytes(24).toString('base64url')), { directs: null, key: Promise.resolve(s.key) });
-    return ticket ? this.extras(ticket, s.directs) : {};
+    if (!ticket && s.directs === null) this.tickets.set((ticket = randomBytes(24).toString('base64url')), { directs: null, chat: false, key: Promise.resolve(s.key) });
+    return ticket ? this.extras(ticket, s.directs, s.chat) : {};
   }
   private settled(key: string) {
     if (this.changing.has(key)) throw new NotPossible('Its agent is being changed. Try again in a moment.');
@@ -636,12 +772,14 @@ export class Hub {
     await a.release(s.nativeId);
   }
 
-  /** Sends a prompt, resuming the session first if needed. */
-  async send(key: string, text: string, confirmed = false) {
+  /** Sends a prompt, resuming the session first if needed. With `model`, it goes on with that one from here. */
+  async send(key: string, text: string, confirmed = false, model = '') {
     const { s, a } = this.get(key);
     if (!text.trim()) throw new NotPossible('The prompt is empty.');
     this.settled(key);
+    if (model && !a.setModel) throw new NotPossible(ownModel);
     if (!a.capabilities(s.nativeId).send.ok) await this.attach(key, confirmed);
+    if (model) await a.setModel!(s.nativeId, model);
     // An orchestrator that waits for others should hear the user first.
     const ticket = s.directs === null ? undefined : this.equipped.get(key);
     if (ticket) void this.controls.get(ticket)?.then((c) => c instanceof Control && c.nudge());
@@ -654,8 +792,9 @@ export class Hub {
    * Another agent goes on with this conversation: another account of the same provider, which
    * gets all of it, or one of another kind, which is told what was said. The card stays what it
    * was, with its name, task, place and lines. If it does not work out, everything is as before.
+   * Without `model`, it is the usual one of that agent.
    */
-  async continueWith(key: string, adapterId: string, text: string) {
+  async continueWith(key: string, adapterId: string, text: string, model = '') {
     const { s, a: from } = this.get(key), to = this.adapter(adapterId), prompt = text.trim(), health = this.health.get(to.id);
     if (!prompt) throw new NotPossible('The prompt is empty.');
     if (to === from) throw new NotPossible('This agent has the conversation already.');
@@ -667,8 +806,8 @@ export class Hub {
     this.changing.add(key);
     try {
       if (atWork(s)) await this.halt(s, from);
-      if (to.adopt && to.provider === from.provider) await this.moveTo(key, from, to, prompt);
-      else await this.tellTo(key, from, to, prompt);
+      if (to.adopt && to.provider === from.provider) await this.moveTo(key, from, to, prompt, model);
+      else await this.tellTo(key, from, to, prompt, model);
     } finally {
       this.changing.delete(key);
     }
@@ -696,7 +835,7 @@ export class Hub {
     show({ ...next, adapterId: to.id, nativeId, model: '', earlier: [...before.earlier, { adapterId, nativeId: old, until: at, whole }], ...(whole || !before.name ? {} : { renamed: true }) });
     return () => show(before);
   }
-  private async moveTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string) {
+  private async moveTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string, model: string) {
     const { nativeId, attached } = this.sessions.get(key)!, other = this.keyOf(to.id, nativeId);
     if (other !== key && this.sessions.has(other)) throw new NotPossible('This account has a card of its own for this conversation. Go on there, or remove that one from the list first.');
     if (attached) await from.release(nativeId);
@@ -704,6 +843,7 @@ export class Hub {
     const undo = this.swap(key, to, nativeId, true);
     try {
       await to.attach(nativeId, this.resuming(this.sessions.get(key)!, to));
+      if (model) await to.setModel?.(nativeId, model);
       await to.send(nativeId, prompt);
     } catch (e) {
       await to.release(nativeId).catch(() => {});
@@ -711,15 +851,13 @@ export class Hub {
       throw e;
     }
   }
-  private async tellTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string) {
+  private async tellTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string, model: string) {
     const items = await this.history(key, 1000), s = this.sessions.get(key)!, was = [...new Set([...s.earlier.map((b) => b.adapterId), s.adapterId])].join(', ');
-    const held = this.arriving.get(to.id) ?? { cards: 0, events: [] };
-    this.arriving.set(to.id, held);
-    held.cards++;
+    const release = this.hold(to);
     let nativeId = '', undo = () => {};
     try {
       // Where the user decided about every step, they still do.
-      nativeId = await to.launch({ cwd: s.cwd, approvals: s.approvals === 'user' && (to.canAsk ?? true) ? 'ask' : 'native', ...this.toolsOf(s) });
+      nativeId = await to.launch({ cwd: s.cwd, ...(model ? { model } : {}), approvals: s.approvals === 'user' && (to.canAsk ?? true) ? 'ask' : 'native', ...this.toolsOf(s) });
       if (s.attached) await from.release(s.nativeId);
       undo = this.swap(key, to, nativeId, false);
       this.letIn(to, nativeId);
@@ -729,10 +867,7 @@ export class Hub {
       undo();
       throw e;
     } finally {
-      if (!--held.cards) {
-        this.letIn(to);
-        this.arriving.delete(to.id);
-      }
+      release();
     }
   }
 
@@ -758,6 +893,12 @@ export class Hub {
     if ('adapter' in of) return (await this.adapter(of.adapter).commands?.({ cwd: this.folder(of.cwd) })) ?? [];
     const { s, a } = this.get(of.key);
     return (await a.commands?.({ cwd: this.folder(s.cwd), nativeId: s.nativeId })) ?? [];
+  }
+  /** The models of an agent that is here, or of one that would start. */
+  async models(of: { key: string } | { adapter: string }): Promise<ModelChoice[]> {
+    if ('adapter' in of) return (await this.adapter(of.adapter).models?.()) ?? [];
+    const { s, a } = this.get(of.key);
+    return (await a.models?.({ nativeId: s.nativeId })) ?? [];
   }
   async interrupt(key: string) {
     const { s, a } = this.get(key);
@@ -795,19 +936,24 @@ export class Hub {
     return (await this.adapter(adapterId).listStored(limit ? { limit } : {})).map((s) => ({ key: this.keyOf(adapterId, s.nativeId), ...s }));
   }
 
-  edit(key: string, { boardTask, at, ...e }: Edit) {
-    if (this.chain.planned.has(key)) return this.chain.replan(key, { ...(e.name === undefined ? {} : { name: e.name }), ...(e.project === undefined ? {} : { project: e.project }), ...(e.task === undefined ? {} : { task: e.task }), ...(at ? { at } : {}) });
+  /** `number`: the one that it brings along to its new place, where it is free. */
+  edit(key: string, { boardTask, at, subtask, ...e }: Edit, number?: number) {
+    if (this.chain.planned.has(key)) return this.chain.replan(key, { ...(e.name === undefined ? {} : { name: e.name }), ...(e.project === undefined ? {} : { project: e.project }), ...(e.task === undefined ? {} : { task: e.task }), ...(subtask === undefined ? {} : { subtask }), ...(at ? { at } : {}) });
     const { s } = this.get(key), project = e.project ?? s.project;
     // A task belongs to one project, so it stays behind when the agent leaves that.
-    const task = e.task !== undefined ? this.taskNamed(project, e.task) : project === s.project ? s.task : '';
+    const named = e.task !== undefined ? this.taskNamed(project, e.task) : project === s.project ? s.task : '', task = s.directs === null && s.cwd ? this.home(project, named) : named;
     if (boardTask !== undefined) this.setBoardTask(key, boardTask.trim() ? this.findTask(s.cwd, boardTask) : null);
-    const moves = project !== s.project || task !== s.task, was = this.layout.get(key), left = this.tasks.get(taskId(s.project, s.task));
+    const moves = project !== s.project || task !== s.task, part = subtask ? this.step(project, task, subtask).key : subtask ?? (moves ? '' : s.subtask);
+    const was = this.layout.get(key), left = this.tasks.get(taskId(s.project, s.task));
     if (moves && at) this.place([{ key, ...at }]); // before it moves, so that it is never seen elsewhere
-    this.keep({ ...s, ...e, task, ...(e.name !== undefined ? { renamed: e.name !== '' } : {}) });
+    // What it is called for short says where it belongs, so it changes with that.
+    this.keep({ ...s, ...e, task, subtask: part, number: number ?? (moves || part !== s.subtask ? 0 : s.number), ...(e.name !== undefined ? { renamed: e.name !== '', standIn: false } : {}) });
+    if (e.name === '') this.nameAfter(key);
     // It belongs with other cards now, so its old place no longer fits.
     if (moves && !at) this.unplace(key);
     // Nobody is left there: the task itself stays where its last agent was.
     if (moves && left && was && !this.workersOf(left).some((o) => this.layout.has(o.key))) this.saveTask({ ...left, x: was.x, y: was.y });
+    if (moves && left) this.dropUnused(left);
     if (e.taskState === 'done') for (const i of [...this.inbox.values()]) if (i.sessionKey === key && i.kind === 'finished') this.close(i.key, 'done');
   }
 
@@ -826,7 +972,62 @@ export class Hub {
   }
   /** Makes it if there is none yet. */
   needTask(project: string, name: string) {
-    if (name && !this.tasks.has(taskId(project, name))) this.saveTask({ project, name, about: '', createdAt: Date.now() });
+    if (name && !this.tasks.has(taskId(project, name))) this.saveTask({ project, name, about: '', prefix: this.prefixFor(project, name), createdAt: Date.now() });
+  }
+  /** The given task, or else the default one of the project, which is made when something needs it first. */
+  home(project: string, given = ''): string {
+    if (given) return given;
+    const found = [...this.tasks.values()].find((t) => t.project === project && isDefault(t));
+    if (found) return found.name;
+    let name = defaultTask;
+    // From before there was a default one, the user may have a task of this name.
+    for (let n = 2; this.tasks.has(taskId(project, this.taskNamed(project, name))); n++) name = `${defaultTask} ${n}`;
+    this.saveTask({ project, name, about: '', prefix: defaultPrefix, createdAt: Date.now() });
+    return name;
+  }
+  /** A default task that the user did nothing with goes when its last agent does. It is made again when it is needed. */
+  private dropUnused(t: Task) {
+    if (isDefault(t) && t.name === defaultTask && !t.about && !t.subtasks?.length && !this.workersOf(t).length && ![...this.chain.planned.values()].some((p) => p.project === t.project && p.task === t.name)) this.dropTask(t);
+  }
+  private prefixFor(project: string, name: string): string {
+    const own = [...this.tasks.values()].filter((t) => t.project === project).map((t) => t.prefix);
+    // Whoever asks for it by its name gets it, and no second one.
+    if (name.toLowerCase() === defaultTask.toLowerCase() && !own.includes(defaultPrefix)) return defaultPrefix;
+    // The codes on the Kanvas board of the project look the same.
+    const boards = new Set([...this.boardTasks].filter(([key]) => this.sessions.get(key)?.project === project).map(([, t]) => t.board));
+    return suggestPrefix(name, [...own, ...[...boards].flatMap((b) => this.boards.get(b)?.tasks.map((t) => t.id.split('-')[0]!) ?? [])]);
+  }
+  /** Never one that is taken: subtasks and the agents without one share the numbers of their task. */
+  nextNumber({ project, task, subtask }: Spot): number {
+    const agents = [...[...this.sessions.values()].filter((s) => s.directs === null), ...this.chain.planned.values()].filter((x) => x.project === project && x.task === task && x.subtask === subtask);
+    const cards = task && !subtask ? this.tasks.get(taskId(project, task))?.subtasks ?? [] : [];
+    return Math.max(0, ...[...agents, ...cards].map((x) => x.number)) + 1;
+  }
+  /** For what is here since before there were codes or default tasks, oldest first. */
+  private giveCodes() {
+    for (const t of [...this.tasks.values()].sort((a, b) => a.createdAt - b.createdAt)) if (!t.prefix) this.saveTask({ ...t, prefix: this.prefixFor(t.project, t.name) });
+    // With their numbers, so that a code which people have seen, such as G-01, stays the same.
+    for (const s of this.sessions.values()) if (s.directs === null && s.cwd && !s.task) {
+      const next = { ...s, task: this.home(s.project) };
+      this.sessions.set(s.key, next);
+      this.store.saveSession(next);
+    }
+    for (const s of [...this.sessions.values()].filter((s) => s.directs === null && s.cwd && !s.number).sort((a, b) => a.createdAt - b.createdAt)) {
+      const next = { ...s, number: this.nextNumber(s) };
+      this.sessions.set(s.key, next);
+      this.store.saveSession(next);
+    }
+    this.chain.giveNumbers();
+  }
+  /** Such as UTG-02. */
+  codeOf(of: Spot & { number: number }): string {
+    return codeOf(of, this.tasks.values());
+  }
+  /** A subtask, by its key or its code. */
+  step(project: string, task: string, given: string): Subtask {
+    const t = this.tasks.get(taskId(project, this.taskNamed(project, task))), found = t?.subtasks?.find((c) => c.key === given || subtaskCode(t, c) === given.trim().toUpperCase());
+    if (!found) throw new NotPossible(t ? `There is no subtask "${given}" in "${t.name}".` : 'Say which task this subtask belongs to.');
+    return found;
   }
   private dropTask(t: Task) {
     this.tasks.delete(taskId(t.project, t.name));
@@ -850,7 +1051,7 @@ export class Hub {
     const wanted = this.taskNamed(project, name);
     if (!wanted) throw new NotPossible('A task needs a name.');
     if (this.tasks.has(taskId(project, wanted))) throw new NotPossible(`${project || 'This project'} has a task "${wanted}" already.`);
-    this.saveTask({ project, name: wanted, about: (o.about ?? '').trim(), createdAt: Date.now(), ...o.at });
+    this.saveTask({ project, name: wanted, about: (o.about ?? '').trim(), prefix: this.prefixFor(project, wanted), createdAt: Date.now(), ...o.at });
     return wanted;
   }
   /** Its agents and their places stay as they are. */
@@ -863,10 +1064,13 @@ export class Hub {
     }
     if (same !== from && this.tasks.has(taskId(project, same))) throw new NotPossible(`${project || 'This project'} has a task "${same}" already.`);
     const workers = this.workersOf(t);
-    this.saveTask({ ...t, name });
-    for (const s of workers) this.keep({ ...s, task: name });
-    this.chain.taskRenamed(project, from, name);
-    this.dropTask(t);
+    // One by one, a page would first see a new task without agents, find a place for it, and move the view there.
+    this.together(() => {
+      this.saveTask({ ...t, name });
+      for (const s of workers) this.keep({ ...s, task: name });
+      this.chain.taskRenamed(project, from, name);
+      this.dropTask(t);
+    });
     return name;
   }
   /** Editing one card never overwrites changes to the other cards or their positions. */
@@ -890,7 +1094,7 @@ export class Hub {
       pending.push(...before.deps);
     }
     const card: Subtask = {
-      key, number: old?.number ?? (cards.at(-1)?.number ?? 0) + 1, title, deps,
+      key, number: old?.number ?? this.nextNumber({ project, task: name, subtask: '' }), title, deps,
       about: (change.about ?? old?.about ?? '').trim(), state: change.state ?? old?.state ?? 'todo',
     };
     this.saveTask({ ...task, subtasks: old ? cards.map((c) => c === old ? card : c) : [...cards, card] });
@@ -898,24 +1102,55 @@ export class Hub {
   }
 
   removeSubtask(project: string, name: string, key: string) {
-    const task = this.task(project, name), cards = task.subtasks ?? [];
-    if (!cards.some((c) => c.key === key)) throw new NotPossible('This subtask no longer exists.');
+    const task = this.task(project, name), cards = task.subtasks ?? [], gone = cards.find((c) => c.key === key);
+    if (!gone) throw new NotPossible('This subtask no longer exists.');
     const subtasks = cards.filter((c) => c.key !== key).map((c) => ({ ...c, deps: c.deps.filter((id) => id !== key) }));
     const at = this.layout.get(key);
     this.saveTask({ ...task, subtasks, ...(!subtasks.length && at ? { x: at.x, y: at.y } : {}) });
     this.unplace(key);
+    // Its first agent keeps the code, which is free now.
+    const kept = (x: { number: number }) => ({ subtask: '', number: x.number === 1 ? gone.number : 0 });
+    for (const s of this.workersOf(task).sort((a, b) => a.number - b.number)) if (s.subtask === key) this.keep({ ...s, ...kept(s) });
+    this.chain.subtaskRemoved(key, kept);
   }
 
-  /** Only the task and its subtasks go. Its agents stay in the project. */
+  /** Only the task and its subtasks go. Its agents stay in the project, in the default task. */
   removeTask(project: string, name: string) {
     const t = this.task(project, name);
+    if (isDefault(t)) throw new NotPossible(`"${name}" is where agents go that have no other task, so it cannot be removed. You can rename it.`);
     for (const s of this.workersOf(t)) {
       this.unplace(s.key);
-      this.keep({ ...s, task: '' });
+      this.keep({ ...s, task: '', subtask: '', number: 0 });
     }
     for (const c of t.subtasks ?? []) this.unplace(c.key);
     this.chain.taskRemoved(project, name);
     this.dropTask(t);
+  }
+
+  // --- projects ---------------------------------------------------------
+
+  /** A folder that is there, or a new one in `parent`. It stays on the list until the user takes it off, also without agents. */
+  async addProject(o: { folder: string } | { parent: string; name: string; git?: boolean }): Promise<string> {
+    const isNew = 'parent' in o, folder = path.resolve(isNew ? path.join(this.folder(o.parent), o.name.trim()) : this.folder(o.folder)), name = path.basename(folder);
+    if (!name) throw new NotPossible('Choose a folder on this disk, not the disk itself.');
+    // Sessions belong to a project by the name of their folder, so two of the same name could not be told apart.
+    const others = [this.projects.get(name)?.folder, ...[...this.sessions.values()].filter((s) => s.directs === null && s.project === name).map((s) => s.cwd)].filter((f): f is string => !!f && isFolder(f));
+    if (others.length && !others.some((f) => sameFolder(f, folder))) throw new NotPossible(`There is a project “${name}” already, in ${others[0]}. Projects are told apart by the names of their folders, so this one needs another name.`);
+    if (isNew) await makeFolder(path.dirname(folder), o.name.trim(), o.git ?? true);
+    const p = { name, folder, createdAt: this.projects.get(name)?.createdAt ?? Date.now() };
+    this.projects.set(name, p);
+    this.store.saveProject(p);
+    this.projectsChanged();
+    return name;
+  }
+  /** Only takes it off the list. The folder is not touched, and while agents work there the project is still shown. */
+  removeProject(name: string) {
+    if (!this.projects.delete(name)) throw new NotPossible(`“${name}” is not a project that you added.`);
+    this.store.removeProject(name);
+    this.projectsChanged();
+  }
+  private projectsChanged() {
+    this.tell({ type: 'projects', projects: [...this.projects.values()] });
   }
 
   // --- devices on the network -------------------------------------------
