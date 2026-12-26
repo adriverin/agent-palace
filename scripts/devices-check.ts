@@ -160,7 +160,7 @@ try {
   await check('phone: a new agent in the project in view, and a new task', async () => {
     const dialog = p.getByRole('dialog');
     await go('payments-api');
-    await p.getByRole('button', { name: 'New agent' }).tap();
+    await p.getByRole('button', { name: 'New agent', exact: true }).tap();
     await p.waitForTimeout(350);
     await fits();
     await shot(p, 'devices-9-launch');
@@ -172,9 +172,18 @@ try {
     await p.getByRole('button', { name: 'New task' }).tap();
     await p.waitForTimeout(350);
     await fits();
-    await dialog.getByLabel('What is to be done?').fill('Accept vouchers');
-    await dialog.getByRole('button', { name: 'Create' }).tap();
-    await seen(p.getByRole('region', { name: 'Task Accept vouchers' }));
+    await dialog.getByLabel('Task title').fill('Accept vouchers');
+    await dialog.getByRole('button', { name: 'Create task' }).tap();
+    const task = p.getByRole('region', { name: 'Task Accept vouchers' });
+    await seen(task);
+    await task.getByRole('button', { name: 'Add subtask to Accept vouchers' }).tap();
+    await dialog.getByLabel('Subtask title').fill('Validate voucher codes');
+    await fits();
+    await dialog.getByRole('button', { name: 'Add subtask' }).tap();
+    await seen(task.getByLabel('0 of 1 subtasks done'));
+    await task.getByLabel('Status of Validate voucher codes').selectOption('review');
+    await seen(task.locator('.subtask-card.review'));
+    await fits();
     await seen(page.getByRole('region', { name: 'Agents' }));
     return demo.hub.tasks.size === 3;
   });
@@ -216,7 +225,7 @@ try {
       await fits().catch((e: Error) => { throw new Error(`an agent at ${width} px: ${e.message}`); });
       await shot(p, `devices-13-agent-${width}`);
       await p.getByRole('button', { name: 'Back' }).tap();
-      await p.getByRole('button', { name: 'New agent' }).tap();
+      await p.getByRole('button', { name: 'New agent', exact: true }).tap();
       await p.waitForTimeout(350);
       await fits().catch((e: Error) => { throw new Error(`a new agent at ${width} px: ${e.message}`); });
       await p.getByRole('dialog').getByRole('button', { name: 'Close' }).tap();

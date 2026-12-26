@@ -186,3 +186,17 @@ test('commands are found by their beginning, their other names, and what they ar
   assert.deepEqual(names('/review'), ['/review', '/code-review']);
   assert.deepEqual([names('/bugs'), names('/ma'), names('$'), names('/nothing')], [['/code-review'], [], ['$compact'], []]);
 });
+
+test('task search includes the shared goal and subtasks even when all agents are done', () => {
+  const task: Task = {
+    project: 'shop', name: 'Checkout', about: 'Guest orders', createdAt: 1,
+    subtasks: [{ key: 'form', number: 1, title: 'Delivery form', about: 'Address validation', state: 'todo', deps: [] }],
+  };
+  const finished = [{ session: make({ project: 'shop', task: task.name, taskState: 'done' }), can: can({}) }];
+  const found = (query: string) => byTask('shop', [], [task], finished, true, [], query).map((group) => group.name);
+  assert.deepEqual(found('guest'), ['Checkout']);
+  assert.deepEqual(found('delivery validation'), ['Checkout']);
+  assert.deepEqual(found('shipping costs'), []);
+  assert.deepEqual(projectTabs(finished, [task]).map((p) => p.name), ['shop']);
+  assert.equal(byTask('shop', [], [task], finished, false).length, 0);
+});

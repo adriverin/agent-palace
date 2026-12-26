@@ -2,6 +2,7 @@
 // Chrome with scripted agents. `--shots <folder>` keeps screenshots.
 import fs from 'node:fs';
 import path from 'node:path';
+import { Client } from '@acc/daemon';
 import { canvas, inside, middle, overlaps } from './canvas.ts';
 import { openDemo } from './chrome.ts';
 
@@ -63,13 +64,15 @@ try {
   });
   await check('tasks: a new one can be made before anyone works on it', async () => {
     await agents.getByRole('button', { name: 'New task' }).click();
-    if (await dialog.getByRole('button', { name: 'Create' }).isEnabled() && await dialog.getByLabel('What is to be done?').evaluate((e: HTMLInputElement) => !e.required)) return false;
-    await dialog.getByLabel('What is to be done?').fill('Write the release notes');
+    if (await dialog.getByRole('checkbox').count() || await dialog.getByRole('button', { name: 'Create task' }).isEnabled()) return false;
+    await dialog.getByLabel('Task title').fill('Write the release notes');
     await dialog.getByLabel('Description').fill(about);
-    await dialog.getByRole('button', { name: 'Create' }).click();
+    await page.waitForTimeout(350);
+    await shot('tasks-create');
+    await dialog.getByRole('button', { name: 'Create task' }).click();
     await gone(dialog);
     const made = head('Write the release notes');
-    await seen(made.getByText('No agent yet'));
+    await seen(made.getByText('Add subtask'));
     // What it is about has the room, and the rest stands below it. Measured at one moment, since the canvas may still be moving.
     await seen(made.getByText(about));
     const [text, foot, all] = (await made.evaluate((e) => [e.querySelector('.about > span')!, e.querySelector('footer')!, e].map((x) => x.getBoundingClientRect().toJSON()))) as [DOMRect, DOMRect, DOMRect];
@@ -79,10 +82,16 @@ try {
     await shot('tasks-1-new');
     return names('shop') === 'Refund total is off by a cent,Ship version 2.4,Write the release notes';
   });
-  await check('tasks: the description can be changed, and is where its first agent begins', async () => {
+  await check('tasks: the description is editable and stays separate from the first agent’s prompt', async () => {
     const made = head('Write the release notes');
     await made.getByRole('button', { name: 'Add an agent', exact: true }).click();
-    if ((await dialog.getByLabel('What should it do?').inputValue()) !== about) throw new Error(await dialog.getByLabel('What should it do?').inputValue());
+    const context = dialog.getByRole('region', { name: 'Task context' }), prompt = dialog.getByLabel('What should it do?');
+    await seen(context.getByText(about));
+    if (await prompt.inputValue()) throw new Error('The description became a prompt');
+    await prompt.fill('Draft an outline');
+    await dialog.getByLabel(/^Task optional/).fill('Another task');
+    await gone(context);
+    if (await prompt.inputValue() !== 'Draft an outline') throw new Error('Changing tasks replaced the prompt');
     await page.keyboard.press('Escape');
     await gone(dialog);
     await made.getByText(about).click();
@@ -110,7 +119,7 @@ try {
     await page.waitForTimeout(200);
     if ((await within('Ship version 2.4')) !== 'Find the refund rounding bug,Release the shop package') throw new Error(await within('Ship version 2.4'));
     if (overlaps(await frames()).length || overlaps(await boxes()).length) throw new Error('something overlaps');
-    await seen(head('Refund total is off by a cent').getByText('No agent yet'));
+    await seen(head('Refund total is off by a cent').getByText('Add subtask'));
     await fit();
     await shot('tasks-3-shared');
     const space = (await board.boundingBox())!;
@@ -137,7 +146,7 @@ try {
   });
   await check('tasks: renaming and choosing its agents in one place', async () => {
     await agents.getByRole('button', { name: 'Edit the task Ship version 2.4' }).click();
-    await dialog.getByLabel('What is to be done?').fill('Ship version 2.5');
+    await dialog.getByLabel('Task title').fill('Ship version 2.5');
     await dialog.getByRole('checkbox', { name: /Find the refund/ }).check();
     await shot('tasks-4-edit');
     await dialog.getByRole('button', { name: 'Save' }).click();
@@ -171,7 +180,7 @@ try {
     const box = (name: string) => agents.getByRole('region', { name: `Task ${name}` });
     await view('List');
     await seen(box('Ship version 2.5').getByText('Set the version'));
-    await seen(box('Refund total is off by a cent').getByText('No agent yet'));
+    await seen(box('Refund total is off by a cent').getByText('Add subtask'));
     await shot('tasks-6-list');
     await show();
     await seen(box('Ship version 2.5').getByText('Set the version'));
@@ -182,11 +191,15 @@ try {
   await check('tasks: the same name in another project is another task', async () => {
     await show('website');
     await agents.getByRole('button', { name: 'New task' }).click();
-    await dialog.getByLabel('What is to be done?').fill('Ship version 2.5');
-    await dialog.getByRole('checkbox', { name: /Compress images/ }).check();
-    await dialog.getByRole('button', { name: 'Create' }).click();
+    await dialog.getByLabel('Task title').fill('Ship version 2.5');
+    if (await dialog.getByRole('checkbox').count()) throw new Error('creation must not offer agents');
+    await dialog.getByRole('button', { name: 'Create task' }).click();
     await gone(dialog);
     await seen(head('Ship version 2.5'));
+    await agents.getByRole('button', { name: 'Edit the task Ship version 2.5' }).click();
+    await dialog.getByRole('checkbox', { name: /Compress images/ }).check();
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await gone(dialog);
     const here = await within('Ship version 2.5');
     await show('shop');
     await seen(head('Ship version 2.5'));
@@ -271,6 +284,99 @@ try {
     await shot('tasks-8-guide');
     await page.keyboard.press('Escape');
     await gone(dialog);
+  });
+  await check('subtasks: a shared goal, dependencies, progress and status across views', async () => {
+    await show('mobile-app');
+    const before = demo.hub.sessions.size;
+    await agents.getByRole('button', { name: 'New task' }).click();
+    await dialog.getByLabel('Task title').fill('Guest checkout');
+    await dialog.getByLabel('Description').fill('Let customers order without an account.');
+    await dialog.getByRole('button', { name: 'Create task' }).click();
+    await gone(dialog);
+    const add = async (title: string, about: string, after?: string) => {
+      await agents.getByRole('button', { name: 'Add subtask to Guest checkout' }).click();
+      await dialog.getByLabel('Subtask title').fill(title);
+      await dialog.getByLabel('Description').fill(about);
+      if (after) await dialog.getByLabel('Blocked by').selectOption({ label: after });
+      await dialog.getByRole('button', { name: 'Add subtask' }).click();
+      await gone(dialog);
+      await seen(agents.getByRole('article', { name: title }));
+    };
+    await add('Design the form', 'Collect only the email and delivery address.');
+    await add('Build checkout', 'Support both guests and signed-in customers.', '#1 Design the form');
+    await fit();
+    await board.locator('.react-flow__edge-path.needs').waitFor({ state: 'attached' });
+    await seen(board.getByText('Waits for #1'));
+    await shot('tasks-9-graph');
+    await agents.getByLabel('Status of Design the form').selectOption('done');
+    await seen(agents.getByLabel('1 of 2 subtasks done'));
+    await gone(board.getByText('Waits for #1'));
+    await agents.getByRole('button', { name: 'New agent for Build checkout' }).click();
+    const context = dialog.getByRole('region', { name: 'Task context' });
+    await seen(context.getByText(/without an account/));
+    await seen(context.getByText(/Build checkout/));
+    await seen(context.getByText(/signed-in/));
+    if (await dialog.getByLabel('What should it do?').inputValue()) throw new Error('Subtask details became a prompt');
+    await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.then(() => undefined))));
+    await shot('tasks-launch-context');
+    await page.keyboard.press('Escape');
+    await gone(dialog);
+    await agents.getByRole('button', { name: 'Kanban' }).click();
+    const lane = agents.getByRole('region', { name: 'Task Guest checkout' });
+    const doing = lane.getByRole('region', { name: 'In progress' });
+    await lane.getByRole('article', { name: 'Build checkout' }).dragTo(doing);
+    await seen(doing.getByText('Build checkout'));
+    await add('Test guest orders', 'Confirm receipts arrive by email.', '#2 Build checkout');
+    await shot('tasks-10-kanban');
+    await page.reload();
+    await seen(doing.getByText('Build checkout'));
+    await view('List');
+    await seen(lane.getByText('Waits for #2'));
+    await lane.getByRole('button', { name: 'Edit subtask Test guest orders' }).click();
+    await dialog.getByRole('button', { name: 'Remove subtask' }).click();
+    await gone(dialog);
+    await seen(lane.getByLabel('1 of 2 subtasks done'));
+    return demo.hub.sessions.size === before;
+  });
+  await check('launching sends only the explicit prompt, and leaving it blank starts an idle agent', async () => {
+    const lane = agents.getByRole('region', { name: 'Task Guest checkout' });
+    await lane.getByRole('button', { name: 'New agent for Build checkout' }).click();
+    const prompt = 'say Review the form only.';
+    await dialog.getByLabel('What should it do?').fill(prompt);
+    await dialog.getByRole('button', { name: 'Launch' }).click();
+    await seen(panel.getByText('Review the form only.', { exact: true }));
+    await page.keyboard.press('Escape');
+    await gone(panel);
+    await lane.getByRole('button', { name: 'Add an agent to Guest checkout' }).click();
+    await dialog.getByRole('button', { name: 'Launch' }).click();
+    await seen(panel);
+    await page.keyboard.press('Escape');
+    await gone(panel);
+    const workers = [...demo.hub.sessions.values()].filter((s) => s.task === 'Guest checkout');
+    return workers.length === 2 && workers[0]!.prompt === prompt && !workers[1]!.prompt && workers[1]!.execution === 'idle';
+  });
+  await check('an agent adds a plan to the open board and the user can disable planning', async () => {
+    await show('mobile-app');
+    await demo.hub.launch('claude', { cwd: path.join(folder, 'mobile-app'), name: 'Planner', prompt: 'hang' });
+    const agent = await Client.connect({ port: demo.server.port, token: demo.claude.given!.tools!.env.ACC_TICKET! });
+    try {
+      const { task } = await agent.call('create_task', { task: 'Order receipts', description: 'Email a receipt for every order.' });
+      const { id } = await agent.call('create_subtask', { task, title: 'Write the template' });
+      await agent.call('create_subtask', { task, title: 'Send a sample', blocked_by: [id] });
+      const lane = agents.getByRole('region', { name: 'Task Order receipts' });
+      await seen(lane.getByText('Waits for #1'));
+      await lane.getByLabel('Status of Write the template').selectOption('done');
+      await gone(lane.getByText('Waits for #1'));
+      await seen(lane.getByLabel('1 of 2 subtasks done'));
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await dialog.getByRole('switch', { name: 'Agents can plan tasks' }).click();
+      await page.waitForFunction(() => !document.querySelector('dialog input[role="switch"]:disabled'));
+      await page.keyboard.press('Escape');
+      await gone(dialog);
+      return !demo.hub.settings.planTasks && demo.hub.settings.handOver;
+    } finally {
+      agent.close();
+    }
   });
   await quiet();
 } finally {

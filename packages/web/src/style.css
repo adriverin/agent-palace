@@ -289,7 +289,7 @@ main > * { min-height: 0; overflow: auto; position: relative; }
 .project-head > p { flex: 0 1 auto; min-width: 0; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .new-task { padding: 5px 13px 5px 9px; font-size: 13px; }
 .tasks { display: grid; gap: 14px; }
-.task:not(.loose) { background: light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .035)); box-shadow: inset 0 0 0 1px var(--line); border-radius: 26px; padding: 0 14px 14px; min-width: 0; }
+.task:not(.loose) { background: light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .035)); box-shadow: inset 0 0 0 1px var(--line); border-radius: 16px; padding: 0 14px 14px; min-width: 0; }
 .task.loose { padding-inline: 14px; }
 .project .task.loose:only-child, .projects > .tasks > .task.loose:only-child { padding: 0; }
 .task.loose h4 { font-weight: 600; color: var(--muted); padding: 4px 0 10px; }
@@ -456,11 +456,11 @@ dialog .commands { position: static; margin-top: -8px; max-height: 220px; backgr
 /* With all there can be, it is just full. */
 .board .card:has(.steps) { gap: 5px; }
 .board .card:has(.steps) .news { -webkit-line-clamp: 2; }
-.react-flow__node.frame { border-radius: 26px; background: light-dark(rgb(255 255 255 / .6), rgb(255 255 255 / .045)); box-shadow: inset 0 0 0 1px var(--line); pointer-events: none !important; transition: box-shadow .15s, background .15s; }
+.react-flow__node.frame { border-radius: 16px; background: light-dark(rgb(255 255 255 / .6), rgb(255 255 255 / .045)); box-shadow: inset 0 0 0 1px var(--line); pointer-events: none !important; transition: box-shadow .15s, background .15s; }
 .react-flow__node.frame.over { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: inset 0 0 0 2px var(--accent); }
 .frame .task-head { pointer-events: auto; cursor: grab; padding: 0 9px 0 19px; }
 .frame .task-head:active { cursor: grabbing; }
-.frame .room { position: absolute; inset: 48px 16px 16px; flex-flow: column nowrap; align-items: stretch; gap: 8px; border: 1.5px dashed var(--off); border-radius: 18px; padding: 12px 10px 9px 14px; }
+.frame .room { position: absolute; inset: 48px 16px 16px; flex-flow: column nowrap; align-items: stretch; gap: 8px; border: 1.5px dashed var(--off); border-radius: 12px; padding: 12px 10px 9px 14px; }
 .frame .room button { pointer-events: auto; }
 .frame .room .about { flex: 1; min-height: 0; padding: 0 4px 0 0; background: none; border-radius: 8px; font-size: inherit; font-weight: 400; line-height: inherit; white-space: pre-line; text-align: left; align-items: flex-start; justify-content: flex-start; overflow: hidden; }
 .frame .room .about > span { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

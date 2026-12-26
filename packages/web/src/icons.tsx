@@ -23,6 +23,7 @@ export const icons = {
   phone: <Line><rect x="6" y="2.8" width="8" height="14.4" rx="2" /><path d="M9.2 14.7h1.6" /></Line>,
   back: <Line size={22}><path d="M12.5 4.5 7 10l5.5 5.5" /></Line>,
   more: <Line><path d="M5 10h.1M10 10h.1M15 10h.1" strokeWidth="2.6" /></Line>,
+  addAgent: <Line><circle cx="7.5" cy="6.5" r="3" /><path d="M2 16a5.5 5.5 0 0 1 11 0M16 6v5m-2.5-2.5h5" /></Line>,
   frame: <Line><rect x="3.2" y="4" width="13.6" height="12" rx="3" /><path d="M3.2 8h13.6" /></Line>,
   play: <Line><path d="M7 4.8v10.4l8.4-5.2z" fill="currentColor" /></Line>,
   side: <Line><rect x="3.2" y="4" width="13.6" height="12" rx="3" /><path d="M8 4v12" /></Line>,

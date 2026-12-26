@@ -90,44 +90,57 @@ export function PastConversations({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Makes a task or changes one: its name, and who works on it. On a phone this is the way to move agents. */
-export function TaskSheet({ project, name: was, onClose }: { project: string; /** Empty for a new one. */ name: string; onClose: () => void }) {
+/** Creation only defines the shared goal. Membership belongs to an existing task. */
+export function TaskSheet({ project, name: was, onCreated, onClose }: { project: string; onCreated?: (name: string) => void; /** Empty for a new one. */ name: string; onClose: () => void }) {
   const { sessions, tasks } = useStore();
-  const [name, setName] = useState(was), [about, setAbout] = useState(() => tasks.find((t) => t.project === project && t.name === was)?.about ?? '');
+  const current = tasks.find((t) => t.project === project && t.name === was);
+  const [name, setName] = useState(was), [about, setAbout] = useState(current?.about ?? '');
+  const [removing, setRemoving] = useState(false);
   const { run, busy, error } = useAction();
-  const agents = [...sessions.values()].map((i) => i.session).filter((s) => s.directs === null && s.project === project && (visible(s, 'open', '') || (was && s.task === was && s.taskState !== 'done'))).sort((a, b) => Number(!!a.task) - Number(!!b.task) || a.name.localeCompare(b.name));
+  const agents = !was ? [] : [...sessions.values()].map((i) => i.session).filter((s) => s.directs === null && s.project === project && (visible(s, 'open', '') || (s.task === was && s.taskState !== 'done'))).sort((a, b) => Number(!!a.task) - Number(!!b.task) || a.name.localeCompare(b.name));
   /** Only what the user changed, so that nothing else is undone that happens meanwhile. */
   const [changed, setChanged] = useState<Record<string, boolean>>({});
-  const on = agents.filter((s) => was && s.task === was);
+  const on = agents.filter((s) => s.task === was);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const { name: now } = await (!was ? connection.call('add_task', { project, name, about }) : connection.call('rename_task', { project, name: was, to: name, about }));
-      for (const [key, joins] of Object.entries(changed)) if (joins !== on.some((s) => s.key === key)) await connection.call('edit', { key, task: joins ? now : '' });
+      if (!was) {
+        const made = await connection.call('add_task', { project, name, about });
+        onCreated?.(made.name);
+      } else {
+        const { name: now } = await connection.call('rename_task', { project, name: was, to: name, about });
+        for (const [key, joins] of Object.entries(changed)) if (joins !== on.some((s) => s.key === key)) await connection.call('edit', { key, task: joins ? now : '' });
+      }
       onClose();
     });
   };
   const finish = () => void run(async () => { for (const s of on) await connection.call('edit', { key: s.key, taskState: 'done' }); onClose(); });
   return (
     <Dialog title={was ? 'Task' : 'New task'} onClose={onClose}>
-      <form onSubmit={submit}>
-        <label className="big">What is to be done?<input type="text" required autoFocus={!was} placeholder="For example: release 2.4" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label><span>Description <small>optional</small></span><textarea rows={4} placeholder="What matters, and when it is done. It stands on the card of the task." value={about} onChange={(e) => setAbout(e.target.value)} /></label>
-        {agents.length > 0 && (
+      <form className="task-form" onSubmit={submit}>
+        <p className="task-path">{icons.frame}{project || 'No project'}</p>
+        <label>Task title<input type="text" required autoFocus={!was} placeholder="What’s the main goal?" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label><span>Description <small>optional</small></span><textarea rows={4} placeholder="Describe the shared goals, features or criteria for success." value={about} onChange={(e) => setAbout(e.target.value)} /></label>
+        {!was && <p className="why">You can add subtasks after you create this task.</p>}
+        {was && agents.length > 0 && (
           <fieldset className="members">
-            <legend>Who works on it?</legend>
+            <legend>Agents on this task</legend>
             <ul>{agents.map((s) => (
-              <li key={s.key}><label><Avatar session={s} size={26} /><span>{s.name || 'Untitled'}{s.task && s.task !== was && <small>now on {s.task}</small>}</span><input type="checkbox" checked={changed[s.key] ?? (!!was && s.task === was)} onChange={(e) => setChanged({ ...changed, [s.key]: e.target.checked })} /></label></li>
+              <li key={s.key}><label><Avatar session={s} size={26} /><span>{s.name || 'Untitled'}{s.task && s.task !== was && <small>now on {s.task}</small>}</span><input type="checkbox" checked={changed[s.key] ?? (s.task === was)} onChange={(e) => setChanged({ ...changed, [s.key]: e.target.checked })} /></label></li>
             ))}</ul>
           </fieldset>
         )}
         {on.some(atWork) && <p className="why">{on.filter(atWork).map((s) => s.name || 'Untitled').join(', ')} still at work. Marked as done, the task stays until that has stopped.</p>}
+        {removing && <p role="alert">Removing this task also deletes its subtasks. Its agents stay in the project.</p>}
         <Problem>{error}</Problem>
         <div className="buttons end">
-          {was && <button type="button" disabled={busy} title="Its agents stay in the project" onClick={() => void run(async () => { await connection.call('remove_task', { project, name: was }); onClose(); })}>Remove task</button>}
-          {on.length > 0 && <button type="button" disabled={busy} title="Marks its agents as done, which takes it off the canvas" onClick={finish}>Mark as done</button>}
+          {was && <button type="button" className="remove" disabled={busy} title="Its agents stay in the project" onClick={() => {
+            if (current?.subtasks?.length && !removing) return setRemoving(true);
+            void run(async () => { await connection.call('remove_task', { project, name: was }); onClose(); });
+          }}>{removing ? 'Confirm removal' : 'Remove task'}</button>}
+          {on.length > 0 && !current?.subtasks?.some((c) => c.state !== 'done') && <button type="button" disabled={busy} title="Marks its agents as done, which takes it off the canvas" onClick={finish}>Mark as done</button>}
           <span className="spring" />
-          <button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy}>{was ? 'Save' : 'Create'}</button>
+          <button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim()}>{was ? 'Save' : 'Create task'}</button>
         </div>
       </form>
     </Dialog>
@@ -206,6 +219,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         <Switch label="Short summaries on cards" note="One sentence on what you asked and one on what came of it, instead of the start of both texts. A small model writes them when you send a prompt, when the agent stops, and now and then in between. Each one uses a little of your plan." on={now.cardSummaries} busy={busy} onChange={(cardSummaries) => set({ cardSummaries })} />
         {now.cardSummaries && cardProblem && <p className="why careful">The last one could not be written: {cardProblem} It is tried again after ten minutes.</p>}
         <Switch label="Keep project summaries up to date" note="Writes them again when agents finish, for each project at most every 3 minutes. Each one uses a little of your plan." on={now.autoSummaries} busy={busy} onChange={(autoSummaries) => set({ autoSummaries })} />
+        {now.planTasks !== undefined && <Switch label="Agents can plan tasks" note="Agents can read and add tasks and subtasks in their project. Orchestrators can do the same in the projects they direct. Planning starts no agents." on={now.planTasks} busy={busy} onChange={(planTasks) => set({ planTasks })} />}
         <Switch label="Agents can start the next one" note="An agent can start the one that you planned after it, and one of its own if you ask it to. It never gets more rights than it has." on={now.handOver} busy={busy} onChange={(handOver) => set({ handOver })} />
         <label className="switch"><span>Summaries are written by<small>Always a small model, which is sent the latest messages of the agent. With “Its own provider”, Claude writes about Claude and Codex about Codex.</small></span>
           <select value={now.summariesBy} disabled={busy} onChange={(e) => set({ summariesBy: e.target.value })}>

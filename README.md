@@ -12,7 +12,9 @@ npm run demo     # the same page with scripted agents: no plan usage, nothing sa
 
 - **Needs you** lists agents that are held up: permission requests, questions and errors. You can answer them there, most with one click. It stands on the left, below the projects.
 - **Projects** are the list on the left. Each has a canvas of its own, and "All projects" shows all of them in short. An orange number says how many agents wait for you there, the grey one how many are open. "Hide" above the list, the button at the top left or ⌘B hides the column with everything in it, and the last two bring it back. Meanwhile the list drops down from the name of the project, as it always does on a phone, and the button at the top left counts what waits for you. "New agent" starts in the project you are looking at.
-- **Tasks** are the frames on a canvas. Make one with "New task", then drag agents into it or out of it, or press + on it to start one there. A description is optional. It stands on the card of the task until someone works on it, the prompt of the first agent begins with it, and later you find it when you point at the title. The dots on a task change both, choose its agents, mark it as done or remove it. Removing a task keeps its agents. A task that is done leaves the canvas with its agents; "Done" shows them again.
+- **Tasks** group work toward a shared goal. In a project, choose “New task” and enter a title and optional description. You can add agents later by dragging them into a task on the canvas or choosing them in the task’s edit menu. Removing a task removes its subtasks and keeps the agents.
+- **Subtasks** are cards you can add to a saved task before anyone starts work. Set a status on the card or drag it between columns in the desktop Kanban view. Each row shows a task’s shared description and progress. In Canvas, arrows connect cards to the subtasks they depend on. “Blocked by” marks a to-do card as blocked until its prerequisites are done. These dependencies only describe the work. The dashboard stores these cards locally and leaves external Kanvas boards unchanged.
+- **Agent prompts** start blank when you add an agent to a task or subtask. The launch form shows the descriptions for reference. Write your instructions in “What should it do?” or leave the field empty to prompt the agent later if launching now. Agents can look up their assigned task and its description with `list_tasks`.
 - **Cards** are agents. The outline of a badge says which agent it is (Claude is scalloped, Codex a hexagon, others a rounded square, an orchestrator a violet circle). The colour of the whole card and the sign in the badge say its state: orange needs you, blue works, green is finished, red failed, grey rests. A card shows what you asked for, how far the agent is in its own plan, and what has come of it, both in a short sentence (see Summaries below).
 - **The message bar** at the bottom writes to one agent, several, everyone on a task or in a project, or the orchestrator. ⌘K puts you there. It says who cannot get the message and why.
 - **Commands** such as `/compact` work as in the agent's own app. Type / at the beginning of a prompt to see them (below).
@@ -27,6 +29,14 @@ npm run demo     # the same page with scripted agents: no plan usage, nothing sa
 - **Stopping the app** stops the Claude agents it launched, and those you added. The next prompt resumes them. Codex agents keep running.
 
 The (i) at the top explains the page in short. Settings, the access token and the database are in `~/Library/Application Support/AgentControlCentre`.
+
+### Ask an agent to plan a project
+
+Try asking an agent started here, “Read the current dashboard plan. Break guest checkout into tasks and subtasks, include acceptance criteria, and link the steps that depend on each other. Leave the work for later.”
+
+The agent can use `list_tasks`, `create_task` and `create_subtask` in its current project. Orchestrators can plan in the projects they direct. These tools add cards directly to the dashboard. They can set an initial status and link prerequisites within a task. They leave existing cards, agent assignments and external Kanvas boards alone.
+
+**Agents can plan tasks** is on by default in Settings. You can switch it off independently of **Agents can start the next one**. Planning itself starts no agents. If an older conversation lacks these tools, start a new agent from the updated dashboard.
 
 ### One agent after another
 

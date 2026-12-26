@@ -140,6 +140,8 @@ export interface Where {
   project: string;
   task?: string;
   after?: string[];
+  /** Card to show for reference while writing the prompt. */
+  subtask?: string;
   /** Where its card goes, if it was put there. */
   at?: { x: number; y: number };
 }
@@ -157,7 +159,8 @@ export interface Acts {
   /** What an agent that runs already is told when another one has finished. */
   then: (ends: { from: string; to: string }) => void;
   /** Makes a task, or changes the one with this name. */
-  task: (of: { project: string; name?: string }) => void;
+  task: (of: { project: string; name?: string; onCreated?: (name: string) => void }) => void;
+  subtask: (of: { project: string; name: string; id?: string }) => void;
   lead: (o?: { directs?: string; prompt?: string }) => void;
 }
 export const ActsContext = createContext<Acts>(null!);

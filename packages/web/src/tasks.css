@@ -1,0 +1,85 @@
+/* A task is a lane. The same header and cards work on the canvas and in the list. */
+.task, .react-flow__node.frame { container-type: inline-size; }
+.frame .lane-goal { position: absolute; top: 36px; left: 19px; right: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12.5px; pointer-events: auto; }
+.frame:has(.lane-goal) .task-head { height: 40px; }
+.task-summary { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.task-progress { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.task-progress progress { appearance: none; width: 64px; height: 5px; border: 0; background: var(--fill-strong); border-radius: 6px; overflow: hidden; }
+.task-progress progress::-webkit-progress-bar { background: transparent; }
+.task-progress progress::-webkit-progress-value { background: var(--good); }
+.task-progress progress::-moz-progress-bar { background: var(--good); }
+.add-subtask { font-size: 13px; padding: 5px 11px 5px 7px; gap: 3px; color: var(--accent); background: var(--work-tint); }
+.add-subtask:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.room .add-subtask { color: var(--accent); }
+.no-subtasks { padding: 12px; text-align: center; color: var(--muted); border: 1px dashed var(--off); border-radius: 10px; }
+@container (max-width: 490px) {
+  .frame .lane-goal { top: 43px; font-size: 12px; }
+  .frame:has(.lane-goal) .task-head { height: 46px; }
+  .task-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .task-summary .later, .task-summary .dots-line:empty { display: none; }
+  .task-head .add-subtask { width: 32px; height: 32px; padding: 0; }
+  .task-head .add-subtask span { display: none; }
+  .task-head { gap: 1px; }
+  .task-head .icon { width: 29px; }
+}
+@container (max-width: 460px) {
+  .project-head .segments button { padding-inline: 9px; }
+  .project-head:has(.segments) { flex-wrap: wrap; }
+}
+
+.task-path { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; margin-top: -12px; }
+.launch-context { padding: 10px 13px; background: var(--sunken); border-radius: 12px; font-size: 13px; overflow-wrap: anywhere; max-height: min(160px, 22vh); overflow: auto; }
+.launch-context small { margin-left: auto; flex: none; }
+.launch-context p { margin-top: 3px; color: var(--muted); white-space: pre-wrap; }
+.launch-context > strong { display: block; margin-top: 8px; }
+.task-form input[type='text'] { font-size: 16px; font-weight: 500; }
+.task-form textarea, .task-form input[type='text'], .task-form select { padding: 10px 12px; background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); }
+.task-form .buttons { border-top: 1px solid var(--line); padding-top: 16px; }
+.task-form .remove { color: var(--fail-text); background: transparent; }
+.task-form .why { margin-top: -5px; }
+.subtask-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 12px; }
+.subtask-fields label { grid-template-columns: minmax(0, 1fr); }
+.dependencies { display: grid; gap: 4px; max-height: 22vh; overflow-y: auto; }
+.dependencies li { padding-left: 10px; background: var(--sunken); border-radius: 8px; }
+.dependencies span { flex: 1; overflow-wrap: anywhere; }
+
+.board-count { color: var(--muted); font-size: 13px; }
+.task-columns { display: grid; grid-template-columns: repeat(4, minmax(214px, 1fr)); gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+.task-column { min-height: 132px; padding: 8px; background: color-mix(in srgb, var(--line) 30%, transparent); border-radius: 12px; }
+.task-column.over { background: var(--work-tint); box-shadow: inset 0 0 0 2px var(--accent); }
+.task-column h5 { display: flex; align-items: center; gap: 7px; margin: 2px 5px 10px; font-size: 13px; font-weight: 600; }
+.task-column h5 span { margin-left: auto; font-weight: 500; color: var(--muted); }
+.task-column > div + div { margin-top: 9px; }
+.task-column > div, .task-column .subtask-body { cursor: grab; }
+.task-column .subtask-body:active { cursor: grabbing; }
+
+:is(.subtask-card, .task-column).todo { --state: var(--idle); --label: var(--muted); }
+:is(.subtask-card, .task-column).doing { --state: var(--work); --label: var(--work-text); }
+:is(.subtask-card, .task-column).review { --state: var(--lead); --label: var(--lead-text); }
+:is(.subtask-card, .task-column).done { --state: var(--good); --label: var(--good-text); }
+.subtask-card.blocked { --state: var(--need); --label: var(--need-text); border-style: dashed; }
+.subtask-card { display: flex; flex-direction: column; min-width: 0; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--state) 50%, var(--surface)); background: color-mix(in srgb, var(--state) 7%, var(--surface)); box-shadow: 0 1px 3px rgb(0 0 0 / .04); }
+.subtask-card:hover { border-color: var(--state); }
+.board .subtask-card { height: 100%; }
+.dependency-anchor { visibility: hidden; }
+.subtask-card header, .subtask-card footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.subtask-card code { color: var(--muted); font-weight: 600; font-size: 12px; }
+.card-state { position: relative; display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--label); padding: 3px 5px 3px 8px; background: color-mix(in srgb, var(--state) 10%, var(--surface)); border-radius: 6px; }
+.card-state select { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
+.card-state:focus-within { outline: 2px solid var(--accent); }
+.card-state i, .task-column h5 i { width: 7px; height: 7px; background: var(--state); border-radius: 50%; }
+.subtask-body, .subtask-body:hover:not(:disabled) { padding: 0; border-radius: 4px; background: transparent; flex: 1 1 auto; min-height: 0; flex-direction: column; align-items: stretch; justify-content: flex-start; text-align: left; white-space: normal; }
+.subtask-body strong, .subtask-body span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.subtask-body strong { font-size: 15px; font-weight: 650; line-height: 1.3; flex: none; }
+.subtask-body span { white-space: pre-line; font-size: 13px; font-weight: 400; color: var(--muted); }
+.subtask-card.done footer { display: none; }
+.subtask-card footer button { background: transparent; color: var(--muted); font-size: 12px; padding: 4px 6px; margin-right: -5px; gap: 4px; }
+.subtask-card footer button:hover { color: var(--text); }
+.blockers { color: var(--need-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+@media (max-width: 760px) {
+  .project-head .new-task { width: auto; padding: 5px 10px; gap: 3px; }
+  .project-head .new-task span { display: inline; }
+  .task-head { height: 60px; }
+  .task-head .icon, .task-head .add-subtask { width: 36px; }
+  .card-state, .subtask-card .subtask-body { min-height: 40px; }
+}

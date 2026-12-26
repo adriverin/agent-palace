@@ -2,7 +2,7 @@
 import type { Command, InboxItem, Session, Usage } from '@acc/core';
 import { finishedAt } from '@acc/core/finished';
 import { usedUp } from '@acc/core/limits';
-import type { Abilities, AgentBrief, Board, BoardTask, Brief, Link, Planned, ProjectBrief, Task, TaskRef } from '@acc/daemon/hub';
+import type { Abilities, AgentBrief, Board, BoardTask, Brief, Link, Planned, ProjectBrief, Subtask, Task, TaskRef } from '@acc/daemon/hub';
 
 export type Briefs = Map<string, Brief>;
 
@@ -113,18 +113,22 @@ export interface TaskGroup {
   name: string;
   /** What the user wrote about it. */
   about: string;
+  subtasks: Subtask[];
   items: Item[];
   /** Those that start later. */
   planned: Planned[];
 }
 /** The agents of a project by task, oldest task first, and those without one last. `all`: also tasks that nobody works on, unless they are done. */
-export function byTask(project: string, items: Item[], tasks: Task[], sessions: Iterable<Item>, all: boolean, plans: Planned[] = []): TaskGroup[] {
+export function byTask(project: string, items: Item[], tasks: Task[], sessions: Iterable<Item>, all: boolean, plans: Planned[] = [], query = ''): TaskGroup[] {
   const later = plans.filter((p) => projectOf(p) === project).sort((a, b) => a.createdAt - b.createdAt);
   const own = items.filter((i) => isWorker(i) && projectOf(i.session) === project), everyone = [...sessions].filter((i) => isWorker(i) && projectOf(i.session) === project);
   const open = (name: string) => { const on = everyone.filter((i) => i.session.task === name); return !on.length || on.some((i) => i.session.taskState !== 'done'); };
-  const named = tasks.filter((t) => projectOf(t) === project).sort((a, b) => a.createdAt - b.createdAt || a.name.localeCompare(b.name)).map((t) => ({ name: t.name, about: t.about ?? '', items: own.filter((i) => i.session.task === t.name), planned: later.filter((p) => p.task === t.name) }));
-  const known = new Set(named.map((g) => g.name)), loose = { name: '', about: '', items: own.filter((i) => !known.has(i.session.task)), planned: later.filter((p) => !known.has(p.task)) };
-  return [...named.filter((g) => g.items.length || g.planned.length || (all && open(g.name))), ...(loose.items.length || loose.planned.length ? [loose] : [])]
+  const named = tasks.filter((t) => projectOf(t) === project).sort((a, b) => a.createdAt - b.createdAt || a.name.localeCompare(b.name)).map((t) => ({ name: t.name, about: t.about ?? '', subtasks: t.subtasks ?? [], items: own.filter((i) => i.session.task === t.name), planned: later.filter((p) => p.task === t.name) }));
+  const known = new Set(named.map((g) => g.name)), loose = { name: '', about: '', subtasks: [], items: own.filter((i) => !known.has(i.session.task)), planned: later.filter((p) => !known.has(p.task)) };
+  // An outstanding subtask keeps its parent visible after the agents finish.
+  const showTask = (g: TaskGroup) => (open(g.name) || g.subtasks.some((c) => c.state !== 'done'))
+    && (!query || matches(query, g.name, g.about, ...g.subtasks.flatMap((c) => [c.title, c.about])));
+  return [...named.filter((g) => g.items.length || g.planned.length || (all && showTask(g))), ...(loose.items.length || loose.planned.length ? [loose] : [])]
     .map((g) => ({ ...g, items: g.items.sort((a, b) => b.session.createdAt - a.session.createdAt || a.session.key.localeCompare(b.session.key)) }));
 }
 
@@ -140,7 +144,7 @@ export interface ProjectTab {
 /** Projects with something open, in an order that does not change by itself. */
 export function projectTabs(sessions: Iterable<Item>, tasks: Task[], plans: Planned[] = [], links: Link[] = []): ProjectTab[] {
   const all = [...sessions], open = all.filter((i) => isWorker(i) && visible(i.session, 'open', ''));
-  const names = new Set([...open.map((i) => projectOf(i.session)), ...plans.map(projectOf), ...tasks.map(projectOf).filter((p) => byTask(p, [], tasks, all, true).length)]);
+  const names = new Set([...open.map((i) => projectOf(i.session)), ...plans.map(projectOf), ...[...new Set(tasks.map(projectOf))].filter((p) => byTask(p, [], tasks, all, true).length)]);
   return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((name) => {
     const at = open.filter((i) => projectOf(i.session) === name).map((i) => bucket(i.session)), first = buckets.find((b) => at.includes(b));
     const later = plans.filter((p) => projectOf(p) === name);

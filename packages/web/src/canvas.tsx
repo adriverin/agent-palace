@@ -5,7 +5,7 @@ import {
   type CoordinateExtent, type Edge, type EdgeProps, type Node, type NodeProps, type Viewport,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import type { Planned } from '@acc/daemon/hub';
+import type { Planned, Subtask } from '@acc/daemon/hub';
 import { Problem, useActs, useAction, useStore } from './bits.tsx';
 import { Card } from './card.tsx';
 import { connection } from './connection.ts';
@@ -13,14 +13,16 @@ import { icons } from './icons.tsx';
 import { area, arrange, cardSize, dropCard, dropGroup, dropNew, frame, grid, groupAt, nearestCard, roam, smallest, type Point, type Spot } from './layout.ts';
 import { dependencies, isPlanned, projectOf, storedProject, taskKey, type Item, type TaskGroup } from './model.ts';
 import { PlannedCard } from './next.tsx';
+import { AddSubtask, SubtaskCard } from './subtasks.tsx';
 import { TaskHead } from './overview.tsx';
 
 type CardNode = Node<{ item: Item; selected: boolean }, 'card'>;
+type SubtaskNode = Node<{ project: string; group: TaskGroup; card: Subtask }, 'subtask'>;
 type PlanNode = Node<{ planned: Planned }, 'plan'>;
 /** `over`: a card would go in here if it was dropped now. */
 type FrameNode = Node<{ project: string; group: TaskGroup; over: boolean }, 'frame'>;
 /** `needs` and `needed` come from a Kanvas board: the second task waits for the first one, or did. */
-type AnyNode = CardNode | PlanNode | FrameNode;
+type AnyNode = CardNode | PlanNode | FrameNode | SubtaskNode;
 /** `then`: it starts something, or `went`: it did. `stuck`: it was time, but it did not work. */
 type LinkEdge = Edge<{ kind: 'copy' | 'link' | 'lead' | 'needs' | 'needed' | 'then' | 'went' | 'stuck'; onRemove: (id: string) => void; /** For a line that carries a prompt. */ onChange?: () => void }, 'link'>;
 const labels = { copy: 'copy', link: '', lead: '', needs: 'waits', needed: '', then: 'then', went: '', stuck: 'did not work' };
@@ -36,11 +38,19 @@ const nodeTypes = {
       <From of={data.item.session.key} project={data.item.session.project} task={data.item.session.task} name={data.item.session.name || 'Untitled'} />
     </>
   ),
+  subtask: ({ data }: NodeProps<SubtaskNode>) => (
+    <>
+      <Handle type="target" position={Position.Left} isConnectable={false} className="dependency-anchor" />
+      <SubtaskCard {...data} />
+      <Handle type="source" position={Position.Right} isConnectable={false} className="dependency-anchor" />
+    </>
+  ),
   plan: ({ data: { planned: p } }: NodeProps<PlanNode>) => <><Into /><PlannedCard planned={p} /><From of={p.key} project={p.project} task={p.task} name={p.name} /></>,
   frame: ({ data: { project, group } }: NodeProps<FrameNode>) => (
     <>
       <TaskHead project={project} group={group} />
-      {!group.items.length && !group.planned.length && <Room project={project} task={group.name} about={group.about} />}
+      {group.about && group.subtasks.length > 0 && <p className="lane-goal" title={group.about}>{group.about}</p>}
+      {!group.subtasks.length && !group.items.length && !group.planned.length && <Room project={project} task={group.name} about={group.about} />}
       <From of={taskKey(storedProject(project), group.name)} project={storedProject(project)} name={group.name} />
     </>
   ),
@@ -59,7 +69,7 @@ function Room({ project, task, about }: { project: string; task: string; about: 
   return (
     <div className="room">
       <button className={`about nodrag ${about ? '' : 'none'}`} title={about ? 'Change it' : undefined} onClick={() => edit(of)}>{about ? <span>{about}</span> : 'Describe this task'}</button>
-      <footer><small title="Drag one here, or start one">No agent yet</small><button className="nodrag" onClick={() => launch({ project: of.project, task })}>{icons.plus}Add an agent</button></footer>
+      <footer><AddSubtask project={project} name={task} /><button className="nodrag" onClick={() => launch({ project: of.project, task })}>{icons.addAgent}Add an agent</button></footer>
     </div>
   );
 }
@@ -135,7 +145,13 @@ function Board({ project, groups, leads, complete, selected }: Props) {
   // The last one, because what comes after several comes after that.
   const spot = (key: string, group: string): Spot => { const l = links.findLast((x) => x.kind === 'then' && x.to === key && groupOf.get(x.from) === group); return { key, group, ...(l ? { after: l.from } : {}) }; };
   const spots: Spot[] = [
-    ...framed.flatMap((g): Spot[] => (g.items.length || g.planned.length ? [...g.items.map((i) => spot(i.session.key, g.name)), ...g.planned.map((p) => spot(p.key, g.name))] : [{ key: frameId(g.name), group: g.name, empty: true }])),
+    ...framed.flatMap((g): Spot[] => {
+      const cards = [
+        ...g.subtasks.map((c) => ({ key: c.key, group: g.name, after: c.deps.at(-1) })),
+        ...g.items.map((i) => spot(i.session.key, g.name)), ...g.planned.map((p) => spot(p.key, g.name)),
+      ];
+      return cards.length ? cards : [{ key: frameId(g.name), group: g.name, empty: true }];
+    }),
     ...loose.map((i) => spot(i.session.key, '')), ...later.map((p) => spot(p.key, '')),
   ];
   const homes = useMemo(() => new Map(tasks.flatMap((t) => (projectOf(t) === project && t.x !== undefined && t.y !== undefined ? [[t.name, { x: t.x, y: t.y }] as const] : []))), [tasks, project]);
@@ -152,6 +168,7 @@ function Board({ project, groups, leads, complete, selected }: Props) {
   const wanted = [
     ...frames.flatMap(({ group, ...f }): AnyNode[] => [
       { id: frameId(group.name), type: 'frame', position: { x: f.x, y: f.y }, width: f.w, height: f.h, data: { project, group, over: over === group.name }, dragHandle: '.task-head', selectable: false, deletable: false, className: `frame ${over === group.name ? 'over' : ''}` },
+      ...group.subtasks.map((card): SubtaskNode => ({ ...node(card.key, f, frameId(group.name)), type: 'subtask', data: { project, group, card } })),
       ...group.items.map((i) => card(i, f, frameId(group.name))),
       ...group.planned.map((p) => plan(p, f, frameId(group.name))),
     ]),
@@ -189,7 +206,7 @@ function Board({ project, groups, leads, complete, selected }: Props) {
     if (n.type !== 'frame') {
       const now = all.find((c) => c.key === n.id);
       if (!now) return sync(); // it left while it was dragged
-      const group = taskAt(n), to = dropCard(n.id, snap(absolute(n)), all, group);
+      const group = n.type === 'subtask' ? now.group : taskAt(n), to = dropCard(n.id, snap(absolute(n)), all, group);
       ok = group === now.group ? await place([{ ...now, ...to }]) : await run(() => connection.call('edit', { key: n.id, task: group, at: to }));
     } else {
       const { name } = (n.data as FrameNode['data']).group, was = wanted.find((x) => x.id === n.id)?.position;
@@ -212,7 +229,10 @@ function Board({ project, groups, leads, complete, selected }: Props) {
   // --- links ---
   const remove = (id: string) => { const l = links.find((x) => `${x.from} ${x.to}` === id); if (l) void run(() => connection.call('unlink', { from: l.from, to: l.to })); };
   const arrow = (kind: keyof typeof colours) => ({ type: MarkerType.ArrowClosed, width: 17, height: 17, markerUnits: 'userSpaceOnUse', color: colours[kind] });
-  const needs = dependencies(new Set(at.keys()), boards, boardTasks).map((d): LinkEdge => ({ id: `needs ${d.from} ${d.to}`, source: d.from, target: d.to, type: 'link', selectable: false, deletable: false, interactionWidth: 0, data: { kind: d.met ? 'needed' : 'needs', onRemove: () => {} }, markerEnd: arrow(d.met ? 'needed' : 'needs') }));
+  const prerequisites = framed.flatMap((group) => group.subtasks.flatMap((card) => card.deps.map((from) => ({
+    from, to: card.key, met: group.subtasks.find((other) => other.key === from)?.state === 'done',
+  }))));
+  const needs = [...prerequisites, ...dependencies(new Set(at.keys()), boards, boardTasks)].map((d): LinkEdge => ({ id: `needs ${d.from} ${d.to}`, source: d.from, target: d.to, type: 'link', selectable: false, deletable: false, interactionWidth: 0, data: { kind: d.met ? 'needed' : 'needs', onRemove: () => {} }, markerEnd: arrow(d.met ? 'needed' : 'needs') }));
   /** What a line begins or ends at here: a card, or the frame of a task. */
   const nodeOf = (key: string) => (at.has(key) ? key : framed.find((g) => taskKey(storedProject(project), g.name) === key) ? frameId(key.slice(key.indexOf('\n') + 1)) : null);
   const lines = [...needs, ...links.flatMap((l): LinkEdge[] => {
@@ -255,6 +275,13 @@ function Board({ project, groups, leads, complete, selected }: Props) {
     if (complete) for (const g of fresh) names.current.add(g.name);
     if (complete && fresh.length === 1) reveal(all.find((c) => c.group === fresh[0]!.name)!.key);
   }, [shown, complete, width]);
+  const subtaskKeys = framed.flatMap((group) => group.subtasks.map((c) => c.key));
+  const previous = useRef(new Set(subtaskKeys));
+  useEffect(() => {
+    const fresh = subtaskKeys.filter((key) => !previous.current.has(key));
+    previous.current = new Set(subtaskKeys);
+    if (complete && fresh.length === 1) reveal(fresh[0]!);
+  }, [shown, complete]);
   // So can an agent that was just planned.
   const plans = useRef(new Set(planned.keys()));
   useEffect(() => {
@@ -288,7 +315,7 @@ function Board({ project, groups, leads, complete, selected }: Props) {
     <div className="board" onFocus={(e) => { const key = e.target.matches(':focus-visible') && e.target.closest('.react-flow__node')?.getAttribute('data-id'); if (key) reveal(key); }}>
       <ReactFlow
         nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-        onNodeDragStart={(_, n) => void (dragged.current = n.id)} onNodeDrag={(_, n) => { if (n.type !== 'frame') setOver(taskAt(n) || null); }} onNodeDragStop={(_, n) => void drop(n)}
+        onNodeDragStart={(_, n) => void (dragged.current = n.id)} onNodeDrag={(_, n) => { if (n.type === 'card' || n.type === 'plan') setOver(taskAt(n) || null); }} onNodeDragStop={(_, n) => void drop(n)}
         onConnect={(c) => connect(c.source, c.target)} isValidConnection={(c) => c.source !== c.target} connectOnClick={false} connectionDragThreshold={6}
         onConnectEnd={(e, c) => { if (c.isValid !== null || !c.fromNode) return; const p = 'changedTouches' in e ? e.changedTouches[0]! : e; plant(c.fromNode.id, flow.screenToFlowPosition({ x: p.clientX, y: p.clientY })); }}
         onEdgesDelete={(gone) => gone.forEach((e) => remove(e.id))} deleteKeyCode={['Backspace', 'Delete']}

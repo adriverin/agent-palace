@@ -16,16 +16,20 @@ import { PhoneSheet } from './phone.tsx';
 import { Panel, type Tab } from './panel.tsx';
 import { ProjectMenu, Projects } from './projects.tsx';
 import { useWidth } from './resize.tsx';
+import { SubtaskSheet } from './subtasks.tsx';
 import { Stage, type View } from './stage.tsx';
 
-type Sheet = { kind: 'launch'; where?: Where } | { kind: 'plan'; key: string } | { kind: 'then'; from: string; to: string } | { kind: 'task'; project: string; name?: string } | { kind: 'lead'; directs?: string; prompt?: string } | { kind: 'past' } | { kind: 'settings' } | { kind: 'phone' } | { kind: 'guide' };
+type Sheet = { kind: 'launch'; where?: Where } | { kind: 'plan'; key: string } | { kind: 'then'; from: string; to: string } | { kind: 'task'; project: string; name?: string; onCreated?: (name: string) => void } | { kind: 'subtask'; project: string; name: string; id?: string } | { kind: 'lead'; directs?: string; prompt?: string } | { kind: 'past' } | { kind: 'settings' } | { kind: 'phone' } | { kind: 'guide' };
 
 export function App() {
   const state = useStore();
   const [place, move] = usePlace(), { project, agent: selected } = place;
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [tab, setTab] = useState<Tab>('conversation');
-  const [view, setView] = useState<View>(() => (localStorage.getItem('acc-view') === 'list' ? 'list' : 'canvas'));
+  const [view, setView] = useState<View>(() => {
+    const saved = localStorage.getItem('acc-view');
+    return saved === 'list' || saved === 'kanban' ? saved : 'canvas';
+  });
   const [shut, setShut] = useState(() => localStorage.getItem('acc-side') === 'closed');
   const [to, setTo] = useState<Target[] | null>(null);
   const [focus, setFocus] = useState(0);
@@ -59,6 +63,7 @@ export function App() {
     plan: (key) => setSheet({ kind: 'plan', key }),
     then: (ends) => setSheet({ kind: 'then', ...ends }),
     lead: (o) => setSheet({ kind: 'lead', ...(now.current.project ? { directs: storedProject(now.current.project) } : {}), ...o }),
+    subtask: (of) => setSheet({ kind: 'subtask', ...of }),
     task: (of) => setSheet({ kind: 'task', ...of }),
   }), [open, go]);
   const { blocking, results } = sortInbox([...state.inbox.values()]), waiting = blocking.length;
@@ -122,6 +127,7 @@ export function App() {
             </span>
           </header>
           {state.link === 'offline' && <p className="banner" role="alert">{here ? <>Not connected to the background process. What you see may be out of date. Trying again; if it was stopped, run <code>npm start</code>.</> : 'Not connected to your Mac. Trying again. It has to be awake and on the same network.'}</p>}
+          {state.supportsSubtasks === false && !state.older && !away && <p className="banner calm" role="status">Restart Control Centre with <code>npm start</code> to enable subtasks.</p>}
           {state.older && !away && <p className="banner calm" role="status">There is a new version. Agents can be planned once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>. Everything else works as before.</p>}
           <main inert={state.link === 'offline'}>
             {side ? <div className="side"><h2>Projects<button className="link" title="Hide this column (⌘B)" onClick={toggle}>{icons.side}Hide</button></h2><Projects project={project} />{inbox && <Inbox />}<Limits /></div> : small && inbox && <Inbox />}
@@ -137,7 +143,8 @@ export function App() {
           {sheet?.kind === 'launch' && <Launch {...(sheet.where ? { where: sheet.where } : {})} onClose={done} />}
           {planned && <Launch key={planned.key} planned={planned} onClose={done} />}
           {sheet?.kind === 'then' && <ThenSheet from={sheet.from} to={sheet.to} onClose={done} />}
-          {sheet?.kind === 'task' && <TaskSheet project={sheet.project} name={sheet.name ?? ''} onClose={done} />}
+          {sheet?.kind === 'subtask' && <SubtaskSheet {...sheet} onClose={done} />}
+          {sheet?.kind === 'task' && <TaskSheet project={sheet.project} name={sheet.name ?? ''} onCreated={sheet.onCreated} onClose={done} />}
           {sheet?.kind === 'lead' && <LeadSheet directs={sheet.directs ?? ''} prompt={sheet.prompt ?? ''} onClose={done} />}
           {sheet?.kind === 'past' && <PastConversations onClose={done} />}
           {sheet?.kind === 'settings' && <SettingsSheet onClose={done} />}

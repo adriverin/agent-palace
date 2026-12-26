@@ -19,9 +19,7 @@ export function Launch({ where, planned: was, onClose }: { where?: Where; planne
   const [chosen, choose] = useState(was?.adapterId), agent = chosen ?? last, setAgent = (id: string) => { choose(id); if (!was) remember(id); };
   const folders = projectFolders(sessions.values());
   const [first] = useState(() => was?.cwd ?? where?.after?.map((k) => sessions.get(k)?.session.cwd ?? planned.get(k)?.cwd).find(Boolean) ?? folders.find((f) => f.project === where?.project)?.cwd ?? '');
-  // What the user wrote about a task is the best start for the first one who works on it.
-  const [begun] = useState(() => { const taken = [...[...sessions.values()].map((i) => i.session), ...planned.values()].some((x) => x.project === where?.project && x.task === where?.task); return !taken && !where?.after ? tasks.find((t) => t.project === where?.project && t.name === where?.task)?.about ?? '' : ''; });
-  const [v, setV] = useState({ cwd: first, prompt: was?.prompt ?? begun, name: was?.name ?? '', task: was?.task ?? where?.task ?? '', model: was?.model ?? '' });
+  const [v, setV] = useState({ cwd: first, prompt: was?.prompt ?? '', name: was?.name ?? '', task: was?.task ?? where?.task ?? '', model: was?.model ?? '' });
   const [ask, setAsk] = useState(was?.approvals === 'ask');
   const [after, setAfter] = useState(() => (was ? before(was.key, links).map((l) => l.from) : where?.after ?? []));
   const [when, setWhen] = useState<When>(after.length ? 'after' : was ? 'later' : 'now');
@@ -36,7 +34,10 @@ export function Launch({ where, planned: was, onClose }: { where?: Where; planne
   const recent = folders.filter((f) => f.project).slice(0, 8);
   // The folder says which project it is, unless the project has no folder yet.
   const project = was && v.cwd.trim() === was.cwd ? was.project : where?.after && v.cwd.trim() === first ? where.project : folders.find((f) => f.cwd === v.cwd.trim())?.project ?? (where && !folders.some((f) => f.project === where.project) ? where.project : undefined);
-  const own = project === undefined ? [] : tasks.filter((t) => t.project === project).map((t) => t.name);
+  const own = tasks.filter((t) => t.project === project);
+  const taskName = v.task.replace(/\s+/g, ' ').trim().toLowerCase();
+  const task = own.find((t) => t.name.toLowerCase() === taskName);
+  const card = task?.subtasks?.find((c) => c.key === where?.subtask);
   const known = [...new Set([...sessions.values()].map((i) => i.session.cwd).filter(Boolean))].sort();
   const field = (name: keyof typeof v) => ({ value: v[name], onChange: (e: { target: { value: string } }) => setV({ ...v, [name]: e.target.value }) });
   useEffect(() => {
@@ -96,7 +97,14 @@ export function Launch({ where, planned: was, onClose }: { where?: Where; planne
     <Dialog title={was ? 'Planned agent' : where?.after ? 'What comes next' : 'New agent'} onClose={onClose}>
       <form onSubmit={submit}>
         <AgentChoice value={agent} onChange={setAgent} />
-        <label className="big">What should it do?<textarea ref={box} {...commands.props} onKeyDown={commands.onKeyDown} rows={when === 'after' ? 3 : 4} autoFocus={!was} required={when !== 'now'} placeholder={when === 'now' ? 'Describe the task. You can also leave this empty and write to it later.' : 'Describe the task. It does not see the conversations of the others.'} {...field('prompt')} /></label>
+        {task && (task.about || card) && (
+          <section className="launch-context" aria-label="Task context">
+            <div className="row">{icons.frame}<strong>{task.name}</strong><small>For reference only</small></div>
+            {task.about && <p>{task.about}</p>}
+            {card && <><strong>#{card.number} {card.title}</strong>{card.about && <p>{card.about}</p>}</>}
+          </section>
+        )}
+        <label className="big">What should it do?<textarea ref={box} {...commands.props} onKeyDown={commands.onKeyDown} rows={when === 'after' ? 3 : 4} autoFocus={!was} required={when !== 'now'} placeholder={when === 'now' ? 'Write a prompt for this agent, or leave it blank and write to it later.' : 'Write a prompt for this agent. It does not see the conversations of the others.'} {...field('prompt')} /></label>
         {commands.items}
         {!state.older && <fieldset className="when">
           <legend>When does it start?</legend>
@@ -135,7 +143,7 @@ export function Launch({ where, planned: was, onClose }: { where?: Where; planne
         </div>
         <datalist id="folders">{[...new Set([...known, ...found])].map((f) => <option key={f} value={f} />)}</datalist>
         <label><span>Task <small>optional, a new or an existing one</small></span><input type="text" list="tasks" autoComplete="off" placeholder={own.length ? 'Not in a task' : 'For example: release 2.4'} {...field('task')} /></label>
-        <datalist id="tasks">{own.map((t) => <option key={t} value={t} />)}</datalist>
+        <datalist id="tasks">{own.map((t) => <option key={t.name} value={t.name} />)}</datalist>
         {board && when === 'now' && (
           <label><span>Kanvas task <small>{ready.length ? 'optional, from this folder’s board' : 'none on this board is ready to start'}</small></span>
             <select value={boardTask} disabled={!ready.length} onChange={(e) => chooseTask(e.target.value)}>
