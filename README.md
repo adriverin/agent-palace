@@ -74,7 +74,7 @@ Type / at the beginning of a prompt, in an agent's panel, in the message bar whe
 
 ### Limits
 
-For each account of Claude and for Codex, the left column shows the limit that is closest to its end and how much of it is left. Press "Limits" to see all of them, with the time at which each one is full again. On a phone they are under "All projects". The same number stands wherever you choose an agent: under "New agent", and beside the button under a prompt. An account that is used up stands last in that list, and "Continue with ..." under "Needs you" leaves it out.
+For each account of Claude and for Codex, the left column shows the limit that is closest to its end, by name, and how much of it is left, such as "Week 89% left". When the 5 hours are full again, the week often takes their place. Press "Limits" to see all of them, with the time at which each one is full again. On a phone they are under "All projects". The same stands wherever you choose an agent: under "New agent", and beside the button under a prompt. An account that is used up stands last in that list, and "Continue with ..." under "Needs you" leaves it out.
 
 - The numbers come from Claude and Codex themselves, so they also count what you use in terminals and elsewhere. Asking uses nothing of the plan.
 - The app asks when you open the page, after a turn, and every five minutes while a page is open. The round arrow asks at once. If a provider does not answer, the last numbers stay, with their age and the reason.

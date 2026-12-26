@@ -197,7 +197,7 @@ try {
     await shot('4-continued');
     await panel.getByRole('button', { name: 'Conversation', exact: true }).click();
     // The choice was for one prompt. Now it has the conversation, so it is the one that is written to.
-    return (await who.inputValue()) === '' && (await who.locator('option').first().textContent()) === 'Codex, 6% left' && session(keys.failed).name === 'Compress images';
+    return (await who.inputValue()) === '' && (await who.locator('option').first().textContent()) === 'Codex · Week: 6% left' && session(keys.failed).name === 'Compress images';
   });
   await check('launching: folder suggestions, errors and the new conversation', async () => {
     await page.getByRole('button', { name: 'New agent' }).click();

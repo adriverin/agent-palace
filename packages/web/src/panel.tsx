@@ -77,7 +77,7 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
   // An agent of another kind gets the prompt with all that was said before, so for it this is text.
   const commands = useCommands({ of: !next ? { key: s.key } : next.whole ? { adapter: next.id, cwd: s.cwd } : null, text, setText, field });
   const plan = (id: string) => shortly(adapters.find((a) => a.id === id)?.usage, now), spent = usedUp(adapters.find((a) => a.id === s.adapterId)?.usage, now);
-  const label = (id: string, name: string) => [name, plan(id)].filter(Boolean).join(', ');
+  const label = (id: string, name: string) => [name, plan(id)].filter(Boolean).join(' · ');
   useEffect(() => setDraft(s.key, text), [text, s.key]);
   useEffect(() => { if (field.current) { field.current.style.height = 'auto'; field.current.style.height = `${Math.min(field.current.scrollHeight, 220)}px`; } }, [text]);
 
@@ -130,7 +130,7 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
             <p className="why">{hand ? hand.note : c.mode === 'confirm' ? '' : c.note || (spent ? `The plan of ${agentName(s.adapterId)} is used up${spent.until ? ` until ${clock(spent.until, now)}` : ''}.${others.some((o) => !o.spent) ? ' Another agent can go on.' : ''}` : '')}</p>
             {others.length > 0 && (
               <select aria-label="Continue with" title="Another agent can go on with this conversation" value={next?.id ?? ''} disabled={busy} onChange={(e) => choose(e.target.value)}>
-                <option value="">{spent ? `${agentName(s.adapterId)}, used up` : label(s.adapterId, agentName(s.adapterId))}</option>
+                <option value="">{spent ? `${agentName(s.adapterId)} · used up` : label(s.adapterId, agentName(s.adapterId))}</option>
                 {others.map((o) => <option key={o.id} value={o.id}>{label(o.id, o.name)}</option>)}
               </select>
             )}

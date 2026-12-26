@@ -9,14 +9,23 @@ const chosen = () => list.getByRole('option', { selected: true }).locator('b').t
 
 try {
   await signIn();
-  await check('what is left of each plan, by the limit that ends first', async () => {
+  await check('what is left of each plan, by the limit that ends first, with its name', async () => {
     const line = (name: string) => limits.getByRole('listitem').filter({ hasText: name });
-    await seen(line('Claude').first().getByText('38% left'));
-    await seen(line('Codex').getByText('6% left'));
+    await seen(line('Claude').first().getByText('Week 38% left', { exact: true }));
+    await seen(line('Codex').getByText('Week 6% left', { exact: true }));
     await seen(line('Claude (account2)').getByText(/^used up until \d/));
-    if ((await limits.locator('.meter.low').count()) !== 1 || (await limits.locator('.much.none').count()) !== 1) throw new Error('only the two that are nearly or fully used up stand out');
+    if ((await limits.locator('.meter.low').count()) !== 2 || (await limits.locator('.much.none').count()) !== 1) throw new Error('only the two that are nearly or fully used up stand out');
   });
   await shot('limits-1-short');
+  await check('when that one is full again, the next one takes its place under its own name', async () => {
+    const before = demo.hub.limits.usage.get('claude')!, claude = limits.getByRole('listitem').filter({ hasText: 'Claude' }).first(), week = { name: 'Week', used: 10 };
+    demo.hub.limits.heard('claude', { limits: [{ name: '5 hours', used: 72 }, week], at: Date.now() });
+    await seen(claude.getByText('5 hours 28% left', { exact: true }));
+    demo.hub.limits.heard('claude', { limits: [{ name: '5 hours', used: 0 }, week], at: Date.now() });
+    await seen(claude.getByText('Week 90% left', { exact: true }));
+    demo.hub.limits.heard('claude', before);
+    await seen(claude.getByText('Week 38% left', { exact: true }));
+  });
   await check('opened, it shows every limit and when it is full again', async () => {
     await limits.getByRole('button', { name: 'Limits', exact: true }).click();
     await seen(limits.getByText(/^59% left, resets \d/));
@@ -98,7 +107,7 @@ try {
   await check('the choice of an agent says what is left', async () => {
     const who = panel.getByLabel('Continue with');
     const all = await who.locator('option').allTextContents();
-    if (!/^Claude, 20% left$/.test(all[0]!) || !all.includes('Codex, 6% left') || !/^Claude \(account2\), used up until/.test(all.at(-1)!)) throw new Error(all.join(' | '));
+    if (!/^Claude · 5 hours: 20% left$/.test(all[0]!) || !all.includes('Codex · Week: 6% left') || !/^Claude \(account2\) · used up until/.test(all.at(-1)!)) throw new Error(all.join(' | '));
   });
   await check('for another account it offers what that one understands, for another kind nothing', async () => {
     await prompt.fill('/');
@@ -135,7 +144,7 @@ try {
   await check('a new agent can begin with a command, and each choice says what is left', async () => {
     await page.getByRole('button', { name: 'New agent' }).click();
     const d = page.getByRole('dialog');
-    await seen(d.getByText('6% left'));
+    await seen(d.getByText('Week: 6% left', { exact: true }));
     await d.getByRole('radio', { name: 'Codex', exact: true }).check();
     await d.getByRole('button', { name: 'shop', exact: true }).click();
     await d.getByLabel('What should it do?').fill('/rev');
@@ -157,7 +166,7 @@ try {
   });
   await check('a phone shows both, too', async () => {
     const p = await ui.phone(), box = p.getByRole('region', { name: 'Limits' });
-    await seen(box.getByText('6% left'));
+    await seen(box.getByText('Week 6% left', { exact: true }));
     await box.scrollIntoViewIfNeeded();
     if (process.argv.includes('--shots')) await p.screenshot({ path: `${process.argv[process.argv.indexOf('--shots') + 1]}/limits-4-phone.png` });
     await p.getByRole('region', { name: 'Agents' }).getByRole('button').filter({ hasText: 'Find the refund rounding bug' }).click();

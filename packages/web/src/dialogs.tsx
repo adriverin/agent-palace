@@ -3,7 +3,7 @@ import type { Settings } from '@acc/daemon/hub';
 import { IconButton, Problem, useActs, useAction, useNow, useStore } from './bits.tsx';
 import { connection, here } from './connection.ts';
 import { Avatar, Hub, icons, Kind } from './icons.tsx';
-import { shortly } from './limits.tsx';
+import { least, Meter, shortly } from './limits.tsx';
 import { agentName, busy as atWork, duration, projectFolders, visible } from './model.ts';
 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -25,11 +25,11 @@ export function AgentChoice({ value, onChange, only }: { value: string; onChange
     <fieldset className="kinds">
       <legend>Agent</legend>
       {adapters.filter((a) => !only || only.includes(a.id)).map((a) => {
-        const plan = a.health.ok ? shortly(a.usage, now) : '';
+        const plan = a.health.ok ? shortly(a.usage, now) : '', much = least(a.usage, now);
         return (
           <label key={a.id} title={a.health.ok ? '' : a.health.note}>
             <input type="radio" name="agent" checked={value === a.id} disabled={!a.health.ok} onChange={() => onChange(a.id)} aria-label={agentName(a.id)} {...(plan ? { 'aria-describedby': `${id}-${a.id}` } : {})} />
-            <Kind id={a.id} /><span>{agentName(a.id)}{plan && <small id={`${id}-${a.id}`}>{plan.charAt(0).toUpperCase() + plan.slice(1)}</small>}</span>
+            <Kind id={a.id} /><span>{agentName(a.id)}{plan && <small id={`${id}-${a.id}`}>{plan.charAt(0).toUpperCase() + plan.slice(1)}</small>}{plan && much !== null && <Meter value={much} />}</span>
           </label>
         );
       })}

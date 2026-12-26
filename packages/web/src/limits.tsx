@@ -11,13 +11,21 @@ const little = 10;
 const percent = (n: number) => `${n > 0 ? Math.max(1, Math.floor(n)) : 0}% left`;
 
 /** How much is left, as a bar that empties. Always beside the number. */
-const Meter = ({ value }: { value: number }) => <span className={`meter ${value <= little ? 'low' : ''}`} aria-hidden="true"><i style={{ width: `${value}%` }} /></span>;
+export const Meter = ({ value }: { value: number }) => <span className={`meter ${value <= little ? 'low' : ''}`} aria-hidden="true"><i style={{ width: `${value}%` }} /></span>;
 
-/** In a few words, for where an agent is chosen. Empty if nothing is known. */
+/**
+ * In a few words, for where an agent is chosen: `Week: 89% left`. The limit has its name, because
+ * another one can take its place at any time, for example when the 5 hours are full again. Empty if nothing is known.
+ */
 export function shortly(u: Usage | undefined, now: number): string {
   const l = tightest(u, now), over = usedUp(u, now);
   if (over) return over.until ? `used up until ${clock(over.until, now)}` : 'used up';
-  return l ? percent(left(l, now)) : '';
+  return l ? `${l.name}: ${percent(left(l, now))}` : '';
+}
+/** The same as a number for a bar, or null if nothing is known. */
+export function least(u: Usage | undefined, now: number): number | null {
+  const l = tightest(u, now);
+  return l && left(l, now);
 }
 
 function Line({ of: l, now }: { of: Limit; now: number }) {
@@ -35,7 +43,8 @@ function Account({ of: a, whole }: { of: Adapter; whole: boolean }) {
   const name = <><Kind id={a.id} size={18} /><span className="of">{agentName(a.id)}</span></>;
   if (!whole) return (
     <li className="account" title={u.limits.map((x) => `${x.name}: ${leftText(x, now)}`).join('\n') || u.problem}>
-      {name}{l && n > 0 && <Meter value={n} />}<span className={l && n <= 0 ? 'much none' : 'much'}>{l ? shortly(u, now) : 'not known'}</span>
+      {name}<span className={l && n <= 0 ? 'much none' : 'much'}>{l && n > 0 ? <>{l.name} <b>{percent(n)}</b></> : l ? shortly(u, now) : 'not known'}</span>
+      {l && <Meter value={n} />}
     </li>
   );
   return (
@@ -47,7 +56,7 @@ function Account({ of: a, whole }: { of: Adapter; whole: boolean }) {
   );
 }
 
-/** What is left of the plan of each account. Closed, it shows the limit of each that ends first. */
+/** What is left of the plan of each account. Closed, it names the limit of each that ends first. */
 export function Limits() {
   const { adapters } = useStore(), [open, setOpen] = useState(() => localStorage.getItem('acc-limits') === 'open'), { run, busy, error } = useAction();
   // Some are billed in another way, or cannot say.
