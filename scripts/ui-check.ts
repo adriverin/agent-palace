@@ -7,7 +7,7 @@ import { openDemo } from './chrome.ts';
 import { startDemo } from './demo.ts';
 
 const ui = await openDemo();
-const { folder, file, keys, port, browser, page, inbox, agents, panel, entry, card, seen, gone, shot, signIn, show, filter, check, quiet, end } = ui;
+const { folder, file, keys, port, browser, page, inbox, agents, panel, entry, card, seen, gone, shot, signIn, show, tab, filter, check, quiet, end } = ui;
 let { demo } = ui;
 const session = (key: string) => demo.hub.sessions.get(key)!;
 
@@ -23,6 +23,7 @@ try {
     await seen(card('Release the shop package'));
     return !page.url().includes('login');
   });
+  await tab('Notifications');
   await shot('1-overview');
   await check('the page title counts what is waiting', async () => page.waitForFunction(() => /^\(\d+\) /.test(document.title)));
   await check('a permission request shows the whole command, and what the session rule covers', async () => {
@@ -113,7 +114,16 @@ try {
     await gone(card('Refund bug'));
     await filter('Done');
     await seen(card('Refund bug'));
+    // Empty now, it stays as long as it is in view, or nothing would say what is shown.
+    const { sessions } = demo.hub, done = [...sessions.values()].filter((s) => s.taskState === 'done'), mark = (taskState: 'active' | 'done') => { for (const s of done) demo.hub.edit(s.key, { taskState }); };
+    const pill = page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Done/ });
+    mark('active');
+    await seen(agents.getByText('No agent is marked as done yet.'));
+    if ((await pill.getAttribute('aria-pressed')) !== 'true') throw new Error('the filter in view is gone');
     await filter('All');
+    await gone(pill);
+    mark('done');
+    await seen(pill);
   });
   await check('a working agent can be interrupted', async () => {
     await card('Run the full test suite').click();
@@ -215,8 +225,45 @@ try {
     await panel.getByRole('button', { name: 'Allow this session' }).click();
     await seen(panel.getByText('done', { exact: true }));
   });
+  await check('launching: the model is chosen from a list, which belongs to the agent', async () => {
+    await page.getByRole('button', { name: 'New agent' }).click();
+    const d = page.getByRole('dialog'), model = d.getByLabel('Model', { exact: true }), all = () => model.locator('option').allTextContents();
+    const listed = (name: string) => model.locator('option', { hasText: name }).first().waitFor({ state: 'attached' });
+    await d.getByRole('radio', { name: 'Claude', exact: true }).check();
+    await listed('Sonnet 5.6');
+    if ((await model.inputValue()) !== '' || (await all()).join() !== 'Your default,Opus 5.6,Sonnet 5.6,Haiku 5.5,Opus 5.5,Another one…') throw new Error((await all()).join());
+    if ((await model.locator('optgroup[label="Earlier models"] option').allTextContents()).join() !== 'Opus 5.5') throw new Error('the earlier one stands apart');
+    await model.selectOption({ label: 'Haiku 5.5' });
+    await seen(d.getByText('Fastest for quick answers'));
+    // Accounts of one provider share their models, another agent does not know them.
+    await d.getByRole('radio', { name: 'Claude (account2)' }).check();
+    if ((await model.inputValue()) !== 'haiku') throw new Error('it should stay chosen for another account');
+    await shot('5-model');
+    await d.getByRole('radio', { name: 'Codex', exact: true }).check();
+    await listed('GPT-6-Luna');
+    if ((await model.inputValue()) !== '' || (await all()).some((x) => x.includes('Haiku'))) throw new Error((await all()).join());
+    await model.selectOption({ label: 'GPT-6-Luna' });
+    await d.getByLabel('Folder').fill(path.join(folder, 'website'));
+    await d.getByLabel('What should it do?').fill('say chosen');
+    await d.getByRole('button', { name: 'Launch' }).click();
+    await seen(panel.getByText('chosen', { exact: true }));
+    return [...demo.hub.sessions.values()].find((s) => s.said === 'chosen')!.model === 'gpt-6-luna';
+  });
+  await check('launching: a model that is not listed can be named', async () => {
+    await page.getByRole('button', { name: 'New agent' }).click();
+    const d = page.getByRole('dialog');
+    await d.getByLabel('Model', { exact: true }).selectOption({ label: 'Another one…' });
+    await d.getByLabel('Name of the model').fill('my-own-model');
+    await d.getByLabel('Folder').fill(path.join(folder, 'website'));
+    await d.getByLabel('What should it do?').fill('say named');
+    await d.getByRole('button', { name: 'Launch' }).click();
+    await seen(panel.getByText('named', { exact: true }));
+    // It is not in the list, so it is shown as the agent calls it.
+    await seen(panel.getByLabel('Model', { exact: true }));
+    return [...demo.hub.sessions.values()].find((s) => s.said === 'named')!.model === 'my-own-model' && (await panel.getByLabel('Model', { exact: true }).locator('option').first().textContent()) === 'my-own-model';
+  });
   await check('past conversations can be searched and opened', async () => {
-    await page.getByRole('button', { name: 'Past conversations' }).click();
+    await ui.more('Past conversations');
     const d = page.getByRole('dialog');
     await d.getByLabel('Codex').check();
     await d.getByLabel('Search').fill('website');
@@ -226,11 +273,32 @@ try {
     await gone(d);
     return (await panel.count()) === 1; // Escape closed the dialog only
   });
+  await check('the menu closes with Escape, and gives the keyboard back, also after what it opened', async () => {
+    const more = page.getByRole('button', { name: 'More', exact: true }), settings = page.getByRole('button', { name: 'Settings', exact: true });
+    const back = async (after: string) => { if (!(await more.evaluate((e) => e === document.activeElement))) throw new Error(`the keyboard is lost after ${after}`); };
+    await more.click();
+    await seen(settings);
+    await page.waitForTimeout(250);
+    await shot('4-more');
+    await page.keyboard.press('Escape');
+    await gone(settings);
+    await back('Escape');
+    if ((await panel.count()) !== 1) return false; // nothing else closed
+    await ui.more('Settings');
+    await page.keyboard.press('Escape');
+    await gone(page.getByRole('dialog'));
+    await back('a dialog');
+  });
+  await check('only filters with something in them are offered', async () => {
+    const group = page.getByRole('group', { name: 'Show' }), names = async () => (await group.getByRole('button').allTextContents()).map((t) => t.trim());
+    const all = await names();
+    if (!all[0]!.startsWith('All') || all.some((t, i) => i > 0 && / 0$/.test(t))) throw new Error(all.join());
+  });
   await check('search', async () => {
-    await agents.getByLabel('Search agents').fill('receipts');
+    await page.getByLabel('Search agents').fill('receipts');
     await gone(card('Update dependencies'));
     await seen(card('Set up storage for receipts'));
-    await agents.getByLabel('Search agents').fill('');
+    await page.getByLabel('Search agents').fill('');
   });
 
   await check('when the background process stops, the page says so, and recovers by itself', async () => {
@@ -257,7 +325,7 @@ try {
       if (!(await panel.count())) await show(project);
       if (view && (await page.getByRole('group', { name: 'View' }).count())) await ui.view(view);
       await page.waitForTimeout(150);
-      return page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.card, .tile, .side, .project-list, .entry, .panel, .topbar, .bar, .composer, .dock, .digest, .lead-card, .project > header, .project-head, .task, .task-head')].every((e) => e.scrollWidth <= e.clientWidth + 1));
+      return page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.card, .tile, .side, .side > .segments, .seek, .project-list, .entry, .panel, .topbar, .bar, .composer, .dock, .digest, .lead-card, .project > header, .bar-tools, .finder, .task, .task-head')].every((e) => e.scrollWidth <= e.clientWidth + 1));
     });
     await shot(`5-width-${name.replace(/\W+/g, '-')}`);
   }

@@ -5,6 +5,7 @@ import {
   type CoordinateExtent, type Edge, type EdgeProps, type Node, type NodeProps, type Viewport,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { isDefault } from '@acc/core/codes';
 import type { Planned, Subtask } from '@acc/daemon/hub';
 import { Problem, useActs, useAction, useStore } from './bits.tsx';
 import { Card } from './card.tsx';
@@ -51,7 +52,7 @@ const nodeTypes = {
       <TaskHead project={project} group={group} />
       {group.about && group.subtasks.length > 0 && <p className="lane-goal" title={group.about}>{group.about}</p>}
       {!group.subtasks.length && !group.items.length && !group.planned.length && <Room project={project} task={group.name} about={group.about} />}
-      <From of={taskKey(storedProject(project), group.name)} project={storedProject(project)} name={group.name} />
+      {!group.rest && <From of={taskKey(storedProject(project), group.name)} project={storedProject(project)} name={group.name} />}
     </>
   ),
 };
@@ -140,7 +141,9 @@ function Board({ project, groups, leads, complete, selected }: Props) {
   }));
 
   // --- cards and frames ---
-  const rest = groups.find((g) => !g.name), loose = [...leads, ...rest?.items ?? []], later = rest?.planned ?? [], framed = groups.filter((g) => g.name);
+  const unknown = groups.find((g) => !g.name), loose = [...leads, ...unknown?.items ?? []], later = unknown?.planned ?? [], framed = groups.filter((g) => g.name);
+  /** The default task, which takes what is dropped on none. There may be none yet; then its frame begins there, and the daemon makes it. */
+  const rest = tasks.find((t) => projectOf(t) === project && isDefault(t))?.name ?? '\0';
   const groupOf = new Map(groups.flatMap((g) => [...g.items.map((i) => i.session.key), ...g.planned.map((p) => p.key)].map((key) => [key, g.name] as const)));
   // The last one, because what comes after several comes after that.
   const spot = (key: string, group: string): Spot => { const l = links.findLast((x) => x.kind === 'then' && x.to === key && groupOf.get(x.from) === group); return { key, group, ...(l ? { after: l.from } : {}) }; };
@@ -196,8 +199,8 @@ function Board({ project, groups, leads, complete, selected }: Props) {
     const parent = nodes.find((x) => x.id === n.parentId)?.position ?? { x: 0, y: 0 };
     return { x: parent.x + n.position.x, y: parent.y + n.position.y };
   };
-  /** Orchestrators are on no task. */
-  const taskAt = (n: AnyNode) => (leads.some((i) => i.session.key === n.id) ? '' : groupAt(middle(absolute(n)), all.find((c) => c.key === n.id)?.group ?? '', all));
+  /** Orchestrators are on no task, all others on one. */
+  const taskAt = (n: AnyNode) => (leads.some((i) => i.session.key === n.id) ? '' : groupAt(middle(absolute(n)), all.find((c) => c.key === n.id)?.group ?? '', all) || rest);
   const drop = async (n: AnyNode) => {
     dragged.current = null;
     setTidied(null);
@@ -207,7 +210,8 @@ function Board({ project, groups, leads, complete, selected }: Props) {
       const now = all.find((c) => c.key === n.id);
       if (!now) return sync(); // it left while it was dragged
       const group = n.type === 'subtask' ? now.group : taskAt(n), to = dropCard(n.id, snap(absolute(n)), all, group);
-      ok = group === now.group ? await place([{ ...now, ...to }]) : await run(() => connection.call('edit', { key: n.id, task: group, at: to }));
+      ok = group === now.group ? await place([{ ...now, ...to }]) : await run(() => connection.call('edit', { key: n.id, task: group === rest ? '' : group, at: to }));
+      if (ok && group === rest && group !== now.group) show(to); // its frame can be far from where the card was let go
     } else {
       const { name } = (n.data as FrameNode['data']).group, was = wanted.find((x) => x.id === n.id)?.position;
       if (!was) return sync();
@@ -243,10 +247,10 @@ function Board({ project, groups, leads, complete, selected }: Props) {
   /** The key that goes with a node. */
   const keyOf = (id: string) => (id.startsWith('task ') ? taskKey(storedProject(project), id.slice(5)) : id);
   const connect = (from: string, to: string) => (isPlanned(to) ? void run(() => connection.call('then', { from: keyOf(from), to, now: true })) : then({ from: keyOf(from), to }));
-  /** Let go over nothing: something new goes there. */
+  /** Let go over nothing: something new goes there, on the task under the pointer, or else on that of the agent before it. */
   const plant = (from: string, p: Point) => {
-    const group = groupAt(p, '', all), of = groupOf.get(from) ?? '', to = dropNew(snap({ x: p.x, y: p.y - cardSize.h / 2 }), all, group);
-    launch({ project: storedProject(project), ...(group || of ? { task: group } : {}), after: [keyOf(from)], at: to });
+    const group = groupAt(p, '', all) || groupOf.get(from) || rest, to = dropNew(snap({ x: p.x, y: p.y - cardSize.h / 2 }), all, group);
+    launch({ project: storedProject(project), ...(group === rest ? {} : { task: group }), after: [keyOf(from)], at: to });
   };
   const [edges, setEdges, onEdgesChange] = useEdgesState<LinkEdge>(lines);
   useEffect(() => setEdges((old) => lines.map((l) => ({ ...old.find((o) => o.id === l.id), ...l }))), [links, at, boards, boardTasks, groups]);
@@ -255,14 +259,15 @@ function Board({ project, groups, leads, complete, selected }: Props) {
   const { width, height, zoom } = useViewportStore(useShallow((s) => ({ width: s.width, height: s.height, zoom: s.transform[2] })));
   /** Where the user was before the view moved to the open agent. It goes back there when that is closed. */
   const before = useRef<Viewport | null>(null);
-  const reveal = (key: string) => {
-    const p = at.get(key), v = flow.getViewport();
-    if (!p || !width) return;
+  const reveal = (key: string) => { const p = at.get(key); if (p) show(p, key === selected); };
+  function show(p: Point, returns = false) {
+    const v = flow.getViewport();
+    if (!width) return;
     const x = p.x * v.zoom + v.x, y = p.y * v.zoom + v.y;
     if (x >= 0 && y >= 0 && x + cardSize.w * v.zoom <= width && y + cardSize.h * v.zoom <= height - (height > 400 ? bar : 0)) return;
-    if (key === selected) before.current ??= v;
+    if (returns) before.current ??= v;
     void flow.setCenter(p.x + cardSize.w / 2, p.y + cardSize.h / 2, { zoom: Math.max(v.zoom, 0.7), duration: still() ? 0 : 250 });
-  };
+  }
   useEffect(() => {
     if (selected) return reveal(selected);
     if (before.current) void flow.setViewport(before.current, { duration: still() ? 0 : 250 });

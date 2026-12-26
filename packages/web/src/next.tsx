@@ -1,7 +1,7 @@
 // What comes after what: planned agents, and the lines that start them.
 import { useState, type FormEvent } from 'react';
 import type { Planned } from '@acc/daemon/hub';
-import { IconButton, Problem, useActs, useAction, useStore } from './bits.tsx';
+import { Code, IconButton, Problem, useActs, useAction, useCode, useStore } from './bits.tsx';
 import { connection } from './connection.ts';
 import { Dialog, Switch } from './dialogs.tsx';
 import { Avatar, icons, Kind, Sign } from './icons.tsx';
@@ -11,15 +11,15 @@ import { agentName, before, endOf, isPlanned, plannedNeeds, plannedRule, planned
 export function PlannedCard({ planned: p }: { planned: Planned }) {
   const state = useStore(), { plan } = useActs();
   const { run, busy, error } = useAction();
-  const { tone, label } = plannedStatus(p, state.links, state), line = error || p.error;
+  const { tone, label } = plannedStatus(p, state.links, state), line = error || p.error, code = useCode()(p), told = p.prompt.trim() === p.name;
   return (
     <article className={`tile planned ${tone === 'idle' ? '' : tone}`}>
-      <button className="card" title="Change it" onClick={() => plan(p.key)}>
+      <button className={`card ${told ? 'brief' : ''}`} title="Change it" onClick={() => plan(p.key)}>
         <span className="head">
           <Kind id={p.adapterId} size={36} />
-          <span className="who"><span className="name">{p.name}</span><span className={`status ${tone}`}><span>{label}</span></span></span>
+          <span className="who"><span className="state"><Code>{code}</Code><span className={`status ${tone}`}><span>{label}</span></span></span><span className="name">{p.name}</span></span>
         </span>
-        <span className="goal">{p.prompt}</span>
+        {!told && <span className="goal">{p.prompt}</span>}
         {line && <span className="news problem">{line}</span>}
         <span className="meta"><span>{agentName(p.adapterId)}</span>{p.state !== 'starting' && before(p.key, state.links).length > 0 && <span>{plannedRule(p, state.links, state)}</span>}</span>
       </button>

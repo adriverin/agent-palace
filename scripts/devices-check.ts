@@ -62,7 +62,7 @@ try {
   let link = '';
   await check('phone: nothing listens on the network until it is switched on; then there is a code', async () => {
     if (await fetch(`http://127.0.0.1:${demo.server.network.port}/health`).then(() => true, () => false)) throw new Error('it is open already');
-    await page.getByRole('button', { name: 'Open on a phone' }).click();
+    await d.more('Open on a phone');
     await shot(page, 'devices-2-off');
     await sheet.getByRole('switch').click();
     await seen(sheet.getByRole('img', { name: 'Code to scan' }));
@@ -115,7 +115,7 @@ try {
   await check('phone: what needs you comes first, and a permission is given with one touch', async () => {
     await fits();
     await shot(p, 'devices-6-home');
-    const e = p.getByRole('region', { name: 'Inbox' }).getByRole('listitem').filter({ hasText: 'Release the shop' });
+    const e = p.getByRole('region', { name: 'Notifications' }).getByRole('listitem').filter({ hasText: 'Release the shop' });
     await e.getByRole('button', { name: 'Allow once' }).tap();
     await gone(e.getByRole('button', { name: 'Allow once' }));
     return demo.claude.calls.at(-1)!.endsWith(' allow');
@@ -123,7 +123,7 @@ try {
   await check('phone: a project with its tasks, and an agent on the whole screen', async () => {
     await go('shop');
     await seen(p.getByRole('region', { name: 'Task Ship version 2.4' }));
-    if (await p.getByRole('region', { name: 'Inbox' }).count()) return false;
+    if (await p.getByRole('region', { name: 'Notifications' }).count()) return false;
     await fits();
     await shot(p, 'devices-7-project');
     await p.getByRole('button', { name: /Find the refund/ }).first().tap();
@@ -155,7 +155,7 @@ try {
     await gone(p.getByRole('complementary'));
     await seen(p.getByRole('region', { name: 'Task Ship version 2.4' }));
     await p.goBack();
-    await seen(p.getByRole('region', { name: 'Inbox' }));
+    await seen(p.getByRole('region', { name: 'Notifications' }));
   });
   await check('phone: a new agent in the project in view, and a new task', async () => {
     const dialog = p.getByRole('dialog');
@@ -185,7 +185,7 @@ try {
     await seen(task.locator('.subtask-card.review'));
     await fits();
     await seen(page.getByRole('region', { name: 'Agents' }));
-    return demo.hub.tasks.size === 3;
+    return demo.hub.tasks.get('payments-api\nAccept vouchers')?.subtasks?.[0]?.state === 'review';
   });
   await check('phone: the last card is not hidden by the message bar, and search opens over the filters', async () => {
     await p.locator('main').evaluate((m) => m.scrollTo(0, 1e6));
@@ -195,20 +195,28 @@ try {
     await p.getByLabel('Search agents').fill('migration');
     await p.waitForTimeout(350);
     if ((await p.getByLabel('Search agents').boundingBox())!.width < 300) throw new Error(`no room to type: ${JSON.stringify(await p.evaluate(() => { const f = document.querySelector('.find')!; return [f.getBoundingClientRect().width, f.parentElement!.getBoundingClientRect().width, getComputedStyle(f).flex, f.matches(':focus-within')]; }))}`);
+    await fits();
+    await shot(p, 'devices-10-search');
     await seen(p.getByRole('button', { name: /Write the migration/ }));
     await gone(p.getByRole('button', { name: /^Rename the charge handler/ }));
     await p.getByLabel('Search agents').fill('');
   });
   await check('phone: the guide, the settings, and no invitations from there', async () => {
     for (const name of ['How it works', 'Settings']) {
-      await p.getByRole('button', { name }).tap();
+      await d.more(name, p);
       await p.waitForTimeout(350);
       await fits();
       await shot(p, `devices-10-${name.toLowerCase().replaceAll(' ', '-')}`);
       await p.getByRole('dialog').getByRole('button', { name: 'Close' }).tap();
       await gone(p.getByRole('dialog'));
     }
-    return (await p.getByRole('button', { name: 'Open on a phone' }).count()) === 0;
+    await p.getByRole('button', { name: 'More', exact: true }).tap();
+    await seen(p.getByRole('button', { name: 'Settings' }));
+    await fits();
+    await shot(p, 'devices-10-more');
+    const invites = await p.getByRole('button', { name: 'Open on a phone' }).count();
+    await p.getByRole('button', { name: 'More', exact: true }).tap();
+    return invites === 0;
   });
 
   await check('phone: everything also fits on the smallest ones', async () => {
@@ -218,7 +226,7 @@ try {
         await go(name);
         await p.waitForTimeout(150);
         await fits().catch((e: Error) => { throw new Error(`${name} at ${width} px: ${e.message}`); });
-        if (name !== 'All projects' && !(await p.getByRole('heading', { name, exact: true }).isVisible())) throw new Error(`no title at ${width} px`);
+        if (name !== 'All projects' && !(await p.getByRole('heading', { name: new RegExp(`^Project: ${name}(,|$)`) }).isVisible())) throw new Error(`no title at ${width} px`);
       }
       await p.getByRole('button', { name: /Write the migration/ }).first().tap();
       await p.getByRole('complementary').waitFor();
@@ -244,7 +252,7 @@ try {
     await p.getByText('Not connected to your Mac.', { exact: false }).waitFor({ state: 'hidden', timeout: 12_000 });
   });
   await check('phone: removed on the Mac, it is out at once and stays out', async () => {
-    await page.getByRole('button', { name: 'Open on a phone' }).click();
+    await d.more('Open on a phone');
     await sheet.getByRole('button', { name: /^Remove / }).click();
     await seen(p.getByText('This device is not connected yet.'));
     await p.reload();

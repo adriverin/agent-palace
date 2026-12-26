@@ -10,15 +10,18 @@ npm start        # starts everything and opens the page; keep it running
 npm run demo     # the same page with scripted agents: no plan usage, nothing saved
 ```
 
-- **Needs you** lists agents that are held up: permission requests, questions and errors. You can answer them there, most with one click. It stands on the left, below the projects.
-- **Projects** are the list on the left. Each has a canvas of its own, and "All projects" shows all of them in short. An orange number says how many agents wait for you there, the grey one how many are open. "Hide" above the list, the button at the top left or ⌘B hides the column with everything in it, and the last two bring it back. Meanwhile the list drops down from the name of the project, as it always does on a phone, and the button at the top left counts what waits for you. "New agent" starts in the project you are looking at.
+- **Needs you** lists agents that are held up: permission requests, questions and errors. You can answer them there, most with one click. It stands on the left under “Notifications”, together with what has finished; the number there says how many wait for you.
+- **Projects** are the other list on the left, with a search that also finds those where nothing is open any more. Each has a canvas of its own, and "All projects" shows all of them in short. An orange number says how many agents wait for you there, the grey one how many are open. The button at the top left or ⌘B hides the column with everything in it, and brings it back. Meanwhile the list drops down from the name of the project, as it always does on a phone, and the button at the top left counts what waits for you. "New agent" starts in the project you are looking at.
+- **A new project** begins with the plus beside that search. Create a folder for it, with Git if you like, or use one that you have; on the Mac, “Choose…” opens the window of macOS for that. The project is called like its folder and stays on the list without agents, until you take it off. The folder is never deleted. Folders where agents already are need no adding: they are projects by themselves.
 - **Tasks** group work toward a shared goal. In a project, choose “New task” and enter a title and optional description. You can add agents later by dragging them into a task on the canvas or choosing them in the task’s edit menu. Removing a task removes its subtasks and keeps the agents.
+- **General** is the task of every agent that you gave no other one. Each project gets it when it is needed, it stands last, and it goes away when it is empty. You can rename and describe it, but not remove it.
 - **Subtasks** are cards you can add to a saved task before anyone starts work. Set a status on the card or drag it between columns in the desktop Kanban view. Each row shows a task’s shared description and progress. In Canvas, arrows connect cards to the subtasks they depend on. “Blocked by” marks a to-do card as blocked until its prerequisites are done. These dependencies only describe the work. The dashboard stores these cards locally and leaves external Kanvas boards unchanged.
 - **Agent prompts** start blank when you add an agent to a task or subtask. The launch form shows the descriptions for reference. Write your instructions in “What should it do?” or leave the field empty to prompt the agent later if launching now. Agents can look up their assigned task and its description with `list_tasks`.
 - **Cards** are agents. The outline of a badge says which agent it is (Claude is scalloped, Codex a hexagon, others a rounded square, an orchestrator a violet circle). The colour of the whole card and the sign in the badge say its state: orange needs you, blue works, green is finished, red failed, grey rests. A card shows what you asked for, how far the agent is in its own plan, and what has come of it, both in a short sentence (see Summaries below).
-- **The message bar** at the bottom writes to one agent, several, everyone on a task or in a project, or the orchestrator. ⌘K puts you there. It says who cannot get the message and why.
+- **Codes** name every piece of work, by the rule that Kanvas uses. A task gets a prefix from its title (“Upload to GitHub” is `UTG`), and its subtasks and agents are numbered in it: `UTG-01`, `UTG-02`. An agent on a subtask has the code of that subtask, and a second one there is `UTG-01.2`. Those in “General” are `G-01`, `G-02` and so on in each project. One that is linked to a Kanvas board shows the ID from there. A code stays when a task is renamed, and the search finds it. Beside it stands the title: the one you gave, else that of the subtask, else a short one from the agent’s first summary.
+- **The message bar** at the bottom talks about the project in view (see “Ask about a project” below). Choose someone else at its left to write to one agent, several, everyone on a task or in a project, or the orchestrator. ⌘K puts you there. It says who cannot get the message and why.
 - **Commands** such as `/compact` work as in the agent's own app. Type / at the beginning of a prompt to see them (below).
-- **Limits**, at the bottom of the left column, show how much is left of each plan (below).
+- **Limits**, at the bottom of the left column, show how much is left of each plan once you open them (below).
 - **On a canvas** you can drag a card, or a task by its title; places are kept, and new agents never move the others. "Tidy up" arranges everything again and can be undone. Drag from the plus at a card's right edge to say what comes next (below). A violet line leads from an orchestrator to the agents it directed. "List" shows the same without a canvas, as a phone always does.
 - **The right panel** is the conversation with one agent. Two more tabs lie beside it: Changes, and Details with its summary, plan, task, permissions and what comes next. How many steps of its plan are done also stands next to the tabs. The panel is as wide as you drag its left edge, once for changes and once for the rest. A double-click resets it.
 - **Changes**, next to the conversation, shows what Git says changed in the agent's folder: what is not committed, or everything since the branch started. Files that the agent edited with its own tools come first. The rest may come from a command it ran, another agent or you. Click a line number to mention that line in your prompt. The app only reads; it never stages, commits or reverts.
@@ -28,7 +31,7 @@ npm run demo     # the same page with scripted agents: no plan usage, nothing sa
 - **Permissions**: an agent asks here what it would ask in its own app, and nothing else. For Claude that is the mode in your settings or, if they name none, the auto mode that its terminal starts in: Claude checks each step itself, lets routine ones pass and holds back risky ones. Codex and added agents follow their own settings. To decide about every step, choose "Ask me about every step" when you start an agent, or "Ask me" under Details in its panel; "Automatic" there, or "Stop asking for routine steps" under a request, turns that off. A conversation that you resume here keeps what you chose. An orchestrator cannot change it.
 - **Stopping the app** stops the Claude agents it launched, and those you added. The next prompt resumes them. Codex agents keep running.
 
-The (i) at the top explains the page in short. Settings, the access token and the database are in `~/Library/Application Support/AgentControlCentre`.
+“How it works”, under the dots at the top, explains the page in short. Past conversations, Settings and “Open on a phone” are there too. Settings, the access token and the database are in `~/Library/Application Support/AgentControlCentre`.
 
 ### Ask an agent to plan a project
 
@@ -68,6 +71,23 @@ If the app is not running when an agent finishes, the next one starts when the a
 - If you decided about every step before, you still do, unless the next agent only follows its own settings.
 - The text goes to the provider of the next agent, as with any prompt.
 
+### Choosing the model
+
+Under "New agent", "What comes next" and "Start an orchestrator", the list below the agents shows the models of the one you chose. Beside the button under a prompt, a second list next to the agents changes the model of a conversation: choose one and send, and it answers that prompt and all that follow.
+
+| Agent | What is listed |
+|---|---|
+| Claude | What Claude Code offers this account, with earlier models apart. Your own settings can limit it |
+| Codex | What its server offers your account |
+| Others | What the agent offers, once one has been started since the app began. Before that you can type the name |
+
+- **Your default** names no model, so the agent uses the one from its own settings. The app cannot see which one that is before the agent has started.
+- "Another one…" takes the name of a model that is not listed.
+- The lists come from the agents themselves, so new models appear without an update of this app. Asking uses nothing of the plan.
+- If the agent is at work, Claude changes at its next step, and Codex with its next turn.
+- The choice stays with the conversation, also when it is closed and resumed, or when another Claude account goes on with it. An agent of another kind starts with its own default, unless you choose there, too.
+- A long conversation has to be read again by the new model, which uses more of the plan once.
+
 ### Commands
 
 Type / at the beginning of a prompt, in an agent's panel, in the message bar when it writes to one agent, or under "New agent". A list shows what that agent understands in that folder. The arrow keys choose, Tab or Enter completes, Escape closes the list. Where a command needs more words, the list says which.
@@ -78,13 +98,14 @@ Type / at the beginning of a prompt, in an agent's panel, in the message bar whe
 | Codex | `/compact`, `/review`, `/model`, `/plan`, `/goal`, `/fast`, `/init`, `/rename`, `/status`. Skills begin with `$`, as in its terminal | This app: Codex has its commands only in its terminal program, so the app asks its server for the same thing. The rest, such as `/permissions` or `/theme`, is not possible here; the app then says so and sends nothing |
 | Others | What the agent announces, once it has been started | The agent |
 
+- Changing the model from the list does the same as `/model`, but Codex keeps how much it reasons only if the new model offers that level.
 - A command that only shows or sets something, such as `/usage` or `/model`, is not work: the answer appears in the conversation, but the card keeps its state and its news, and no planned agent starts because of it.
 - After `/compact` the agent knows only the summary. The page still shows what was said before.
 - A text that begins with a path, such as `/Users/me/file`, is an ordinary prompt.
 
 ### Limits
 
-For each account of Claude and for Codex, the left column shows the limit that is closest to its end, by name, and how much of it is left, such as "Week 89% left". When the 5 hours are full again, the week often takes their place. Press "Limits" to see all of them, with the time at which each one is full again. On a phone they are under "All projects". The same stands wherever you choose an agent: under "New agent", and beside the button under a prompt. An account that is used up stands last in that list, and "Continue with ..." under "Needs you" leaves it out.
+Press "Limits" at the bottom of the left column to see, for each account of Claude and for Codex, how much is left of every limit and when it is full again. Until then the column shows only the word. On a phone they are under "All projects". Wherever you choose an agent, under "New agent" and beside the button under a prompt, stands the limit that is closest to its end, such as "Week 89% left". When the 5 hours are full again, the week often takes their place. An account that is used up stands last in that list, and "Continue with ..." under "Needs you" leaves it out.
 
 - The numbers come from Claude and Codex themselves, so they also count what you use in terminals and elsewhere. Asking uses nothing of the plan.
 - The app asks when you open the page, after a turn, and every five minutes while a page is open. The round arrow asks at once. If a provider does not answer, the last numbers stay, with their age and the reason.
@@ -95,7 +116,7 @@ For each account of Claude and for Codex, the left column shows the limit that i
 
 **Any browser on this Mac:** open `http://127.0.0.1:7420`. The first time, macOS asks whether that browser may come in and shows a number, which has to be the one on the page. `npm start` signs in your usual browser without this question, and `npm run acc -- open "Google Chrome"` does the same for another one while the app is running. The question is there because anything on this Mac can open that address, also a program that an agent has started, and whoever is in can give permissions.
 
-**A phone or another computer on the same network:** press the phone at the top, switch on "Let devices on this network connect" and scan the code with the camera. A code works once and for ten minutes. After that the phone opens the same address without a code. On an iPhone, "Add to Home Screen" gives it an icon. iOS keeps that page apart from Safari, so it has to be let in once more: press "Copy link" on the Mac and paste it there. The same helps on a computer without a camera. If macOS asks whether `node` may accept connections, allow it.
+**A phone or another computer on the same network:** press the dots at the top, then “Open on a phone”, switch on "Let devices on this network connect" and scan the code with the camera. A code works once and for ten minutes. After that the phone opens the same address without a code. On an iPhone, "Add to Home Screen" gives it an icon. iOS keeps that page apart from Safari, so it has to be let in once more: press "Copy link" on the Mac and paste it there. The same helps on a computer without a camera. If macOS asks whether `node` may accept connections, allow it.
 
 - A device can do what you can do on the page, also give permissions. It cannot let others in. You can remove a device at any time, and it is out at once.
 - Your Mac has to be awake, and the app has to run. Nothing goes through the internet, so it does not work from elsewhere.
@@ -109,9 +130,27 @@ For each account of Claude and for Codex, the left column shows the limit that i
 - Each one is a small question to Claude Haiku for Claude, and to the newest Luna model for Codex, so no provider sees what another one was told. With Haiku it was about 3,500 tokens to read and 700 to write. It uses a little of your plan.
 - Under Settings you can choose one provider for all of them, or switch them off. Then a card shows the start of the prompt and of the answer. If one cannot be written, for example because a limit is reached, Settings says why, and it is tried again after ten minutes.
 
-**For a project**, "Summarise" next to a project writes what each agent is after, how far it is and what comes next. For two or more agents it also writes where the project stands, what to watch and what to do next. Under Details in an agent's panel it does this for that agent alone. It takes about four seconds and is one small question to the same models. If a project has agents of several providers, one of them gets the latest messages of all. Under Settings you can choose which, and have these summaries kept up to date automatically (off at first). A summary says how old it is and whether agents have moved on since.
+**For a project**, one line stands in the bar at the top. Press it to see the rest; Escape or a press elsewhere closes it. On a phone the line is above the agents.
+
+- **The summary**: where the project stands, what to watch, and what to do next.
+- **How it got here**: a few paragraphs for when you were away for a while.
+- **History**: what each agent came to on each day, and the commits. An agent's line opens its conversation. These are records and not a model's words, so they are always current and use nothing of your plan. Results are kept from when the app first saw the agent; commits go back to the first one.
+
+“Summarise” there writes the first two, also where no agent is open. It is one question to the same models. They get the latest messages of the open agents, the latest 60 steps of the history, the beginning of the README and the former story, so what is older than those steps is not lost. For a project with ten agents it took 24 seconds. You can close it meanwhile. If a project has agents of several providers, one of them gets the messages of all. Under Settings you can choose which, and have these summaries kept up to date automatically (off at first). A summary says how old it is and whether agents have moved on since. Under Details in an agent's panel, “Summarise” writes about that agent alone, which takes a few seconds.
 
 The steps on a card are not a summary: they come from the agent's own plan. The app turns the plan tool on for agents it starts. In a terminal, newer models have it off; to get it there, start Claude Code with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, and set `tools.update_plan.enabled = true` in Codex's `config.toml`.
+
+### Ask about a project
+
+Write into the message bar without choosing anyone, for example “What is happening right now?”. An agent answers just above the bar. It has no card, because it is not one of those that do the work, and it is not counted among them. Each project has one such conversation, and “All projects” has its own. It begins with your first question, goes on where it was, and the plus in its header begins a new one. At the right of the bar you choose which agent and model answers. That holds from your next message on, also in the middle of a conversation.
+
+- It sees the state, task and summary of every agent there, and reads their conversations when a summary is not enough.
+- It can add tasks and subtasks, and read and write files in the project. It asks for permission where the same agent would ask in its own app, and you answer right there.
+- **It commits and pushes** when you ask for it: “Commit and push it”. It looks at the changes first, writes the messages, leaves out keys and passwords, and says what it did. If other agents are at work in the folder, their files may be half done, so it asks before it commits those. It is told never to force a push. That is an instruction, not a lock: if it matters to you, protect the branch at the server.
+- It cannot prompt, stop or start agents. The app enforces this. For that there is the orchestrator.
+- The button at the top right opens it at the side, where you also see which files changed. It uses your plan like any other agent.
+
+If you have started an orchestrator for the project in view, the bar writes to that one instead. The conversation about the project is still in its list.
 
 ### Orchestrator
 
@@ -151,11 +190,13 @@ Everything also works from a terminal while the app is running: `npm run -s acc 
 |---|---|---|
 | `npm test` | Unit tests with recorded events and fake providers | None |
 | `npm run typecheck` | Type check | None |
-| `npm run test:ui` | Drives the page in Chrome with scripted agents: conversations, projects and tasks, canvas, agents that follow on each other, commands and limits, changes, Kanvas, an ACP agent, the message bar, orchestrators, summaries, other browsers and a phone | None |
+| `npm run test:ui` | Drives the page in Chrome with scripted agents: conversations, projects and tasks, canvas, agents that follow on each other, commands and limits, changes, Kanvas, an ACP agent, the message bar, questions about a project, codes, orchestrators, summaries, new projects and the history of one, other browsers and a phone | None |
 | `npm run test:live` | Kills and restarts the background process with real agents | A little |
 | `npm run test:live-lead` | Claude directs a Codex agent and the other way round; plans and summaries | A little |
+| `npm run test:live-publish` | Real Claude and Codex say what is not published, commit and push it in a throwaway repository, and write its story | A little |
 | `npm run test:live-next` | Claude and Codex start after each other, decide about the next one and start one of their own | A little |
 | `npm run test:live-switch` | One conversation goes from Claude to Codex, back, to a second Claude account and back | A little |
+| `npm run test:live-models` | Lists the models of real Claude and Codex, starts with one and changes to another, with a restart in between | A little |
 | `npm run test:live-commands` | Commands and limits of real Claude and Codex | A little |
 | `npm run test:live-permissions` | New Claude and Codex agents do not ask for routine steps; switches a Claude agent to auto mode and back, with a restart in between | A little |
 | `npm run test:live-ui` | Drives the page with real agents | A little |

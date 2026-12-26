@@ -96,7 +96,7 @@ test('a task without agents keeps its room, and takes the first card there', () 
 
 test('a new card goes where it was dropped, or as near as it can', () => {
   const s = spots('a1'), all = full(s, arrange(s, new Map())), [a1] = all as [Spot & Point];
-  assert.deepEqual(dropNew({ x: a1.x + 330, y: a1.y + 20 }, all, 'a'), { x: a1.x + 336, y: a1.y }, 'in line with the others of its task');
+  assert.deepEqual(dropNew({ x: a1.x + 380, y: a1.y + 20 }, all, 'a'), { x: a1.x + cardSize.w + 48, y: a1.y }, 'in line with the others of its task');
   assert.deepEqual(dropNew({ x: 4000, y: 4000 }, all, ''), { x: 4000, y: 4000 });
   clean([...all, { key: 'new', group: '', ...dropNew({ ...a1 }, all, '') }]);
 });

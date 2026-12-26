@@ -57,12 +57,21 @@ const plans = (hours = 3_600_000, now = Date.now()) => ({
   second: { plan: 'pro', limits: [{ name: '5 hours', used: 100, resetsAt: now + 1.5 * hours }, { name: 'Week', used: 35, resetsAt: now + 100 * hours }] },
 });
 
-export async function startDemo(o: { port?: number; store?: Store; folder: string; worlds?: FakeProvider[]; more?: ProviderAdapter[]; ask?: ServerOptions['ask']; network?: ServerOptions['network']; settle?: number; /** Let the scripted model write on the cards. The checks look for what the agents say. */ cards?: boolean }) {
+/** As the real ones name them, with the one first that is used without a choice. */
+const models = {
+  claude: [
+    { id: 'opus', name: 'Opus 5.6', about: 'For complex work and everyday tasks', reported: 'claude-opus-5-6' }, { id: 'sonnet', name: 'Sonnet 5.6', about: 'Most efficient for simpler tasks', reported: 'claude-sonnet-5-6' },
+    { id: 'haiku', name: 'Haiku 5.5', about: 'Fastest for quick answers', reported: 'claude-haiku-5-5' }, { id: 'claude-opus-5-5', name: 'Opus 5.5', about: 'For complex work and everyday tasks', earlier: true as const },
+  ],
+  codex: [{ id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra', about: 'Our most capable and intuitive model.' }, { id: 'gpt-6-luna', name: 'GPT-6-Luna', about: 'Fast and affordable model for easier tasks.' }],
+};
+
+export async function startDemo(o: { port?: number; store?: Store; folder: string; worlds?: FakeProvider[]; more?: ProviderAdapter[]; ask?: ServerOptions['ask']; choose?: ServerOptions['choose']; network?: ServerOptions['network']; settle?: number; /** Let the scripted model write on the cards. The checks look for what the agents say. */ cards?: boolean }) {
   const worlds = o.worlds ?? [new FakeProvider(), new FakeProvider(), new FakeProvider()];
   const [claude, codex, second] = ['claude', 'codex', 'claude-account2'].map((id, i) => new FakeAdapter(id, worlds[i], id.split('-')[0])) as [FakeAdapter, FakeAdapter, FakeAdapter];
-  Object.assign(claude, { plan: plans().claude });
-  Object.assign(codex, { plan: plans().codex, known: [...codex.known, { name: '$pdf', about: 'Read and write PDF files' }, { name: '$release-notes', about: 'Write notes from the commits' }] });
-  Object.assign(second, { plan: plans().second });
+  Object.assign(claude, { plan: plans().claude, offers: models.claude });
+  Object.assign(codex, { plan: plans().codex, offers: models.codex, known: [...codex.known, { name: '$pdf', about: 'Read and write PDF files' }, { name: '$release-notes', about: 'Write notes from the commits' }] });
+  Object.assign(second, { plan: plans().second, offers: models.claude });
   const hub = new Hub(o.store ?? new Store(':memory:'), [claude, codex, second, ...(o.more ?? [])], { info: path.join(o.folder, 'daemon.json'), ...(o.settle === undefined ? {} : { settle: o.settle }) });
   const token = 'demo';
   // The same each time it is switched on, as in the real app.
@@ -72,7 +81,7 @@ export async function startDemo(o: { port?: number; store?: Store; folder: strin
   free.close();
   const server = await serve(hub, { port: o.port ?? 0, token, web: process.env.ACC_WEB ?? path.resolve(import.meta.dirname, '../packages/web/dist'),
     // Only this Mac can reach it, also when it acts as if it was on a network.
-    network: o.network ?? { port, listen: '127.0.0.1', names: async () => ['my-mac.local', '127.0.0.1'] }, ...(o.ask ? { ask: o.ask } : {}) });
+    network: o.network ?? { port, listen: '127.0.0.1', names: async () => ['my-mac.local', '127.0.0.1'] }, ...(o.ask ? { ask: o.ask } : {}), ...(o.choose ? { choose: o.choose } : {}) });
   await hub.start();
   if (!o.cards) hub.set({ cardSummaries: false });
   server.ready();

@@ -15,16 +15,19 @@ process.env.ACC_KANVAS = `http://127.0.0.1:${(kanvas.address() as { port: number
 
 const store = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'acc-store-'));
 const agent = new AcpAdapter({ id: 'opencode', command: process.execPath, args: [path.resolve(import.meta.dirname, '../packages/adapter-acp/test/agent.ts')], env: { STORE: path.join(store, 'store.json') } });
-const { folder, demo, keys, page, agents, panel, inbox, entry, card, seen, gone, shot, signIn, show, check, quiet, end } = await openDemo({ more: [agent] });
+const { folder, demo, keys, page, agents, panel, inbox, entry, card, seen, gone, shot, signIn, show, tab, check, quiet, end } = await openDemo({ more: [agent] });
 const shop = path.join(folder, 'shop'), file = path.join(shop, 'kanvas.json');
 const save = (change: (tasks: any[]) => void) => { const b = structuredClone(board); change(b.tasks); fs.writeFileSync(`${file}.new`, JSON.stringify(b)); fs.renameSync(`${file}.new`, file); };
 boards = [{ name: 'shop', title: 'Shop', path: file }];
 
 try {
   await signIn();
+  await tab('Notifications');
   await check('kanvas: a card shows its task on the board', async () => {
-    await seen(card('Run the full test suite').getByText('TEST-1 Run every test before the release'));
-    await seen(card('Release the shop package').getByText('REL-1 Release version 2.4'));
+    for (const [name, id, title] of [['Run the full test suite', 'TEST-1', 'Run every test before the release'], ['Release the shop package', 'REL-1', 'Release version 2.4']] as const) {
+      await seen(card(name).getByText(id, { exact: true }));
+      await seen(card(name).getByText(title, { exact: true }));
+    }
   });
   await check('kanvas: the task with its state, text and notes, and what it waits for', async () => {
     await card('Release the shop package').click();
@@ -105,7 +108,7 @@ try {
   await check('acp: launching does not promise to ask about every step', async () => {
     await page.getByRole('button', { name: 'New agent' }).click();
     await dialog.getByLabel('OpenCode').check();
-    await dialog.getByText('Name, model and permissions').click();
+    await dialog.getByText('Name and permissions').click();
     await seen(dialog.getByLabel('As in OpenCode itself'));
     if (await dialog.getByLabel('Ask me about every step').count()) throw new Error('it cannot promise that');
     await dialog.getByLabel('Folder', { exact: true }).fill(shop);

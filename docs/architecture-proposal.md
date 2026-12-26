@@ -184,7 +184,7 @@ Rules learned in phase 5:
 
 ### Persistence
 
-SQLite tables: `sessions` (provider, account, native id, project, cwd, branch, task, name), `inbox_items`, `decisions` (what was approved, and when). `layout` (where a card is on the canvas), `links` (lines between cards, and whether they have taken effect), `planned` (agents that start later), `tickets` (the key of an agent for its tools), `board_tasks` (the Kanvas task of a session), `orchestrators` (who they direct, and their key), `briefs` (summaries), `settings`, `tasks` (the names and descriptions of a project's tasks, so that one can exist before an agent works on it; an agent carries the name of its task), `devices` (what was let in from the network, with its key). Conversations are read from the provider on demand; the database keeps one line of recent activity, the plan, a short piece of the last prompt and answer, and the last open question of each session.
+SQLite tables: `sessions` (provider, account, native id, project, cwd, branch, task, name), `inbox_items`, `decisions` (what was approved, and when). `layout` (where a card is on the canvas), `links` (lines between cards, and whether they have taken effect), `planned` (agents that start later), `tickets` (the key of an agent for its tools), `board_tasks` (the Kanvas task of a session), `orchestrators` (who they direct, and their key; also the conversations about a project, marked by `chat`), `briefs` (summaries), `settings`, `tasks` (the names and descriptions of a project's tasks, so that one can exist before an agent works on it; an agent carries the name of its task, and the key of its subtask if it is on one), `projects` (those that the user added, with their folder; the others follow from where agents are), `devices` (what was let in from the network, with its key). Conversations are read from the provider on demand; the database keeps one line of recent activity, the plan, a short piece of the last prompt and answer, and the last open question of each session.
 
 ### Security
 
@@ -204,6 +204,7 @@ This process can approve shell commands, so any web page that reaches it could t
 - Reading changes runs `git` in the agent's folder, without the diff programs and file monitors that a repository can name. Known limit: content filters from the Git configuration, such as Git LFS, still run, as they do for any `git diff`.
 - Agent keys give no access to approvals, sign-in links or settings. The daemon enforces these limits on every call. An orchestrator can direct agents through `control.ts`.
 - Both roles can call `list_tasks`, `create_task` and `create_subtask` when `planTasks` is on. The daemon checks the agent’s current project or the orchestrator’s scope on each request. An all-projects orchestrator must name an existing project when adding work. Only the user can edit or delete existing cards. Dependencies refer to subtask IDs under the same parent and never trigger a handoff.
+- The conversation about a project uses `control.ts` too, but the server offers it only `list_agents`, `read_agent` and the planning tools. An agent’s text could talk it into something, so what it can reach is a list in `server.ts` and not a line in its instructions.
 - Ordinary agents use `helper.ts` for handoffs. An agent can start another in its own folder, with no more rights than its own ("ask about every step" is inherited), and at most three at a time. One that was started by an agent can only propose the next one. It cannot start what waits for the user's yes, nor what is not planned after it. The user can switch this off independently of planning.
 - What one agent said is passed on to the next marked as information, after the prompt. That does not make a model immune to text that tries to direct it, so the permissions of the next agent are what counts.
 - An agent asks what it would ask in its own app. Claude starts in auto mode in a terminal, but in the mode that asks about everything when a program starts it. So the app passes `auto`, unless the user's own settings name a mode; a mode that a repository gives itself does not count if it asks less. If the settings cannot be read, it asks.
@@ -324,13 +325,39 @@ Each phase ends with something usable, and the next starts only when its checks 
 - **Limits are heard and asked for.** Both providers mention them with an answer, which is free and at once. But a plan is also used elsewhere, so the daemon asks as well: when a page opens, after a turn, and every five minutes while a page is open. With no page open it asks only after a turn. A failure keeps the last numbers and says how old they are, because an old number with its age is worth more than none.
 - **The page shows the tightest limit of an account**, not the average: it is the one that stops the work.
 
+### Models
+
+- **The list comes from the provider, never from this code.** Names of models change every few weeks. `models()` asks Claude Code, the Codex server or the ACP agent, so a new one appears by itself. The page only knows the four things it needs: what to pass on (`id`), what to show (`name`, `about`), what a session reports instead of the id (`reported`: `opus` runs as `claude-opus-5-6`), and whether it stands apart as an earlier one.
+- **No choice is a choice of its own.** An empty model is not replaced by the default of the account, because the user's own settings can name another one, and only the provider reads those.
+- **A change goes along with a prompt** (`send` and `continue_with` take a `model`) and is not a call of its own from the page. So a stored conversation is resumed, changed and prompted in this order, and looking through the list changes nothing.
+- **An ACP agent says it only for an open session.** Opening one to ask would leave an empty conversation in its history, so the list is that of the last session, and before the first one a name can be typed.
+
 ### Short summaries on the cards
 
 - **The clock is in one place** (`daemon/src/cards.ts`). It looks whenever a session changes and answers one question: when does this card need a new text? A summary keeps what it was written from (the start of the prompt and of the answer, and whether the agent was at work), so an unchanged card never costs anything, also after a restart.
 - **The intervals grow while an agent works**: the next summary comes after as long as the agent has been at it, between 45 seconds and 5 minutes. A job of an hour needs about 15 of them, however many steps it takes.
 - **A summary is an estimate and is shown as one.** It never replaces a request, a question, an error or the state. As soon as the prompt or the final answer is another one, the card shows the text itself until the new summary is there.
 - **Privacy decides who writes**: the provider that has the conversation already, unless the user names one. If it fails, there is a pause of ten minutes for that provider and no switch to another.
-- **The canvas made room**: cards are 224 instead of 192 high, and the upgrade moves every saved place apart by as much.
+- **The canvas made room**: cards were 224 instead of 192 high, and the upgrade moved every saved place apart by as much. They are now 336 wide and 176 high, and the tenth migration scales the saved places in the same way.
+
+### Codes, names and the conversation about a project
+
+- **One sequence of numbers per task** (`core/src/codes.ts`), shared by its subtasks and the agents on none of them. Two sequences would give the same code twice. A number is given once and kept, and the prefix is stored with the task, so renaming a task does not change a code that is written down somewhere.
+- **A code is computed, not stored.** Only prefix and number are. The page and the daemon use the same function, so they cannot disagree.
+- **A name that nobody chose is marked** (`standIn`). It is how the prompt begins, until the first summary brings a title. What the user or a subtask named is never replaced, and the first title stays, so that a card can be recognised.
+- **The conversation about a project is a session like an orchestrator’s**, with fewer rights and no card. History, permissions and restarts therefore needed nothing new. It is begun by the first message. Two first messages at the same moment must not begin two, so the second waits for the first.
+- **What is one step is told as one step** (`together` in `hub.ts`). Renaming a task changes the task, its agents and its lines. Told one by one, the page drew a new empty task, found a place for it and moved the view there.
+
+### The default task, new projects and the story of a project
+
+- **The default task is a real one** and not a special case of having none. It is told by its prefix `G`, not by its name, so it can be renamed. Before, every place that listed, moved, planned or wrote to agents had to know what to do without a task. Now only a few ask `isDefault`: it cannot be removed, nothing can be planned to follow it (what follows would be in it, and wait for itself), and its name is left out of what a model reads, because nobody chose it.
+- **It comes and goes by itself** (`home` and `dropUnused` in `hub.ts`). It is made when the first agent needs it, and removed when the last one leaves, unless the user has changed it.
+- **A project is still a name**, the name of its folder. The `projects` table only adds what cannot be seen from the agents: that a project is wanted before there are any, and where. Two folders of the same name would be one project, so the second is refused.
+- **Only the Mac itself can open the window for choosing a folder.** The method is not there for devices on the network. They type the path, with the same completion as elsewhere.
+- **The history is read, not written** (`daemon/src/past.ts`). The inbox has kept every finished turn since the first version, and Git has the commits. For each agent and day, the last result stands for all. Nothing new had to be stored, so it also reaches back to before this existed.
+- **The story is written from the same history** and from the story before it: new = f(old, latest 60 steps). It can therefore go further back than what fits into one question, and costs the same after a year as after a week. The price is that a mistake can be handed down. The records stand below it for comparison.
+- **The page opens it as a popover of the browser**, which stands above everything, closes with Escape or a press elsewhere, and gives the focus back. The app's own Escape waits while one is open.
+- **Commit and push are instructions, not a tool.** The agent behind the bar has a shell anyway, asks with the provider's own permissions, and can react to a refused push or a hook that fails, which a fixed function could not. What it must not do is therefore only a rule for it, and not enforced.
 
 ## 9. Answers from phases 0 to 8
 
@@ -358,6 +385,7 @@ Each phase ends with something usable, and the next starts only when its checks 
 | Do models mix up "another agent" with their own sub-agents? | Codex did. With a tool that was called `agents.start_agent`, its smallest model took its own sub-agents in 6 of 6 tries. With a clearer name and description it chose ours in about half, and the user's default model in 8 of 8. |
 | Can another Claude account go on with a conversation? | Yes. It needs a copy of the file under its own config folder. Claude notes the account in the conversation and has the flag `--allow-account-switch` for this, which the app passes. The model's hidden reasoning from the other account is dropped by Claude itself. Checked from the second account to the first, also right after a real limit error. The other way, the second account loaded the conversation but was at its limit, so its answer is still to be seen. |
 | Does asking for the limits use the plan? | No. Claude answers in about 0.5 s through a short process without a prompt, Codex through a call to its server. |
+| Does a conversation keep a model that was changed on the way? | Yes, checked with Claude and Codex over a restart of the app, and with Claude also when another account goes on. The user's own default stays as it is. |
 | What does the ability cost? | One small Node process for each agent, with about 60 MB of memory of its own. |
 
 Still open: what caused the two stalled Codex threads, and how many Codex threads can run at once before replies slow down.

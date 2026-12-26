@@ -1,6 +1,6 @@
 import type { AdapterHealth, AgentEvent, Capabilities, InboxItem, Session, Usage } from '@acc/core';
 import { introduce, plain, type Code } from '@acc/core/channel';
-import type { Board, Brief, Change, Device, Link, Planned, Position, Settings, Task, TaskRef } from '@acc/daemon/hub';
+import type { Board, Brief, Change, Device, Link, Planned, Position, Project, Settings, Task, TaskRef } from '@acc/daemon/hub';
 import type { Item } from './model.ts';
 
 export interface Adapter {
@@ -10,6 +10,8 @@ export interface Adapter {
   canAsk: boolean;
   /** Has a mode of its own that lets routine steps pass. */
   canAutomatic: boolean;
+  /** Can change the model of a conversation. Missing if the app behind this page is older. */
+  canModel?: boolean;
   /** Takes over whole conversations of its kind. Missing if the app behind this page cannot change agents yet. */
   adopts?: boolean;
   /** The model it writes summaries with, if it can. */
@@ -24,6 +26,8 @@ export interface State {
   /** The files were updated while the app was running: this page can do more than the app behind it. */
   older?: boolean;
   supportsSubtasks?: boolean;
+  /** One can talk about a project as a whole. */
+  supportsChat?: boolean;
   adapters: Adapter[];
   sessions: Map<string, Item>;
   inbox: Map<string, InboxItem>;
@@ -41,6 +45,12 @@ export interface State {
   /** Why summaries for the cards cannot be written at the moment. */
   cardProblem: string;
   tasks: Task[];
+  /** Those that the user added. The others are there because agents are. */
+  projects: Project[];
+  /** Projects can be added. */
+  supportsProjects?: boolean;
+  /** The history of a project can be asked for. */
+  supportsHistory?: boolean;
   devices: Device[];
   /** While this browser is not let in: the number that the Mac shows in its question, or why it was not let in. */
   door: { number?: string; said?: 'refused' | 'busy' | 'cannot' | 'code' };
@@ -68,8 +78,10 @@ function deviceName(): string {
 /** Keeps a live copy of the daemon's state and reconnects by itself. */
 export class Connection {
   onOpened: (item: InboxItem) => void = () => {};
-  private state: State = { link: 'connecting', adapters: [], sessions: new Map(), inbox: new Map(), layout: new Map(), links: [], planned: new Map(), boards: new Map(), boardTasks: new Map(), briefs: new Map(), cardProblem: '', settings: { cardSummaries: false, autoSummaries: false, summariesBy: '', network: false, handOver: true, planTasks: true }, tasks: [], devices: [], door: {} };
+  private state: State = { link: 'connecting', adapters: [], sessions: new Map(), inbox: new Map(), layout: new Map(), links: [], planned: new Map(), boards: new Map(), boardTasks: new Map(), briefs: new Map(), cardProblem: '', settings: { cardSummaries: false, autoSummaries: false, summariesBy: '', network: false, handOver: true, planTasks: true }, tasks: [], projects: [], devices: [], door: {} };
   private listeners = new Set<() => void>();
+  /** Several changes are being made that are one step. */
+  private held = false;
   private watchers = new Map<string, Set<(e: AgentEvent) => void>>();
   private waiting = new Map<number, { res: (v: any) => void; rej: (e: Error) => void }>();
   private ws: WebSocket | null = null;
@@ -84,7 +96,7 @@ export class Connection {
   };
   private set(patch: Partial<State>) {
     this.state = { ...this.state, ...patch };
-    for (const l of this.listeners) l();
+    if (!this.held) for (const l of this.listeners) l();
   }
 
   async start() {
@@ -186,11 +198,11 @@ export class Connection {
     this.connecting = false;
     this.retry = 500;
     this.set({
-      link: 'online', older: !s.planned, supportsSubtasks: !!s.supportsSubtasks, adapters: s.adapters,
+      link: 'online', older: !s.planned, supportsSubtasks: !!s.supportsSubtasks, supportsChat: !!s.supportsChat, adapters: s.adapters,
       sessions: new Map(s.sessions.map((i: Item) => [i.session.key, i])), inbox: new Map(s.inbox.map((i: InboxItem) => [i.key, i])),
       layout: new Map(s.layout.map((p: Position) => [p.key, p])), links: s.links, planned: new Map((s.planned ?? []).map((p: Planned) => [p.key, p])),
       boards: new Map(s.boards.map((b: Board) => [b.path, b])), boardTasks: new Map(Object.entries(s.boardTasks)),
-      briefs: new Map(Object.entries(s.briefs)), settings: s.settings, cardProblem: s.cardProblem ?? '', tasks: s.tasks, devices: s.devices,
+      briefs: new Map(Object.entries(s.briefs)), settings: s.settings, cardProblem: s.cardProblem ?? '', tasks: s.tasks, projects: s.projects ?? [], supportsProjects: !!s.projects, supportsHistory: !!s.supportsHistory, devices: s.devices,
     });
     for (const key of this.watchers.keys()) void this.call('watch', { key });
   }
@@ -228,6 +240,14 @@ export class Connection {
         next.delete(c.key);
         return this.set({ layout: next });
       }
+      case 'together':
+        this.held = true;
+        try {
+          for (const x of c.changes) this.apply(x);
+        } finally {
+          this.held = false;
+        }
+        return this.set({});
       case 'linked':
         return this.set({ links: [...links.filter((l) => l.from !== c.link.from || l.to !== c.link.to), c.link] });
       case 'unlinked':
@@ -263,6 +283,8 @@ export class Connection {
         return this.set({ cardProblem: c.problem });
       case 'tasks':
         return this.set({ tasks: c.tasks });
+      case 'projects':
+        return this.set({ projects: c.projects });
       case 'devices':
         return this.set({ devices: c.devices });
       case 'health':

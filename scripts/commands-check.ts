@@ -5,32 +5,25 @@ const ui = await openDemo(), { demo, keys, page, panel, dock, card, seen, gone, 
 /** Once the list has faded in. */
 const shot = async (name: string) => { await page.waitForTimeout(250); await ui.shot(name); };
 const session = (key: string) => demo.hub.sessions.get(key)!, limits = page.getByRole('region', { name: 'Limits' }), list = page.getByRole('listbox', { name: 'Commands' }), option = (name: string) => list.getByRole('option').filter({ hasText: name });
+const location = (url: string) => new URLSearchParams(new URL(url).hash.slice(1)).get('s');
 const chosen = () => list.getByRole('option', { selected: true }).locator('b').textContent();
 
 try {
   await signIn();
-  await check('what is left of each plan, by the limit that ends first, with its name', async () => {
-    const line = (name: string) => limits.getByRole('listitem').filter({ hasText: name });
-    await seen(line('Claude').first().getByText('Week 38% left', { exact: true }));
-    await seen(line('Codex').getByText('Week 6% left', { exact: true }));
-    await seen(line('Claude (account2)').getByText(/^used up until \d/));
-    if ((await limits.locator('.meter.low').count()) !== 2 || (await limits.locator('.much.none').count()) !== 1) throw new Error('only the two that are nearly or fully used up stand out');
+  const allLimits = limits.getByRole('button', { name: 'Limits', exact: true });
+  await check('closed, the limits show nothing but their name', async () => {
+    await seen(allLimits);
+    if ((await limits.textContent()) !== 'Limits' || (await limits.locator('.meter').count())) throw new Error(String(await limits.textContent()));
   });
-  await shot('limits-1-short');
-  await check('when that one is full again, the next one takes its place under its own name', async () => {
-    const before = demo.hub.limits.usage.get('claude')!, claude = limits.getByRole('listitem').filter({ hasText: 'Claude' }).first(), week = { name: 'Week', used: 10 };
-    demo.hub.limits.heard('claude', { limits: [{ name: '5 hours', used: 72 }, week], at: Date.now() });
-    await seen(claude.getByText('5 hours 28% left', { exact: true }));
-    demo.hub.limits.heard('claude', { limits: [{ name: '5 hours', used: 0 }, week], at: Date.now() });
-    await seen(claude.getByText('Week 90% left', { exact: true }));
-    demo.hub.limits.heard('claude', before);
-    await seen(claude.getByText('Week 38% left', { exact: true }));
-  });
-  await check('opened, it shows every limit and when it is full again', async () => {
-    await limits.getByRole('button', { name: 'Limits', exact: true }).click();
+  await shot('limits-1-closed');
+  await check('opened, they show every limit and when it is full again', async () => {
+    await allLimits.click();
     await seen(limits.getByText(/^59% left, resets \d/));
     await seen(limits.getByText('Opus, week'));
     await seen(limits.getByText('Max', { exact: true }));
+    await seen(limits.getByText(/^6% left/));
+    await seen(limits.getByText(/^Used up, resets \d/));
+    for (const m of await limits.locator('.meter').all()) if (parseFloat((await m.locator('i').getAttribute('style'))!.slice(6)) <= 10 !== (await m.getAttribute('class'))!.includes('low')) throw new Error('only what is nearly or fully used up stands out');
   });
   await shot('limits-2-open');
   await check('it follows by itself, and can be asked for', async () => {
@@ -47,7 +40,7 @@ try {
   await check('it is remembered whether it was open', async () => {
     await page.reload();
     await seen(limits.getByText(/Could not be read/));
-    await limits.getByRole('button', { name: 'Limits', exact: true }).click();
+    await allLimits.click();
     await gone(limits.getByText(/Could not be read/));
   });
 
@@ -117,6 +110,36 @@ try {
     await gone(list);
     await prompt.fill('');
   });
+  await check('the model of a conversation is changed from a list, with the next prompt', async () => {
+    const model = panel.getByLabel('Model', { exact: true }), options = () => model.locator('option').allTextContents(), who = panel.getByLabel('Continue with');
+    await who.selectOption('');
+    await seen(model);
+    await model.locator('option', { hasText: 'Opus 5.6' }).waitFor({ state: 'attached' });
+    // The one in use stands first, under its name, and is not offered again.
+    if ((await options()).join() !== 'Opus 5.6,Sonnet 5.6,Haiku 5.5,Opus 5.5') throw new Error((await options()).join());
+    const open = [...demo.hub.sessions.values()].find((s) => location(page.url()) === s.key)!, calls = demo.claude.calls.filter((x) => x.startsWith('model')).length;
+    await model.selectOption({ label: 'Sonnet 5.6' });
+    await shot('commands-3-model');
+    if (session(open.key).model !== 'claude-opus-5-6') throw new Error('nothing changes before the prompt');
+    await prompt.fill('say with another one');
+    await prompt.press('Enter');
+    await seen(panel.getByText('with another one', { exact: true }));
+    await model.locator('option', { hasText: 'Opus 5.6' }).nth(0).waitFor({ state: 'attached' });
+    if (session(open.key).model !== 'claude-sonnet-5-6' || (await model.inputValue()) !== '' || (await options())[0] !== 'Sonnet 5.6') throw new Error(`${session(open.key).model}: ${(await options()).join()}`);
+    await prompt.fill('say the same');
+    await prompt.press('Enter');
+    await seen(panel.getByText('the same', { exact: true }));
+    if (demo.claude.calls.filter((x) => x.startsWith('model')).length !== calls + 1) throw new Error('it is set once');
+    // Another account gets the whole conversation and with it the model. An agent of another kind has its own.
+    await who.selectOption('claude-account2');
+    await model.locator('option', { hasText: 'Haiku 5.5' }).waitFor({ state: 'attached' });
+    if ((await options()).join() !== 'Sonnet 5.6,Opus 5.6,Haiku 5.5,Opus 5.5') throw new Error((await options()).join());
+    await who.selectOption('codex');
+    await model.locator('option', { hasText: 'GPT-6-Luna' }).waitFor({ state: 'attached' });
+    if ((await options()).join() !== 'Its default model,GPT-6.3-Astra,GPT-6-Luna') throw new Error((await options()).join());
+    await shot('commands-4-both');
+    await who.selectOption('');
+  });
   await page.keyboard.press('Escape');
   await check('an agent whose plan is used up says until when', async () => {
     await card('Compress images').click();
@@ -158,7 +181,7 @@ try {
   });
   await check('dark', async () => {
     await page.emulateMedia({ colorScheme: 'dark' });
-    await limits.getByRole('button', { name: 'Limits', exact: true }).click();
+    await allLimits.click();
     await card('Find the refund rounding bug').click();
     await prompt.fill('/');
     await seen(list);
@@ -166,7 +189,9 @@ try {
   });
   await check('a phone shows both, too', async () => {
     const p = await ui.phone(), box = p.getByRole('region', { name: 'Limits' });
-    await seen(box.getByText('Week 6% left', { exact: true }));
+    if (await box.locator('.meter').count()) throw new Error('open already');
+    await box.getByRole('button', { name: 'Limits', exact: true }).tap();
+    await seen(box.getByText(/^6% left/));
     await box.scrollIntoViewIfNeeded();
     if (process.argv.includes('--shots')) await p.screenshot({ path: `${process.argv[process.argv.indexOf('--shots') + 1]}/limits-4-phone.png` });
     await p.getByRole('region', { name: 'Agents' }).getByRole('button').filter({ hasText: 'Find the refund rounding bug' }).click();

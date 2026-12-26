@@ -10,7 +10,7 @@ import { fill, startDemo } from './demo.ts';
 const at = process.argv.indexOf('--shots');
 const shots = at < 0 ? undefined : process.argv[at + 1];
 
-export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOptions['ask'] } = {}) {
+export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOptions['ask']; choose?: ServerOptions['choose'] } = {}) {
   const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'acc-ui-')));
   const file = path.join(folder, 'metadata.db');
   const demo = await startDemo({ folder, store: new Store(file), settle: 150, ...o });
@@ -28,7 +28,7 @@ export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOption
     p.on('request', (r) => { if (!['127.0.0.1', 'my-mac.local'].includes(new URL(r.url()).hostname)) outside.push(r.url()); });
   };
   listen(page);
-  const inbox = page.getByRole('region', { name: 'Inbox' }), agents = page.getByRole('region', { name: 'Agents' });
+  const inbox = page.getByRole('region', { name: 'Notifications' }), agents = page.getByRole('region', { name: 'Agents' });
   const projects = page.getByRole('navigation', { name: 'Projects' });
   let failed = 0;
   const all = {
@@ -37,17 +37,26 @@ export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOption
     card: (text: string) => agents.getByRole('button').filter({ hasText: text }),
     seen: (l: Locator) => l.first().waitFor(),
     gone: (l: Locator) => l.first().waitFor({ state: 'hidden' }),
-    shot: async (name: string) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); },
+    shot: async (name: string, p = page) => { if (shots) await p.screenshot({ path: path.join(shots, `${name}.png`) }); },
     projects,
-    /** Goes to a project, or to all of them: in the list at the side, or in the one that drops down. */
+    /** What the column at the side shows. */
+    tab: async (name: 'Projects' | 'Notifications', p = page) => p.getByRole('group', { name: 'In this column' }).getByRole('button', { name: new RegExp(`^${name}`) }).click(),
+    /** Goes to a project, or to all of them: in the list at the side, or in the one that drops down. The column shows the same as before. */
     async show(project = 'All projects', p = page) {
-      const list = p.getByRole('navigation', { name: 'Projects' });
-      if (!(await list.isVisible())) await p.getByRole('button', { name: /^Project: / }).click();
+      const list = p.getByRole('navigation', { name: 'Projects' }), back = await p.getByRole('button', { name: /^Notifications/, pressed: true }).count();
+      if (back) await all.tab('Projects', p);
+      else if (!(await list.isVisible())) await p.getByRole('button', { name: /^Project: / }).click();
       await list.getByRole('button', { name: new RegExp(`^${project}(,|$)`) }).click();
+      if (back) await all.tab('Notifications', p);
     },
     /** Canvas or list, for a project. */
     view: async (v: 'Canvas' | 'List') => page.getByRole('group', { name: 'View' }).getByRole('button', { name: v }).click(),
-    filter: (name: string) => agents.getByRole('group', { name: 'Show' }).getByRole('button', { name: new RegExp(`^${name}`) }).click(),
+    filter: (name: string) => page.getByRole('group', { name: 'Show' }).getByRole('button', { name: new RegExp(`^${name}`) }).click(),
+    /** Something in the menu at the top right. */
+    async more(name: string, p = page) {
+      await p.getByRole('button', { name: 'More', exact: true }).click();
+      await p.getByRole('button', { name, exact: true }).click();
+    },
     dock: page.getByRole('form', { name: 'Message agents' }),
     signIn: async () => page.goto((await (await demo.client()).call('login_link')).url),
     /** A link that lets a phone in. */

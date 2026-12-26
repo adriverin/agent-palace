@@ -1,10 +1,19 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import type { Session } from '@acc/core';
 import { connection, type State } from './connection.ts';
 import { icons } from './icons.tsx';
-import { bucketLabel, bucketTone, split, status, type Progress, type Target } from './model.ts';
+import type { Planned } from '@acc/daemon/hub';
+import { bucketLabel, bucketTone, shortName, split, status, type Progress, type Target } from './model.ts';
 
 export const useStore = (): State => useSyncExternalStore(connection.subscribe, connection.getState);
+
+/** What agents are called for short, such as UTG-02. */
+export function useCode(): (of: Session | Planned) => string {
+  const state = useStore();
+  return (of) => shortName(of, state);
+}
+/** So that one can say which. Nothing is shown for one that has no code. */
+export const Code = ({ children }: { children: string }) => (children ? <span className="ident">{children}</span> : null);
 
 const Now = createContext(Date.now());
 export const useNow = () => useContext(Now);
@@ -101,6 +110,21 @@ export const IconButton = ({ label, children, className = '', ...rest }: ButtonH
   <button type="button" className={`icon ${className}`} aria-label={label} title={label} {...rest}>{children}</button>
 );
 
+/** Something that drops down from a button. A press elsewhere or Escape closes it. */
+export function useDrop() {
+  const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    addEventListener('pointerdown', away);
+    return () => removeEventListener('pointerdown', away);
+  }, [open]);
+  // Back to the button, so that the keyboard goes on from there, also after a dialog that was opened here.
+  const close = () => { setOpen(false); box.current?.querySelector('button')?.focus(); };
+  const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape' && open) { e.stopPropagation(); close(); } };
+  return { open, toggle: () => setOpen(!open), close, on: { ref: box, onKeyDown } };
+}
+
 /** Text that can be changed where it stands. */
 export function Editable({ label, value, placeholder, className = '', choices, onSave }: { label: string; value: string; placeholder: string; className?: string; /** Names that exist already. Another one can be typed. */ choices?: string[]; onSave: (v: string) => Promise<unknown> }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -124,13 +148,17 @@ export function Editable({ label, value, placeholder, className = '', choices, o
   );
 }
 
+export const Points = ({ title, icon, kind, points }: { title: string; icon: ReactNode; kind: string; points: string[] }) => (
+  <div className={`points ${kind}`}><h4>{icon}{title}</h4><ul>{points.map((p) => <li key={p}>{p}</li>)}</ul></div>
+);
+
 /** Asks for a summary of an agent or a project. */
-export function Summarise({ of, again, label }: { of: { key: string } | { project: string }; again: boolean; label?: string }) {
-  const { run, busy, error } = useAction();
+export function Summarise({ of, again, label, action }: { of: { key: string } | { project: string }; again: boolean; label?: string; /** Kept by what stays on the page, where this button does not. */ action?: ReturnType<typeof useAction> }) {
+  const own = useAction(), { run, busy, error, setError } = action ?? own;
   return (
     <>
       <button type="button" className="summarise" title={again ? 'Update summary' : 'Summarise'} aria-label={label} disabled={busy} aria-busy={busy} onClick={() => void run(() => connection.call('summarise', of))}>{icons.sparkle}<span>{busy ? 'Summarising' : again ? 'Update summary' : 'Summarise'}</span></button>
-      <Problem>{error}</Problem>
+      <Problem onClose={() => setError('')}>{error}</Problem>
     </>
   );
 }
@@ -147,7 +175,8 @@ export interface Where {
 }
 /** What can be started from anywhere on the page. */
 export interface Acts {
-  open: (key: string | null, tab?: 'conversation' | 'changes' | 'details') => void;
+  /** The conversation about a project opens above the message bar, unless it is wanted `aside`, in the panel. */
+  open: (key: string | null, tab?: 'conversation' | 'changes' | 'details', aside?: boolean) => void;
   /** Puts these receivers in the message bar. */
   write: (to: Target[]) => void;
   /** Shows the canvas of a project, or all projects. */
@@ -162,11 +191,13 @@ export interface Acts {
   task: (of: { project: string; name?: string; onCreated?: (name: string) => void }) => void;
   subtask: (of: { project: string; name: string; id?: string }) => void;
   lead: (o?: { directs?: string; prompt?: string }) => void;
+  /** Adds a project, with this name to begin with. */
+  project: (name?: string) => void;
 }
 export const ActsContext = createContext<Acts>(null!);
 export const useActs = () => useContext(ActsContext);
 
-export const Problem = ({ children }: { children: ReactNode }) => (children ? <p className="problem" role="alert">{children}</p> : null);
+export const Problem = ({ children, onClose }: { children: ReactNode; onClose?: () => void }) => (children ? <p className="problem" role="alert">{children}{onClose && <IconButton label="Close this message" onClick={onClose}>{icons.close}</IconButton>}</p> : null);
 
 /** Text in which added and removed lines stand out. */
 export function Diff({ text }: { text: string }) {

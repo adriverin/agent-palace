@@ -15,16 +15,13 @@
 @container (max-width: 490px) {
   .frame .lane-goal { top: 43px; font-size: 12px; }
   .frame:has(.lane-goal) .task-head { height: 46px; }
-  .task-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .task-summary { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 1px 8px; }
+  .task-summary > h4:first-child, .task-summary > h4 ~ * { grid-column: 1 / -1; }
   .task-summary .later, .task-summary .dots-line:empty { display: none; }
   .task-head .add-subtask { width: 32px; height: 32px; padding: 0; }
   .task-head .add-subtask span { display: none; }
   .task-head { gap: 1px; }
   .task-head .icon { width: 29px; }
-}
-@container (max-width: 460px) {
-  .project-head .segments button { padding-inline: 9px; }
-  .project-head:has(.segments) { flex-wrap: wrap; }
 }
 
 .task-path { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; margin-top: -12px; }
@@ -58,12 +55,13 @@
 :is(.subtask-card, .task-column).review { --state: var(--lead); --label: var(--lead-text); }
 :is(.subtask-card, .task-column).done { --state: var(--good); --label: var(--good-text); }
 .subtask-card.blocked { --state: var(--need); --label: var(--need-text); border-style: dashed; }
-.subtask-card { display: flex; flex-direction: column; min-width: 0; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--state) 50%, var(--surface)); background: color-mix(in srgb, var(--state) 7%, var(--surface)); box-shadow: 0 1px 3px rgb(0 0 0 / .04); }
+.subtask-card { display: flex; flex-direction: column; min-width: 0; gap: 7px; padding: 10px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--state) 50%, var(--surface)); background: color-mix(in srgb, var(--state) 7%, var(--surface)); box-shadow: 0 1px 3px rgb(0 0 0 / .04); }
 .subtask-card:hover { border-color: var(--state); }
-.board .subtask-card { height: 100%; }
+.board .subtask-card { height: 100%; overflow: hidden; }
+.board .subtask-body strong { -webkit-line-clamp: 2; }
+.board .subtask-body span { -webkit-line-clamp: 2; }
 .dependency-anchor { visibility: hidden; }
 .subtask-card header, .subtask-card footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.subtask-card code { color: var(--muted); font-weight: 600; font-size: 12px; }
 .card-state { position: relative; display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--label); padding: 3px 5px 3px 8px; background: color-mix(in srgb, var(--state) 10%, var(--surface)); border-radius: 6px; }
 .card-state select { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
 .card-state:focus-within { outline: 2px solid var(--accent); }
@@ -77,9 +75,15 @@
 .subtask-card footer button:hover { color: var(--text); }
 .blockers { color: var(--need-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
 @media (max-width: 760px) {
-  .project-head .new-task { width: auto; padding: 5px 10px; gap: 3px; }
-  .project-head .new-task span { display: inline; }
+  .bar-tools .new-task { width: auto; height: 40px; padding: 5px 14px 5px 10px; }
+  .bar-tools .new-task span { display: inline; }
   .task-head { height: 60px; }
   .task-head .icon, .task-head .add-subtask { width: 36px; }
   .card-state, .subtask-card .subtask-body { min-height: 40px; }
 }
+
+/* --- a new project --- */
+.task-form > .segments { display: flex; }
+.task-form > .segments button { flex: 1; }
+.task-form > .switch { padding: 0; }
+.task-form .folder-field .why { margin-top: 0; overflow-wrap: anywhere; }

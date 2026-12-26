@@ -1,5 +1,6 @@
 import type { InboxItem } from '@acc/core';
-import { IconButton, Problem, useActs, useAction, useNow, useStore } from './bits.tsx';
+import { chosenTask } from '@acc/core/codes';
+import { IconButton, Problem, useActs, useAction, useCode, useNow, useStore } from './bits.tsx';
 import { connection } from './connection.ts';
 import { Avatar, icons } from './icons.tsx';
 import { ago, agentName, compose, goOn, handing, onBoard, sortInbox, successors } from './model.ts';
@@ -7,13 +8,14 @@ import { KanvasLink } from './board.tsx';
 import { NextButtons } from './next.tsx';
 import { Questions, Request } from './request.tsx';
 
-/** What waits for the user, and below it what has been finished. Not shown when there is neither. */
+/** What waits for the user, and below it what has been finished. */
 export function Inbox() {
   const { inbox } = useStore();
   const { blocking, results } = sortInbox([...inbox.values()]);
   const { run, busy } = useAction();
   return (
-    <section className="inbox" aria-label="Inbox">
+    <section className="inbox" aria-label="Notifications">
+      {!blocking.length && !results.length && <p className="empty">Nothing needs you. Questions, permissions and results appear here.</p>}
       {blocking.length > 0 && <h2>Needs you <span className="count">{blocking.length}</span></h2>}
       <ul aria-live="polite">{blocking.map((i) => <Entry key={i.key} item={i} />)}</ul>
       {results.length > 0 && (
@@ -27,7 +29,7 @@ export function Inbox() {
 }
 
 function Entry({ item: i }: { item: InboxItem }) {
-  const { sessions, boards, boardTasks, adapters } = useStore(), { open } = useActs();
+  const { sessions, boards, boardTasks, adapters, tasks } = useStore(), { open } = useActs(), code = useCode();
   const agent = sessions.get(i.sessionKey), session = agent?.session;
   const on = i.key.endsWith('#board') ? onBoard(i.sessionKey, boards, boardTasks) : null;
   const { run, busy, error } = useAction();
@@ -44,7 +46,7 @@ function Entry({ item: i }: { item: InboxItem }) {
       <div className="row">
         <button className="from" onClick={() => open(i.sessionKey)} title="Open the conversation">
           <Avatar session={session} size={32} />
-          <span className="who"><strong>{session.name || 'Untitled'}</strong><span>{[session.project, session.task, agentName(session.adapterId), ago(now - i.openedAt)].filter(Boolean).join(' · ')}</span></span>
+          <span className="who"><strong>{session.name || 'Untitled'}</strong><span>{[code(session), session.project, chosenTask(session, tasks), agentName(session.adapterId), ago(now - i.openedAt)].filter(Boolean).join(' · ')}</span></span>
         </button>
         {!i.request && <IconButton label="Dismiss" disabled={busy} onClick={() => void run(() => connection.call('dismiss', { item: i.key }))}>{icons.close}</IconButton>}
       </div>

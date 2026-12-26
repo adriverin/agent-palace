@@ -4,7 +4,7 @@ import { IconButton, Problem, useAction, useActs, useStore } from './bits.tsx';
 import { connection } from './connection.ts';
 import { Dialog } from './dialogs.tsx';
 import { icons } from './icons.tsx';
-import { storedProject, type TaskGroup } from './model.ts';
+import { storedProject, subtaskName, type TaskGroup } from './model.ts';
 
 type State = Subtask['state'];
 const states: State[] = ['todo', 'doing', 'review', 'done'];
@@ -13,11 +13,11 @@ const options = states.map((s) => <option key={s} value={s}>{labels[s]}</option>
 
 export function SubtaskSheet({ project, name, id, onClose }: { project: string; name: string; id?: string; onClose: () => void }) {
   const { tasks } = useStore(), { run, busy, error } = useAction();
-  const cards = tasks.find((t) => t.project === project && t.name === name)?.subtasks ?? [];
+  const task = tasks.find((t) => t.project === project && t.name === name), cards = task?.subtasks ?? [];
   const [old] = useState(() => cards.find((c) => c.key === id));
   const [title, setTitle] = useState(old?.title ?? ''), [about, setAbout] = useState(old?.about ?? '');
   const [state, setState] = useState<State>(old?.state ?? 'todo'), [deps, setDeps] = useState(old?.deps ?? []);
-  const others = cards.filter((c) => c.key !== id);
+  const others = cards.filter((c) => c.key !== id), called = (c: Subtask) => `${subtaskName(task!, c)} ${c.title}`;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
@@ -28,7 +28,7 @@ export function SubtaskSheet({ project, name, id, onClose }: { project: string; 
     });
   };
   return (
-    <Dialog title={id ? 'Edit subtask' : 'New subtask'} onClose={onClose}>
+    <Dialog title={old ? `Subtask ${subtaskName(task!, old)}` : 'New subtask'} onClose={onClose}>
       <form className="task-form" onSubmit={submit}>
         <p className="task-path">{icons.frame}{name}</p>
         <label>Subtask title<input type="text" required autoFocus placeholder="What’s one part of this task?" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
@@ -38,13 +38,13 @@ export function SubtaskSheet({ project, name, id, onClose }: { project: string; 
           {others.length > 0 && <label>Blocked by
             <select value="" onChange={(e) => setDeps([...deps, e.target.value])}>
               <option value="" disabled>{deps.length ? 'Add dependency…' : 'Choose a subtask…'}</option>
-              {others.filter((c) => !deps.includes(c.key)).map((c) => <option key={c.key} value={c.key}>#{c.number} {c.title}</option>)}
+              {others.filter((c) => !deps.includes(c.key)).map((c) => <option key={c.key} value={c.key}>{called(c)}</option>)}
             </select>
           </label>}
         </div>
         {deps.length > 0 && <ul className="dependencies">{deps.map((key) => {
           const card = others.find((c) => c.key === key);
-          return <li key={key} className="row"><span>{card ? `#${card.number} ${card.title}` : 'Removed subtask'}</span><IconButton label="Remove dependency" onClick={() => setDeps(deps.filter((d) => d !== key))}>{icons.close}</IconButton></li>;
+          return <li key={key} className="row"><span>{card ? called(card) : 'Removed subtask'}</span><IconButton label="Remove dependency" onClick={() => setDeps(deps.filter((d) => d !== key))}>{icons.close}</IconButton></li>;
         })}</ul>}
         <Problem>{error}</Problem>
         <div className="buttons end">
@@ -81,7 +81,7 @@ export function SubtaskCard({ project, group, card }: Lane & { card: Subtask }) 
   return (
     <article className={`subtask-card ${blocked ? 'blocked' : card.state}`} aria-label={card.title}>
       <header>
-        <code>#{card.number}</code>
+        <span className="ident">{subtaskName(group, card)}</span>
         <label className="card-state nodrag">
           <i />{blocked ? 'Blocked' : labels[card.state]}{icons.down}
           <select aria-label={`Status of ${card.title}`} value={card.state} disabled={busy} onChange={(e) => {
@@ -96,7 +96,7 @@ export function SubtaskCard({ project, group, card }: Lane & { card: Subtask }) 
       </button>
       <Problem>{error}</Problem>
       <footer>
-        {blocked ? <span className="blockers" title={waiting.map((c) => c.title).join('\n')}>Waits for {waiting.map((c) => `#${c.number}`).join(', ')}</span> : <span className="spring" />}
+        {blocked ? <span className="blockers" title={waiting.map((c) => c.title).join('\n')}>Waits for {waiting.map((c) => subtaskName(group, c)).join(', ')}</span> : <span className="spring" />}
         {card.state !== 'done' && <button className="nodrag" aria-label={`New agent for ${card.title}`} onClick={() => launch({ project: parent.project, task: group.name, subtask: card.key })}>{icons.addAgent}New agent</button>}
       </footer>
     </article>

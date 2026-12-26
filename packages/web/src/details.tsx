@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
 import type { Session } from '@acc/core';
-import { Editable, Problem, StepsBar, Summarise, useAction, useNow, useStore } from './bits.tsx';
+import { Editable, Problem, StepsBar, Summarise, useAction, useCode, useNow, useStore } from './bits.tsx';
 import { OnTheBoard } from './board.tsx';
 import { connection } from './connection.ts';
 import { icons } from './icons.tsx';
-import { ago, agentName, briefOf, onBoard, outdated, progress } from './model.ts';
+import { ago, agentName, briefOf, onBoard, outdated, progress, subtaskName } from './model.ts';
 import { Follow } from './next.tsx';
 
 /**
@@ -18,6 +18,7 @@ export function Details({ session: s, onGone }: { session: Session; /** It was r
   const edit = (field: string) => (value: string) => connection.call('edit', { key: s.key, [field]: value });
   const on = onBoard(s.key, boards, boardTasks), b = briefOf(s, briefs), p = progress(s), working = s.connection === 'live' && s.execution === 'working';
   const switchable = adapters.find((a) => a.id === s.adapterId)?.canAutomatic && (s.attached || s.connection !== 'live');
+  const code = useCode()(s), task = tasks.find((t) => t.project === s.project && t.name === s.task);
   const live = s.connection === 'live', askable = s.cwd && s.prompt;
   return (
     <div className="details" tabIndex={0} role="group" aria-label="Details">
@@ -43,9 +44,13 @@ export function Details({ session: s, onGone }: { session: Session; /** It was r
       {on && <Part title="On the Kanvas board"><OnTheBoard key={s.key} sessionKey={s.key} on={on} /></Part>}
       <Part title="This agent">
         <dl>
+          {code && <><dt>Code</dt><dd title="Says where it belongs, so it changes when the agent gets another task">{code}</dd></>}
           {s.directs === null
-            ? <><dt>Task</dt><dd><Editable label="Task" value={s.task} placeholder="Not in a task" choices={tasks.filter((t) => t.project === s.project).map((t) => t.name)} onSave={edit('task')} /></dd></>
-            : <><dt>Directs</dt><dd>{s.directs || 'All projects'}</dd></>}
+            ? <><dt>Task</dt><dd><Editable label="Task" value={s.task} placeholder="General" choices={tasks.filter((t) => t.project === s.project).map((t) => t.name)} onSave={edit('task')} /></dd>
+              {!!task?.subtasks?.length && s.subtask !== undefined && <><dt>Subtask</dt><dd><select aria-label="Subtask" value={s.subtask} disabled={busy} onChange={(e) => void run(() => edit('subtask')(e.target.value))}>
+                <option value="">None in particular</option>{task.subtasks.map((c) => <option key={c.key} value={c.key}>{subtaskName(task, c)} {c.title}</option>)}
+              </select></dd></>}</>
+            : <><dt>{s.chat ? 'About' : 'Directs'}</dt><dd>{s.directs || 'All projects'}</dd></>}
           <dt>Project</dt><dd><Editable label="Project" value={s.project} placeholder="No project" onSave={edit('project')} /></dd>
           {boards.size > 0 && <><dt>Kanvas task</dt><dd><Editable label="Kanvas task" value={on?.task.id ?? ''} placeholder="None" onSave={edit('boardTask')} /></dd></>}
           <dt>Permissions</dt><dd>{switchable ? (

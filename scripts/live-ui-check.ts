@@ -40,8 +40,9 @@ async function steps(page: Page, agent: 'Claude' | 'Codex', model: string) {
   const d = page.getByRole('dialog');
   await d.getByRole('radio', { name: agent, exact: true }).check();
   await d.getByLabel('Folder', { exact: true }).fill(cwd);
-  await d.getByText('Name, model and permissions').click();
-  await d.getByLabel('Model').fill(model);
+  await d.locator(`option[value="${model}"]`).waitFor({ state: 'attached' });
+  await d.getByLabel('Model').selectOption(model);
+  await d.getByText('Name and permissions').click();
   await d.getByLabel('Ask me about every step').check();
   // Outside the folder, so that Codex has to ask whatever its sandbox allows.
   const target = path.join(base, 'home', `${agent}.txt`);
@@ -64,7 +65,8 @@ async function steps(page: Page, agent: 'Claude' | 'Codex', model: string) {
 
   await say('Ask me one question: tabs or spaces? Use plain text, no tools, and end with a question mark.');
   await panel.getByText('Asked a question').waitFor();
-  check(`${agent}: a question in plain text reaches the inbox`, (await page.getByRole('region', { name: 'Inbox' }).getByRole('listitem').filter({ has: page.getByLabel('Your answer') }).count()) >= 1);
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  check(`${agent}: a question in plain text reaches the inbox`, (await page.getByRole('region', { name: 'Notifications' }).getByRole('listitem').filter({ has: page.getByLabel('Your answer') }).count()) >= 1);
 
   const before = await messages(page);
   await page.reload();

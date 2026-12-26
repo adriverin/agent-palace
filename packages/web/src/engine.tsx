@@ -1,0 +1,77 @@
+// Which agent answers, and with which model: one small button in the message bar.
+import { useDrop, useNow, useStore } from './bits.tsx';
+import { Kind, icons } from './icons.tsx';
+import { shortly } from './limits.tsx';
+import { useModels } from './models.tsx';
+import { agentName, handing, isModel, modelGroups, modelName, successors } from './model.ts';
+import type { ModelChoice, Session } from '@acc/core';
+
+export interface Engine {
+  agent: string;
+  /** Empty: the usual one, or for a conversation the one that it has. */
+  model: string;
+}
+
+const key = 'acc-chat-models';
+/** The model that the user last chose for each agent when they talked about a project. */
+export const lastModel = (agent: string): string => {
+  try { return JSON.parse(localStorage.getItem(key) ?? '')[agent] ?? ''; } catch { return ''; }
+};
+export function keepModel({ agent, model }: Engine) {
+  let all = {};
+  try { all = JSON.parse(localStorage.getItem(key) ?? ''); } catch { /* the first one */ }
+  localStorage.setItem(key, JSON.stringify({ ...all, [agent]: model }));
+}
+
+/**
+ * `session`: the conversation that goes on. What is chosen for it holds from the next message, so nothing
+ * happens until one is sent. `near`: the bar is in use, so the names of the models are worth asking for;
+ * a provider may have to start a program for that.
+ */
+export function EnginePicker({ session: s, agents, value, near, onChoose }: { session: Session | undefined; agents: string[]; value: Engine; near: boolean; onChoose: (e: Engine) => void }) {
+  const { adapters } = useStore(), now = useNow(), { open, toggle, close, on } = useDrop();
+  const own = value.agent === s?.adapterId, adapter = adapters.find((a) => a.id === value.agent);
+  const all = useModels(!(open || near) || !adapter?.canModel ? null : s && own ? { key: s.key } : { adapter: value.agent });
+  const said = value.model || (own ? s!.model : ''), name = said ? modelName(all ?? [], said) : agentName(value.agent);
+  const next = s && !own ? successors(s, adapters, now).find((o) => o.id === value.agent) : undefined, changed = !!s && (!own || !!value.model);
+  if (agents.length < 2 && !adapter?.canModel) return null;
+  const { now: listed, earlier } = modelGroups(all ?? []), chosen = (m: ModelChoice) => !!said && isModel(m, said);
+  const row = (model: string, label: string, is: boolean, about = '') => (
+    <li key={model}><button type="button" aria-pressed={is} title={about} onClick={() => { onChoose({ agent: value.agent, model }); close(); }}><span className="of">{label}</span>{is && icons.check}</button></li>
+  );
+  return (
+    <div className="engine" {...on}>
+      <button type="button" className={`engine-now ${changed ? 'changed' : ''}`} aria-expanded={open} aria-label={`Answers: ${agentName(value.agent)}, ${said ? name : 'its default model'}`} title={changed ? 'From your next message on' : 'Choose who answers, and with which model'} onClick={toggle}>
+        <Kind id={value.agent} size={18} /><span className="of">{name}</span>{icons.down}
+      </button>
+      {open && (
+        <div className="engine-menu">
+          {agents.length > 1 && (
+            <section aria-label="Agent">
+              <h4>Agent</h4>
+              <ul>{agents.map((id) => {
+                const plan = shortly(adapters.find((a) => a.id === id)?.usage, now), is = id === value.agent;
+                // The list stays open, because the models are different ones now.
+                return <li key={id}><button type="button" aria-pressed={is} onClick={() => { if (!is) onChoose({ agent: id, model: id === s?.adapterId ? '' : lastModel(id) }); }}><Kind id={id} size={20} /><span className="of">{agentName(id)}{plan && <small>{plan.charAt(0).toUpperCase() + plan.slice(1)}</small>}</span>{is && icons.check}</button></li>;
+              })}</ul>
+            </section>
+          )}
+          {adapter?.canModel && (
+            <section aria-label="Model">
+              <h4>Model</h4>
+              {!all ? <p className="why">Loading.</p> : (
+                <ul>
+                  {!own && row('', 'Your default', !value.model)}
+                  {own && said && !all.some(chosen) && row(value.model, name, true)}
+                  {listed.map((m) => row(own && s && isModel(m, s.model) ? '' : m.id, m.name, chosen(m), m.about))}
+                  {earlier.length > 0 && <li><details open={earlier.some(chosen)}><summary>Earlier models</summary><ul>{earlier.map((m) => row(own && s && isModel(m, s.model) ? '' : m.id, m.name, chosen(m), m.about))}</ul></details></li>}
+                </ul>
+              )}
+            </section>
+          )}
+          {s && <p className="why">{next ? `${handing(s, next).note} ` : ''}Holds from your next message on.</p>}
+        </div>
+      )}
+    </div>
+  );
+}

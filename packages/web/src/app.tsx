@@ -10,16 +10,20 @@ import { Hub, icons } from './icons.tsx';
 import { Inbox } from './inbox.tsx';
 import { Launch } from './launch.tsx';
 import { Limits } from './limits.tsx';
-import { projectOf, sortInbox, storedProject, type Target } from './model.ts';
+import { chatScope, chatTarget, isLead, isWorker, projectOf, sortInbox, storedProject, type Item, type Target } from './model.ts';
+import { More } from './more.tsx';
+import { NewProject } from './new-project.tsx';
 import { ThenSheet } from './next.tsx';
 import { PhoneSheet } from './phone.tsx';
 import { Panel, type Tab } from './panel.tsx';
-import { ProjectMenu, Projects } from './projects.tsx';
+import { Projects, ProjectTitle } from './projects.tsx';
 import { useWidth } from './resize.tsx';
 import { SubtaskSheet } from './subtasks.tsx';
 import { Stage, type View } from './stage.tsx';
 
-type Sheet = { kind: 'launch'; where?: Where } | { kind: 'plan'; key: string } | { kind: 'then'; from: string; to: string } | { kind: 'task'; project: string; name?: string; onCreated?: (name: string) => void } | { kind: 'subtask'; project: string; name: string; id?: string } | { kind: 'lead'; directs?: string; prompt?: string } | { kind: 'past' } | { kind: 'settings' } | { kind: 'phone' } | { kind: 'guide' };
+/** What the column at the side shows. */
+type Part = 'projects' | 'notifications';
+type Sheet = { kind: 'launch'; where?: Where } | { kind: 'plan'; key: string } | { kind: 'then'; from: string; to: string } | { kind: 'task'; project: string; name?: string; onCreated?: (name: string) => void } | { kind: 'subtask'; project: string; name: string; id?: string } | { kind: 'lead'; directs?: string; prompt?: string } | { kind: 'project'; name?: string } | { kind: 'past' } | { kind: 'settings' } | { kind: 'phone' } | { kind: 'guide' };
 
 export function App() {
   const state = useStore();
@@ -31,23 +35,37 @@ export function App() {
     return saved === 'list' || saved === 'kanban' ? saved : 'canvas';
   });
   const [shut, setShut] = useState(() => localStorage.getItem('acc-side') === 'closed');
+  const [part, setPart] = useState<Part>(() => (localStorage.getItem('acc-part') === 'notifications' ? 'notifications' : 'projects'));
+  const [bar, setBar] = useState<HTMLElement | null>(null);
   const [to, setTo] = useState<Target[] | null>(null);
   const [focus, setFocus] = useState(0);
+  /** The conversation about a project is unfolded above the message bar. */
+  const [talk, setTalk] = useState(false);
   // On a small screen, the canvas would leave no room to scroll the page.
   const small = useMedia('(max-width: 760px)'), narrow = useMedia('(max-width: 1240px)');
   const app = useRef<HTMLDivElement>(null);
   const width = useWidth(app, tab);
 
-  const now = useRef(place);
-  now.current = place;
+  const now = useRef({ ...place, talk });
+  now.current = { ...place, talk };
   const go = useCallback((name: string | null) => {
     if (name !== null) localStorage.setItem('acc-project', name);
     move({ project: name, agent: null });
+    // The bar talks about what is in view.
+    setTalk(false);
+    setTo((t) => (t && chatScope(t) !== null ? null : t));
   }, [move]);
-  const open = useCallback((key: string | null, show: Tab = 'conversation') => {
-    const s = key ? connection.getState().sessions.get(key)?.session : undefined, at = now.current.project;
+  const open = useCallback((key: string | null, show: Tab = 'conversation', aside = false) => {
+    const i = key ? connection.getState().sessions.get(key) : undefined, s = i?.session, at = now.current.project;
+    if (s?.chat && !aside) {
+      setTo([chatTarget(s.directs ?? '')]);
+      setTalk(true);
+      return move({ project: at, agent: null }); // on a small screen, the panel would hide it
+    }
+    // It is at one place or the other. Else the first Escape would close the one that cannot be seen.
+    if (s?.chat) setTalk(false);
     // The canvas follows to the project of the agent, but never away from all projects.
-    move({ project: at !== null && s && s.directs === null ? projectOf(s) : at, agent: key });
+    move({ project: at !== null && i && isWorker(i) ? projectOf(i.session) : at, agent: key });
     setTab(show);
   }, [move]);
   const acts = useMemo((): Acts => ({
@@ -65,6 +83,7 @@ export function App() {
     lead: (o) => setSheet({ kind: 'lead', ...(now.current.project ? { directs: storedProject(now.current.project) } : {}), ...o }),
     subtask: (of) => setSheet({ kind: 'subtask', ...of }),
     task: (of) => setSheet({ kind: 'task', ...of }),
+    project: (name) => setSheet({ kind: 'project', ...(name ? { name } : {}) }),
   }), [open, go]);
   const { blocking, results } = sortInbox([...state.inbox.values()]), waiting = blocking.length;
 
@@ -72,7 +91,8 @@ export function App() {
   useEffect(() => void (document.title = `${waiting ? `(${waiting}) ` : ''}Control Centre`), [waiting]);
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return;
+      if (document.querySelector('dialog[open], :popover-open')) return;
+      if (e.key === 'Escape' && now.current.talk) return setTalk(false);
       if (e.key === 'Escape' && now.current.agent) open(null);
       if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); setFocus((n) => n + 1); }
       // Not with Ctrl, which moves the cursor in a text on a Mac.
@@ -100,42 +120,53 @@ export function App() {
 
   if (state.link === 'locked') return <Door />;
   const item = selected ? state.sessions.get(selected) : undefined, away = state.link !== 'online', done = () => setSheet(null);
-  // Until someone is chosen, a message goes to the orchestrator, if there is one.
-  const lead = [...state.sessions.values()].filter((i) => i.session.directs !== null && i.session.taskState !== 'done').sort((a, b) => b.session.lastEventAt - a.session.lastEventAt)[0];
-  const receivers = to?.filter((t) => t === 'all' || /^(project|task):/.test(t) || state.sessions.has(t)) ?? [];
+  // Until someone is chosen, a message is about what is in view. An orchestrator for that gets it, if there is one.
+  const scope = storedProject(project ?? ''), directs = (i: Item) => i.session.directs === scope || !i.session.directs || !state.supportsChat;
+  const lead = [...state.sessions.values()].filter((i) => isLead(i) && directs(i) && i.session.taskState !== 'done').sort((a, b) => b.session.lastEventAt - a.session.lastEventAt)[0];
+  const usual = lead ? [lead.session.key] : state.supportsChat ? [chatTarget(scope)] : [];
+  const receivers = to?.filter((t) => t === 'all' || /^(project|task|chat):/.test(t) || state.sessions.has(t)) ?? [];
+  const turn = (p: Part) => { localStorage.setItem('acc-part', p); setPart(p); };
   const choose = (v: View) => { localStorage.setItem('acc-view', v); setView(v); };
   // On a phone, what needs the user is on the first page, and each project has its own.
-  const inbox = waiting + results.length > 0 && !(small && project !== null), side = !small && !shut;
+  const inbox = small && project === null && waiting + results.length > 0, side = !small && !shut;
   const planned = sheet?.kind === 'plan' ? state.planned.get(sheet.key) : undefined;
-  // The button in the column goes with it, so the one that brings it back is next.
-  const toggle = () => { setShut(!shut); app.current?.querySelector<HTMLElement>('.topbar .icon')?.focus(); };
   return (
     <Clock>
       <ActsContext value={acts}>
         <div ref={app} className={`app ${item ? 'with-panel' : ''} ${side ? '' : 'wide'} ${width.set ? 'sized' : ''}`}>
           <header className="topbar">
-            {!small && <IconButton className={shut && waiting ? 'waits' : ''} label={shut ? `Show projects and inbox${waiting ? `, ${waiting} waiting for you` : ''}` : 'Hide projects and inbox'} title={`${shut ? 'Show' : 'Hide'} projects and inbox (⌘B)`} aria-expanded={!shut} onClick={toggle}>{icons.side}{shut && waiting > 0 && <span className="badge-count">{waiting}</span>}</IconButton>}
-            <h1><Hub size={26} /><span>Control Centre</span></h1>
-            {!side && <ProjectMenu project={project} count={small} />}
-            <span className="spring" />
-            <span className="tools">
-              <IconButton label="How it works" onClick={() => setSheet({ kind: 'guide' })}>{icons.info}</IconButton>
-              {here && <IconButton label="Open on a phone" disabled={away} onClick={() => setSheet({ kind: 'phone' })}>{icons.phone}</IconButton>}
-              <IconButton label="Past conversations" disabled={away} onClick={() => setSheet({ kind: 'past' })}>{icons.past}</IconButton>
-              <IconButton label="Settings" disabled={away} onClick={() => setSheet({ kind: 'settings' })}>{icons.settings}</IconButton>
-              <button className="primary" aria-label="New agent" disabled={away} onClick={() => acts.launch()}>{icons.plus}<span>New agent</span></button>
-            </span>
+            {!small && <IconButton className={shut && waiting ? 'waits' : ''} label={shut ? `Show projects and notifications${waiting ? `, ${waiting} waiting for you` : ''}` : 'Hide projects and notifications'} title={`${shut ? 'Show' : 'Hide'} projects and notifications (⌘B)`} aria-expanded={!shut} onClick={() => setShut(!shut)}>{icons.side}{shut && waiting > 0 && <span className="badge-count">{waiting}</span>}</IconButton>}
+            <h1 title="Control Centre"><Hub size={24} /><span className="hidden">Control Centre</span></h1>
+            <ProjectTitle project={project} drops={!side} count={small} />
+            {small ? <span className="spring" /> : <div className="bar-slot" ref={setBar} inert={state.link === 'offline'} />}
+            <More choices={[
+              { label: 'Past conversations', icon: icons.past, disabled: away, run: () => setSheet({ kind: 'past' }) },
+              ...(here ? [{ label: 'Open on a phone', icon: icons.phone, disabled: away, run: () => setSheet({ kind: 'phone' }) }] : []),
+              { label: 'Settings', icon: icons.settings, disabled: away, run: () => setSheet({ kind: 'settings' }) },
+              { label: 'How it works', icon: icons.info, run: () => setSheet({ kind: 'guide' }) },
+            ]} />
+            <button className="primary" aria-label="New agent" disabled={away} onClick={() => acts.launch()}>{icons.plus}<span>New agent</span></button>
           </header>
           {state.link === 'offline' && <p className="banner" role="alert">{here ? <>Not connected to the background process. What you see may be out of date. Trying again; if it was stopped, run <code>npm start</code>.</> : 'Not connected to your Mac. Trying again. It has to be awake and on the same network.'}</p>}
           {state.supportsSubtasks === false && !state.older && !away && <p className="banner calm" role="status">Restart Control Centre with <code>npm start</code> to enable subtasks.</p>}
           {state.older && !away && <p className="banner calm" role="status">There is a new version. Agents can be planned once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>. Everything else works as before.</p>}
           <main inert={state.link === 'offline'}>
-            {side ? <div className="side"><h2>Projects<button className="link" title="Hide this column (⌘B)" onClick={toggle}>{icons.side}Hide</button></h2><Projects project={project} />{inbox && <Inbox />}<Limits /></div> : small && inbox && <Inbox />}
+            {side && (
+              <div className="side">
+                <div className="segments" role="group" aria-label="In this column">
+                  <button aria-pressed={part === 'projects'} onClick={() => turn('projects')}>Projects</button>
+                  <button aria-pressed={part === 'notifications'} onClick={() => turn('notifications')}>Notifications<span aria-live="polite">{waiting > 0 ? <span className="badge-count">{waiting}<span className="hidden"> waiting for you</span></span> : results.length > 0 && <span className="n">{results.length}</span>}</span></button>
+                </div>
+                {part === 'projects' ? <Projects project={project} /> : <Inbox />}
+                <Limits />
+              </div>
+            )}
+            {inbox && <Inbox />}
             {small && project === null && !item && <Limits />}
             {!(narrow && item) && (
               <div className="middle">
-                <Stage project={project} view={view} {...(small ? {} : { onView: choose })} selected={selected} />
-                {state.sessions.size > 0 && <Dock to={receivers.length ? receivers : lead ? [lead.session.key] : []} onTo={setTo} focus={focus} />}
+                <Stage project={project} view={view} {...(small ? {} : { onView: choose, bar })} selected={selected} />
+                {state.sessions.size + state.projects.length > 0 && <Dock to={receivers.length ? receivers : usual} onTo={setTo} focus={focus} scope={scope} talk={talk} onTalk={setTalk} aside={selected} />}
               </div>
             )}
             {item && <Panel key={item.session.key} item={item} tab={tab} onTab={setTab} onClose={() => open(null)}>{!small && (!narrow || side) && width.handle}</Panel>}
@@ -146,6 +177,7 @@ export function App() {
           {sheet?.kind === 'subtask' && <SubtaskSheet {...sheet} onClose={done} />}
           {sheet?.kind === 'task' && <TaskSheet project={sheet.project} name={sheet.name ?? ''} onCreated={sheet.onCreated} onClose={done} />}
           {sheet?.kind === 'lead' && <LeadSheet directs={sheet.directs ?? ''} prompt={sheet.prompt ?? ''} onClose={done} />}
+          {sheet?.kind === 'project' && <NewProject {...(sheet.name ? { name: sheet.name } : {})} onClose={done} />}
           {sheet?.kind === 'past' && <PastConversations onClose={done} />}
           {sheet?.kind === 'settings' && <SettingsSheet onClose={done} />}
           {sheet?.kind === 'phone' && <PhoneSheet onClose={done} />}

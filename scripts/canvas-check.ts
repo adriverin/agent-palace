@@ -4,11 +4,12 @@ import path from 'node:path';
 import { openDemo } from './chrome.ts';
 import { canvas, inside, middle, overlaps, same } from './canvas.ts';
 
-const { folder, demo, keys, page, agents, panel, entry, card, seen, gone, shot, signIn, show, check, quiet, end } = await openDemo();
+const { folder, demo, keys, page, agents, panel, entry, card, seen, gone, shot, signIn, show, tab, check, quiet, end } = await openDemo();
 const changes = page.getByRole('region', { name: 'Changes' });
 
 try {
   await signIn();
+  await tab('Notifications');
   await check('changes: what this agent edited comes first, with its lines, and a line can be mentioned', async () => {
     await card('Find the refund rounding bug').click();
     await panel.getByRole('button', { name: 'Changes' }).click();
@@ -55,15 +56,17 @@ try {
     return demo.hub.layout.size === demo.hub.sessions.size;
   });
   await check('canvas: a dragged card stays where it was put, also after a reload', async () => {
-    const before = await boxes(), at = middle(before['Compress images']!), space = (await board.boundingBox())!;
-    await drag(at, { x: at.x, y: space.y + space.height - 60 });
+    const before = await boxes(), at = middle(before['Update dependencies']!), space = (await board.boundingBox())!;
+    await drag(middle(before['Compress images']!), { x: at.x, y: space.y + space.height - 60 });
     const after = await boxes();
-    if (after['Compress images']![1]! <= before['Compress images']![1]! + 50) throw new Error('it did not move');
+    if (after['Compress images']![1]! <= before['Update dependencies']![1]! + 50) throw new Error('it did not move');
     same(before, after, ['Compress images']);
+    await fit();
+    const kept = await boxes();
     await page.reload();
     await seen(node('Update dependencies'));
     await page.waitForTimeout(250);
-    same(after, await boxes());
+    same(kept, await boxes());
   });
   await check('canvas: a card dropped on another one moves beside it', async () => {
     const before = await boxes();
@@ -215,8 +218,9 @@ try {
   });
   await check('canvas: tidying up can be undone', async () => {
     const places = () => openIn('shop').map((s) => ({ ...demo.hub.layout.get(s.key)! })), before = places();
-    const at = middle((await boxes())['A new one']!);
-    await drag(at, { x: at.x + 160, y: at.y + 90 });
+    // Cards of a task stand in rows and columns, so the upper one goes to the free place below the other.
+    const all = await boxes(), [upper, lower] = [all['Run the full test suite']!, all['A new one']!].sort((a, b) => a[1]! - b[1]!);
+    await drag(middle(upper!), { x: middle(lower!).x, y: middle(lower!).y + lower![3]! * 1.05 });
     const moved = places(), unchanged = () => JSON.stringify(places()) === JSON.stringify(moved);
     if (JSON.stringify(before) === JSON.stringify(moved)) throw new Error('it did not move');
     await board.getByRole('button', { name: 'Tidy up' }).click();
@@ -235,7 +239,8 @@ try {
       await page.waitForTimeout(400);
       if (tab === 'Changes') await shot('canvas-5-beside-changes');
       const space = (await agents.boundingBox())!;
-      for (const b of [agents.getByRole('button', { name: /^All/ }), board.getByRole('button', { name: 'Tidy up' }), node('Run the full test suite')]) {
+      for (const b of ['All', 'Canvas', 'List', 'New task']) await page.locator('.topbar').getByRole('button', { name: new RegExp(`^${b}`) }).click({ trial: true });
+      for (const b of [board.getByRole('button', { name: 'Tidy up' }), node('Run the full test suite')]) {
         const at = (await b.boundingBox())!;
         if (at.x < space.x || at.x + at.width > space.x + space.width) throw new Error(`cut off beside ${tab}: ${JSON.stringify(at)}`);
       }

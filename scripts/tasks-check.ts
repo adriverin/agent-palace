@@ -6,7 +6,7 @@ import { Client } from '@acc/daemon';
 import { canvas, inside, middle, overlaps } from './canvas.ts';
 import { openDemo } from './chrome.ts';
 
-const { folder, demo, keys, page, agents, panel, card, seen, gone, shot, signIn, show, view, projects, filter, dock, check, quiet, end } = await openDemo();
+const { folder, demo, keys, page, agents, panel, card, seen, gone, shot, signIn, show, view, projects, filter, more, dock, check, quiet, end } = await openDemo();
 const { board, node, boxes, frames, drag, fit } = canvas(page), dialog = page.getByRole('dialog');
 const task = (key: string) => demo.hub.sessions.get(key)!.task, names = (project: string) => [...demo.hub.tasks.values()].filter((t) => t.project === project).map((t) => t.name).sort().join();
 const head = (name: string) => board.locator('.react-flow__node-frame').filter({ has: page.getByRole('heading', { name, exact: true }) });
@@ -63,7 +63,7 @@ try {
     if ((await within('Ship version 2.4')) !== 'Release the shop package' || (await within('Refund total is off by a cent')) !== 'Find the refund rounding bug') throw new Error(await within('Ship version 2.4'));
   });
   await check('tasks: a new one can be made before anyone works on it', async () => {
-    await agents.getByRole('button', { name: 'New task' }).click();
+    await page.getByRole('button', { name: 'New task' }).click();
     if (await dialog.getByRole('checkbox').count() || await dialog.getByRole('button', { name: 'Create task' }).isEnabled()) return false;
     await dialog.getByLabel('Task title').fill('Write the release notes');
     await dialog.getByLabel('Description').fill(about);
@@ -80,7 +80,7 @@ try {
     await fit();
     if (overlaps(await frames()).length) throw new Error(overlaps(await frames()).join());
     await shot('tasks-1-new');
-    return names('shop') === 'Refund total is off by a cent,Ship version 2.4,Write the release notes';
+    return names('shop') === 'General,Refund total is off by a cent,Ship version 2.4,Write the release notes';
   });
   await check('tasks: the description is editable and stays separate from the first agent’s prompt', async () => {
     const made = head('Write the release notes');
@@ -127,8 +127,19 @@ try {
     await page.mouse.wheel(0, 260);
     await page.waitForTimeout(400);
     await drag(middle((await boxes())['Find the refund rounding bug']!), { x: space.x + space.width / 2, y: Math.max(...Object.values(await frames()).map((f) => f[1]! + f[3]!)) + 130 });
-    if (task(keys.finished) !== '') throw new Error(`it is on “${task(keys.finished)}”`);
-    return (await within('Ship version 2.4')) === 'Release the shop package';
+    if (task(keys.finished) !== 'General') throw new Error(`it is on “${task(keys.finished)}”`);
+    // The task for all that has no other: always there, and nothing can wait for the whole of it.
+    if (await agents.getByRole('button', { name: 'Plan what comes after General' }).count()) throw new Error('something could wait for itself');
+    if (!(await within('General')).includes('Find the refund rounding bug')) throw new Error(await within('General'));
+    await head('General').getByRole('button', { name: 'Edit the task General' }).click();
+    await seen(dialog.getByText('so this one always stays', { exact: false }));
+    if (await dialog.getByRole('button', { name: 'Remove task' }).count()) throw new Error('it could be removed');
+    await page.waitForTimeout(350);
+    await shot('tasks-3-general');
+    await page.keyboard.press('Escape');
+    await gone(dialog);
+    await fit();
+    return (await within('Ship version 2.4')) === 'Release the shop package' && overlaps(await frames()).length === 0;
   });
   await check('tasks: a task moves with its agents, and stays there after a reload', async () => {
     await fit();
@@ -157,7 +168,7 @@ try {
   await check('tasks: an agent is added to one from its card', async () => {
     await agents.getByRole('button', { name: 'Add an agent to Ship version 2.5' }).click();
     await dialog.getByLabel('What should it do?').fill('say The version number is set.');
-    await dialog.getByText('Name, model and permissions').click();
+    await dialog.getByText('Name and permissions').click();
     await dialog.getByLabel('Name').fill('Set the version');
     if (!(await dialog.getByLabel(/^As in .* itself/).isChecked())) throw new Error('it should ask what it asks in its own app');
     await shot('tasks-5-add');
@@ -190,7 +201,7 @@ try {
   });
   await check('tasks: the same name in another project is another task', async () => {
     await show('website');
-    await agents.getByRole('button', { name: 'New task' }).click();
+    await page.getByRole('button', { name: 'New task' }).click();
     await dialog.getByLabel('Task title').fill('Ship version 2.5');
     if (await dialog.getByRole('checkbox').count()) throw new Error('creation must not offer agents');
     await dialog.getByRole('button', { name: 'Create task' }).click();
@@ -223,7 +234,7 @@ try {
     await dialog.getByRole('button', { name: 'Remove task' }).click();
     await gone(head('Ship version 2.5'));
     await seen(node('Release the shop package'));
-    return task(keys.permission) === '' && names('website') === 'Ship version 2.5';
+    return task(keys.permission) === 'General' && names('website') === 'General,Ship version 2.5';
   });
   await check('a folder that is new becomes a project of its own', async () => {
     const dir = path.join(folder, 'mobile-app');
@@ -278,7 +289,7 @@ try {
   });
 
   await check('the (i) explains the colours and what one can do', async () => {
-    await page.getByRole('button', { name: 'How it works' }).click();
+    await more('How it works');
     for (const t of ['Needs you', 'Works', 'Finished', 'Failed', 'Idle']) await seen(dialog.getByText(t, { exact: true }));
     await seen(dialog.getByText('“New agent” begins in the project you are looking at.'));
     await shot('tasks-8-guide');
@@ -288,7 +299,7 @@ try {
   await check('subtasks: a shared goal, dependencies, progress and status across views', async () => {
     await show('mobile-app');
     const before = demo.hub.sessions.size;
-    await agents.getByRole('button', { name: 'New task' }).click();
+    await page.getByRole('button', { name: 'New task' }).click();
     await dialog.getByLabel('Task title').fill('Guest checkout');
     await dialog.getByLabel('Description').fill('Let customers order without an account.');
     await dialog.getByRole('button', { name: 'Create task' }).click();
@@ -303,14 +314,14 @@ try {
       await seen(agents.getByRole('article', { name: title }));
     };
     await add('Design the form', 'Collect only the email and delivery address.');
-    await add('Build checkout', 'Support both guests and signed-in customers.', '#1 Design the form');
+    await add('Build checkout', 'Support both guests and signed-in customers.', 'GC-01 Design the form');
     await fit();
     await board.locator('.react-flow__edge-path.needs').waitFor({ state: 'attached' });
-    await seen(board.getByText('Waits for #1'));
+    await seen(board.getByText('Waits for GC-01'));
     await shot('tasks-9-graph');
     await agents.getByLabel('Status of Design the form').selectOption('done');
     await seen(agents.getByLabel('1 of 2 subtasks done'));
-    await gone(board.getByText('Waits for #1'));
+    await gone(board.getByText('Waits for GC-01'));
     await agents.getByRole('button', { name: 'New agent for Build checkout' }).click();
     const context = dialog.getByRole('region', { name: 'Task context' });
     await seen(context.getByText(/without an account/));
@@ -321,17 +332,17 @@ try {
     await shot('tasks-launch-context');
     await page.keyboard.press('Escape');
     await gone(dialog);
-    await agents.getByRole('button', { name: 'Kanban' }).click();
+    await page.getByRole('button', { name: 'Kanban' }).click();
     const lane = agents.getByRole('region', { name: 'Task Guest checkout' });
     const doing = lane.getByRole('region', { name: 'In progress' });
     await lane.getByRole('article', { name: 'Build checkout' }).dragTo(doing);
     await seen(doing.getByText('Build checkout'));
-    await add('Test guest orders', 'Confirm receipts arrive by email.', '#2 Build checkout');
+    await add('Test guest orders', 'Confirm receipts arrive by email.', 'GC-02 Build checkout');
     await shot('tasks-10-kanban');
     await page.reload();
     await seen(doing.getByText('Build checkout'));
     await view('List');
-    await seen(lane.getByText('Waits for #2'));
+    await seen(lane.getByText('Waits for GC-02'));
     await lane.getByRole('button', { name: 'Edit subtask Test guest orders' }).click();
     await dialog.getByRole('button', { name: 'Remove subtask' }).click();
     await gone(dialog);
@@ -364,11 +375,11 @@ try {
       const { id } = await agent.call('create_subtask', { task, title: 'Write the template' });
       await agent.call('create_subtask', { task, title: 'Send a sample', blocked_by: [id] });
       const lane = agents.getByRole('region', { name: 'Task Order receipts' });
-      await seen(lane.getByText('Waits for #1'));
+      await seen(lane.getByText('Waits for OR-01'));
       await lane.getByLabel('Status of Write the template').selectOption('done');
-      await gone(lane.getByText('Waits for #1'));
+      await gone(lane.getByText('Waits for OR-01'));
       await seen(lane.getByLabel('1 of 2 subtasks done'));
-      await page.getByRole('button', { name: 'Settings' }).click();
+      await more('Settings');
       await dialog.getByRole('switch', { name: 'Agents can plan tasks' }).click();
       await page.waitForFunction(() => !document.querySelector('dialog input[role="switch"]:disabled'));
       await page.keyboard.press('Escape');

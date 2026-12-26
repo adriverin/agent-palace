@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { defaultTask, isDefault } from '@acc/core/codes';
 import type { Board, Planned } from '@acc/daemon/hub';
 import { IconButton, Problem, useActs, useAction, useStore, type Where } from './bits.tsx';
 import { useCommands } from './commands.tsx';
 import { connection } from './connection.ts';
 import { AgentChoice, Dialog, Switch, useAgent } from './dialogs.tsx';
 import { Avatar, icons, Kind, Sign } from './icons.tsx';
-import { agentName, before, endOf, projectFolders, taskKey, visible, type End } from './model.ts';
+import { ModelField } from './models.tsx';
+import { agentName, before, endOf, projectFolders, subtaskName, taskKey, visible, type End } from './model.ts';
 import { Count } from './next.tsx';
 
 type When = 'now' | 'after' | 'later';
@@ -14,12 +16,19 @@ const reached = { finished: 'has finished', held: 'needs you', open: 'not finish
 
 /** Starts an agent, or plans one: after others, or for when the user wants it. With `planned`, it changes that one. */
 export function Launch({ where, planned: was, onClose }: { where?: Where; planned?: Planned; onClose: () => void }) {
-  const state = useStore(), { sessions, adapters, tasks, links, planned, settings } = state, { open } = useActs();
+  const state = useStore(), { sessions, adapters, tasks, projects, links, planned, settings } = state, { open } = useActs();
   const [last, remember] = useAgent();
-  const [chosen, choose] = useState(was?.adapterId), agent = chosen ?? last, setAgent = (id: string) => { choose(id); if (!was) remember(id); };
-  const folders = projectFolders(sessions.values());
+  const [chosen, choose] = useState(was?.adapterId), agent = chosen ?? last;
+  const folders = projectFolders(sessions.values(), projects);
   const [first] = useState(() => was?.cwd ?? where?.after?.map((k) => sessions.get(k)?.session.cwd ?? planned.get(k)?.cwd).find(Boolean) ?? folders.find((f) => f.project === where?.project)?.cwd ?? '');
   const [v, setV] = useState({ cwd: first, prompt: was?.prompt ?? '', name: was?.name ?? '', task: was?.task ?? where?.task ?? '', model: was?.model ?? '' });
+  const setAgent = (id: string) => {
+    const kind = (x: string) => adapters.find((a) => a.id === x)?.provider;
+    choose(id);
+    if (!was) remember(id);
+    // Accounts of one provider have the same models. For another agent the name means nothing.
+    if (kind(id) !== kind(agent) || kind(id) === 'acp') setV((v) => ({ ...v, model: '' }));
+  };
   const [ask, setAsk] = useState(was?.approvals === 'ask');
   const [after, setAfter] = useState(() => (was ? before(was.key, links).map((l) => l.from) : where?.after ?? []));
   const [when, setWhen] = useState<When>(after.length ? 'after' : was ? 'later' : 'now');
@@ -34,10 +43,10 @@ export function Launch({ where, planned: was, onClose }: { where?: Where; planne
   const recent = folders.filter((f) => f.project).slice(0, 8);
   // The folder says which project it is, unless the project has no folder yet.
   const project = was && v.cwd.trim() === was.cwd ? was.project : where?.after && v.cwd.trim() === first ? where.project : folders.find((f) => f.cwd === v.cwd.trim())?.project ?? (where && !folders.some((f) => f.project === where.project) ? where.project : undefined);
-  const own = tasks.filter((t) => t.project === project);
+  const own = tasks.filter((t) => t.project === project), rest = own.find(isDefault)?.name ?? defaultTask;
   const taskName = v.task.replace(/\s+/g, ' ').trim().toLowerCase();
   const task = own.find((t) => t.name.toLowerCase() === taskName);
-  const card = task?.subtasks?.find((c) => c.key === where?.subtask);
+  const card = task?.subtasks?.find((c) => c.key === (where?.subtask ?? was?.subtask));
   const known = [...new Set([...sessions.values()].map((i) => i.session.cwd).filter(Boolean))].sort();
   const field = (name: keyof typeof v) => ({ value: v[name], onChange: (e: { target: { value: string } }) => setV({ ...v, [name]: e.target.value }) });
   useEffect(() => {
@@ -65,7 +74,7 @@ export function Launch({ where, planned: was, onClose }: { where?: Where; planne
   const waits = when === 'after' && after.length > 0;
   const here = project ?? where?.project, near = (p: string) => here === undefined || p === here;
   const options: [string, { key: string; name: string }[]][] = [
-    ['Tasks', tasks.filter((t) => near(t.project) && !(t.project === here && t.name === v.task.trim())).map((t) => ({ key: taskKey(t.project, t.name), name: t.name }))],
+    ['Tasks', tasks.filter((t) => near(t.project) && !isDefault(t) && !(t.project === here && t.name === v.task.trim())).map((t) => ({ key: taskKey(t.project, t.name), name: t.name }))],
     ['Agents', [...sessions.values()].filter((i) => near(i.session.project) && visible(i.session, 'open', '')).map((i) => ({ key: i.session.key, name: i.session.name || 'Untitled' }))],
     ['Planned', [...planned.values()].filter((p) => near(p.project) && p.key !== was?.key).map((p) => ({ key: p.key, name: p.name }))],
   ];
@@ -73,7 +82,7 @@ export function Launch({ where, planned: was, onClose }: { where?: Where; planne
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const common = { adapter: agent, ...(project ? { project } : {}), approvals: ask && canAsk ? 'ask' : 'native' };
+      const common = { adapter: agent, ...(project ? { project } : {}), ...(card ? { subtask: card.key } : {}), approvals: ask && canAsk ? 'ask' : 'native' };
       if (when === 'now' && !was) {
         const given = Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim()));
         const { key } = await connection.call('launch', { ...given, ...common, ...(boardTask ? { boardTask } : {}) });
@@ -97,11 +106,12 @@ export function Launch({ where, planned: was, onClose }: { where?: Where; planne
     <Dialog title={was ? 'Planned agent' : where?.after ? 'What comes next' : 'New agent'} onClose={onClose}>
       <form onSubmit={submit}>
         <AgentChoice value={agent} onChange={setAgent} />
+        <ModelField key={agent} agent={agent} value={v.model} onChange={(model) => setV({ ...v, model })} />
         {task && (task.about || card) && (
           <section className="launch-context" aria-label="Task context">
             <div className="row">{icons.frame}<strong>{task.name}</strong><small>For reference only</small></div>
             {task.about && <p>{task.about}</p>}
-            {card && <><strong>#{card.number} {card.title}</strong>{card.about && <p>{card.about}</p>}</>}
+            {card && <><strong><span className="ident">{subtaskName(task, card)}</span> {card.title}</strong>{card.about && <p>{card.about}</p>}</>}
           </section>
         )}
         <label className="big">What should it do?<textarea ref={box} {...commands.props} onKeyDown={commands.onKeyDown} rows={when === 'after' ? 3 : 4} autoFocus={!was} required={when !== 'now'} placeholder={when === 'now' ? 'Write a prompt for this agent, or leave it blank and write to it later.' : 'Write a prompt for this agent. It does not see the conversations of the others.'} {...field('prompt')} /></label>
@@ -142,7 +152,7 @@ export function Launch({ where, planned: was, onClose }: { where?: Where; planne
           {!inherits && folder}
         </div>
         <datalist id="folders">{[...new Set([...known, ...found])].map((f) => <option key={f} value={f} />)}</datalist>
-        <label><span>Task <small>optional, a new or an existing one</small></span><input type="text" list="tasks" autoComplete="off" placeholder={own.length ? 'Not in a task' : 'For example: release 2.4'} {...field('task')} /></label>
+        <label><span>Task <small>optional, a new or an existing one</small></span><input type="text" list="tasks" autoComplete="off" placeholder={rest} {...field('task')} /></label>
         <datalist id="tasks">{own.map((t) => <option key={t.name} value={t.name} />)}</datalist>
         {board && when === 'now' && (
           <label><span>Kanvas task <small>{ready.length ? 'optional, from this folder’s board' : 'none on this board is ready to start'}</small></span>
@@ -153,19 +163,16 @@ export function Launch({ where, planned: was, onClose }: { where?: Where; planne
           </label>
         )}
         <details>
-          <summary>{inherits ? 'Folder, name, model and permissions' : 'Name, model and permissions'}</summary>
+          <summary>{inherits ? 'Folder, name and permissions' : 'Name and permissions'}</summary>
           {inherits && folder}
-          <div className="two">
-          <label><span>Name <small>optional</small></span><input type="text" {...field('name')} /></label>
-          <label><span>Model <small>optional</small></span><input type="text" spellCheck={false} placeholder="Your default" {...field('model')} /></label>
-          </div>
+          <label className="name"><span>Name <small>optional</small></span><input type="text" placeholder={card?.title ?? ''} {...field('name')} /></label>
           <fieldset className="choice">
             <legend>Permissions</legend>
             <label><input type="radio" name="ask" checked={!ask || !canAsk} onChange={() => setAsk(false)} />As in {agentName(agent)} itself</label>
             {canAsk && <label><input type="radio" name="ask" checked={ask} onChange={() => setAsk(true)} />Ask me about every step</label>}
           </fieldset>
         </details>
-        {ask && canAsk && <p className="why">Steps that need permission go to your inbox instead of being approved automatically.</p>}
+        {ask && canAsk && <p className="why">Steps that need permission go to your notifications instead of being approved automatically.</p>}
         <Problem>{error || was?.error}</Problem>
         <div className="buttons end">
           {was && <button type="button" disabled={busy} onClick={() => void run(async () => { await connection.call('unplan', { key: was.key }); onClose(); })}>Remove</button>}

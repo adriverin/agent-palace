@@ -2,16 +2,33 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyEvent, newSession, type AgentEventBody, type InboxItem, type Session } from '@acc/core';
 import type { Abilities, AgentBrief, Board, Brief, Link, Planned, Task, TaskRef } from '@acc/daemon/hub';
-import { agentName, ago, byTask, compose, delivery, dependencies, duration, goal, groups, handing, matching, news, onBoard, plainStep, plannedNeeds, plannedRule, plannedStatus, progress, projectFolders, projectTabs, receivers, sortInbox, split, status, successors, targetName, taskKey, taskTarget, type Filter, typedCommand, visible, visiblePlan } from '../src/model.ts';
+import { agentName, ago, byDay, byTask, chatOf, chatScope, chatTarget, compose, delivery, dependencies, duration, goal, groups, handing, isChat, isLead, isWorker, matching, modelGroups, modelName, news, onBoard, plainStep, plannedNeeds, plannedRule, plannedStatus, progress, projectFolders, projectTabs, findProjects, receivers, repeats, shortName, sortInbox, split, status, subtaskName, successors, targetName, taskKey, taskTarget, type Filter, typedCommand, visible, visiblePlan } from '../src/model.ts';
 
 const make = (over: Partial<Session> = {}): Session => ({ ...newSession('codex', 'n', 'app', 0), connection: 'live', attached: true, sinceExact: true, execution: 'idle', ...over });
 const yes = { ok: true } as const, no = { ok: false, why: 'open elsewhere' } as const;
 const can = (over: Partial<Abilities>): Abilities => ({ startNext: false, send: no, steer: no, respond: no, interrupt: no, attach: no, ...over });
 
+test('models: the one in use by its name and not offered again, and earlier ones apart', () => {
+  const opus = { id: 'opus', name: 'Opus 5.6', reported: 'claude-opus-5-6' }, haiku = { id: 'haiku', name: 'Haiku 5.5', reported: 'claude-haiku-5-5' }, old = { id: 'claude-opus-5-5', name: 'Opus 5.5', earlier: true as const }, all = [opus, haiku, old];
+  assert.deepEqual(['claude-opus-5-6', 'opus', 'claude-opus-5-5', 'something-else', ''].map((said) => modelName(all, said)), ['Opus 5.6', 'Opus 5.6', 'Opus 5.5', 'something-else', '']);
+  assert.deepEqual(['claude-haiku-5-5', 'claude-haiku-5-5-20261001', 'claude-fable-5-2[1m]', 'claude-next'].map((said) => modelName([], said)), ['Haiku 5.5', 'Haiku 5.5', 'Fable 5.2, 1M', 'claude-next'], 'also while there is no list');
+  assert.deepEqual(modelGroups(all), { now: [opus, haiku], earlier: [old] });
+  assert.deepEqual(modelGroups(all, 'claude-opus-5-6'), { now: [haiku], earlier: [old] });
+  assert.deepEqual(modelGroups(all, 'claude-opus-5-5'), { now: [opus, haiku], earlier: [] });
+  assert.deepEqual(modelGroups(all, 'something-else'), { now: [opus, haiku], earlier: [old] });
+});
+
 test('names and durations', () => {
   assert.deepEqual(['claude', 'claude-account2', 'codex', 'cursor', 'opencode', 'my-agent'].map(agentName), ['Claude', 'Claude (account2)', 'Codex', 'Cursor', 'OpenCode', 'My agent']);
   assert.deepEqual([5e3, 125e3].map(ago), ['just now', '2 min ago']);
   assert.deepEqual([5e3, 125e3, 7.3e6, 9e7, 2e8].map(duration), ['5 s', '2 min', '2 h', '1 day', '2 days']);
+});
+
+test('what happened is put under the names of its days, with the year only where it is another one', () => {
+  const at = (y: number, m: number, d: number, h = 12) => ({ at: new Date(y, m - 1, d, h).getTime() }), now = new Date(2026, 0, 2, 9).getTime();
+  const days = byDay([at(2026, 1, 2, 8), at(2026, 1, 2, 0), at(2026, 1, 1, 23), at(2025, 12, 31)], now);
+  assert.deepEqual(days.map((d) => [d.day, d.steps.length]), [['Today', 2], ['Yesterday', 1], ['Wednesday 31 December 2025', 1]]);
+  assert.deepEqual(byDay([at(2026, 3, 29)], new Date(2026, 2, 30, 1).getTime()).map((d) => d.day), ['Yesterday'], 'also when that day had 23 hours');
 });
 
 test('a state says how it is known', () => {
@@ -48,7 +65,7 @@ test('groups keep their order while agents work', () => {
 
 test('a project by task: in the order they were made, empty ones as long as they are open, the rest last', () => {
   const item = (task: string, over: Partial<Session> = {}) => ({ session: make({ project: 'shop', task, key: `${task}${over.createdAt ?? 0}`, ...over }), can: can({}) });
-  const task = (name: string, createdAt: number, project = 'shop'): Task => ({ project, name, about: '', createdAt });
+  const task = (name: string, createdAt: number, project = 'shop'): Task => ({ project, name, about: '', prefix: '', createdAt });
   const all = [item('Ship', { createdAt: 1 }), item('Ship', { createdAt: 2 }), item(''), item('Old', { taskState: 'done' }), item('Closed', { connection: 'stored', origin: 'external' }), item('Lead', { directs: 'shop' }), item('Other', { project: 'site' })];
   const tasks = [task('Later', 9), task('Ship', 1), task('Old', 2), task('Closed', 3), task('Other', 1, 'site')], open = all.filter((i) => visible(i.session, 'open', ''));
   const show = (whole: boolean, project = 'shop') => byTask(project, open, tasks, all, whole).map((g) => `${g.name}:${g.items.length}`);
@@ -60,12 +77,21 @@ test('a project by task: in the order they were made, empty ones as long as they
 test('tabs: projects with something open, and what matters most in each', () => {
   const item = (project: string, over: Partial<Session> = {}) => ({ session: make({ project, ...over }), can: can({}) });
   const all = [item('b', { execution: 'working' }), item('b', { execution: 'waiting_permission' }), item('A'), item('', { execution: 'working' }), item('gone', { taskState: 'done' }), item('Orchestrator', { directs: '' })];
-  assert.deepEqual(projectTabs(all, [{ project: 'planned', name: 'x', about: '', createdAt: 0 }], [plan('next/p', { project: 'A', state: 'failed' }), plan('next/q', { project: 'later' })]), [
+  assert.deepEqual(projectTabs(all, [{ project: 'planned', name: 'x', about: '', prefix: 'X', createdAt: 0 }], [plan('next/p', { project: 'A', state: 'failed' }), plan('next/q', { project: 'later' })]), [
     { name: 'A', need: 1, open: 2, tone: null }, { name: 'b', need: 1, open: 2, tone: 'need' }, { name: 'later', need: 0, open: 1, tone: null }, { name: 'No project', need: 0, open: 1, tone: 'work' }, { name: 'planned', need: 0, open: 0, tone: null },
   ]);
 });
 
-const plan = (key: string, over: Partial<Planned> = {}): Planned => ({ key, adapterId: 'codex', cwd: '/shop', project: 'shop', task: '', name: key, prompt: 'Look at it', model: '', approvals: 'native', starts: 'itself', passOn: true, createdAt: 0, by: '', state: 'waiting', error: '', ...over });
+test('a search for projects also finds those where nothing is open any more', () => {
+  const item = (project: string, over: Partial<Session> = {}) => ({ session: make({ project, ...over }), can: can({}) });
+  const all = [item('shop'), item('Old shop', { taskState: 'done' }), item('site'), item('Shop lead', { directs: 'shop' })], tabs = projectTabs(all, []);
+  const found = (query: string) => findProjects(tabs, all, query).map((p) => p.name);
+  assert.deepEqual(found('  '), ['shop', 'site'], 'without a search, only what is open');
+  assert.deepEqual(found(' SHOP '), ['shop', 'Old shop'], 'open ones first, and no orchestrators');
+  assert.deepEqual(found('nowhere'), []);
+});
+
+const plan = (key: string, over: Partial<Planned> = {}): Planned => ({ key, adapterId: 'codex', cwd: '/shop', project: 'shop', task: '', subtask: '', number: 1, name: key, prompt: 'Look at it', model: '', approvals: 'native', starts: 'itself', passOn: true, createdAt: 0, by: '', state: 'waiting', error: '', ...over });
 
 test('a planned agent says what it waits for', () => {
   const at = (key: string, over: Partial<Session> = {}) => [key, { session: make({ key, name: key.toUpperCase(), project: 'shop', task: 'T', ...over }), can: can({}) }] as const;
@@ -78,7 +104,7 @@ test('a planned agent says what it waits for', () => {
   const p = plan('next/p', { state: 'ready', starts: 'agent' });
   assert.deepEqual([plannedNeeds(p, []), plannedNeeds(p, [line('b')]), plannedRule(p, [line('b')], { sessions, planned: new Map() })], [false, true, 'if B says so']);
   assert.deepEqual((['open', 'next', 'need', 'work', 'done'] as const).map((f) => visiblePlan(p, f, 'look codex', [line('b')])), [true, true, true, false, false]);
-  assert.deepEqual(byTask('shop', [], [{ project: 'shop', name: 'T', about: '', createdAt: 0 }], [], false, [plan('x', { task: 'T' }), plan('y')]).map((g) => [g.name, g.planned.map((x) => x.key)]), [['T', ['x']], ['', ['y']]]);
+  assert.deepEqual(byTask('shop', [], [{ project: 'shop', name: 'T', about: '', prefix: 'T', createdAt: 0 }], [], false, [plan('x', { task: 'T' }), plan('y')]).map((g) => [g.name, g.planned.map((x) => x.key)]), [['T', ['x']], ['', ['y']]]);
 });
 
 test('the folder of a project is the one used last', () => {
@@ -189,14 +215,58 @@ test('commands are found by their beginning, their other names, and what they ar
 
 test('task search includes the shared goal and subtasks even when all agents are done', () => {
   const task: Task = {
-    project: 'shop', name: 'Checkout', about: 'Guest orders', createdAt: 1,
+    project: 'shop', name: 'Checkout', about: 'Guest orders', prefix: 'CH', createdAt: 1,
     subtasks: [{ key: 'form', number: 1, title: 'Delivery form', about: 'Address validation', state: 'todo', deps: [] }],
   };
   const finished = [{ session: make({ project: 'shop', task: task.name, taskState: 'done' }), can: can({}) }];
   const found = (query: string) => byTask('shop', [], [task], finished, true, [], query).map((group) => group.name);
   assert.deepEqual(found('guest'), ['Checkout']);
   assert.deepEqual(found('delivery validation'), ['Checkout']);
+  assert.deepEqual([found('ch-01'), found('ch-02')], [['Checkout'], []]);
   assert.deepEqual(found('shipping costs'), []);
   assert.deepEqual(projectTabs(finished, [task]).map((p) => p.name), ['shop']);
   assert.equal(byTask('shop', [], [task], finished, false).length, 0);
+});
+
+test('what the name says already is not said again', () => {
+  const said = (name: string, ...lines: string[]) => lines.map((l) => repeats(l, name));
+  assert.deepEqual(said('Fix the refund rounding bug', 'Fix the refund rounding bug', 'Fix the rounding bug in refund()', 'Orders of three lines are a cent off; find out why', ''), [true, true, false, false]);
+  assert.deepEqual(said('look at the picture and make the card wid', 'look at the picture and make the card wider, then the names'), [true], 'a name that is only how the prompt begins');
+  assert.deepEqual(said('Refunds', 'Refunds of three lines are a cent off'), [false], 'a short one was chosen');
+  assert.deepEqual(said('', 'Anything at all'), [false]);
+  assert.deepEqual(said('Prüfe die Übergabe', 'Übergabe prüfe'), [true]);
+});
+
+test('an agent is called what its board calls it, else what its place gives it', () => {
+  const tasks: Task[] = [{ project: 'shop', name: 'Upload to GitHub', about: '', prefix: 'UTG', createdAt: 1, subtasks: [{ key: 'a', number: 1, title: '', about: '', state: 'todo', deps: [] }] }];
+  const board = { path: '/b', title: '', url: '', tasks: [{ id: 'REL-1', title: 'Release', state: 'todo', deps: [] }] } as unknown as Board, at = { tasks, boards: new Map([['/b', board]]), boardTasks: new Map([['on', { board: '/b', id: 'REL-1' }], ['lost', { board: '/gone', id: 'REL-2' }]]) };
+  const name = (over: Partial<Session>) => shortName(make({ project: 'shop', task: 'Upload to GitHub', number: 2, ...over }), at);
+  assert.deepEqual([name({}), name({ subtask: 'a', number: 1 }), name({ task: '' }), name({ key: 'on' }), name({ key: 'lost' }), name({ number: 0 })], ['UTG-02', 'UTG-01', 'G-02', 'REL-1', 'UTG-02', '']);
+  assert.ok(visible(make({ name: 'x' }), 'open', 'utg-02 x', 'UTG-02') && !visible(make({ name: 'x' }), 'open', 'utg-03', 'UTG-02'), 'and is found by that');
+  assert.deepEqual([subtaskName(tasks[0]!, tasks[0]!.subtasks![0]!), subtaskName({}, tasks[0]!.subtasks![0]!)], ['UTG-01', '#1']);
+});
+
+test('the conversation about a project counts as no agent, and only the open one is gone on with', () => {
+  const chat = (key: string, directs: string, over: Partial<Session> = {}) => ({ session: make({ key, project: directs, directs, chat: true, ...over }), can: can({}) });
+  const worker = { session: make({ project: 'shop' }), can: can({}) }, lead = { session: make({ key: 'lead', directs: 'shop' }), can: can({}) };
+  const all = [chat('old', 'shop', { taskState: 'done', createdAt: 9 }), chat('now', 'shop', { createdAt: 5 }), chat('whole', ''), worker, lead];
+  assert.deepEqual([chatOf('shop', all)?.session.key, chatOf('', all)?.session.key, chatOf('site', all)], ['now', 'whole', undefined]);
+  assert.deepEqual(all.map((i) => [isWorker(i), isLead(i), isChat(i)].indexOf(true)), [2, 2, 2, 0, 1]);
+  assert.deepEqual(projectTabs(all, []).map((p) => [p.name, p.open]), [['shop', 1]]);
+  assert.deepEqual(receivers(['all', 'project:shop'], all), [worker]);
+  assert.deepEqual([chatScope([chatTarget('shop')]), chatScope([chatTarget('')]), chatScope(['all']), chatScope([])], ['shop', '', null, null]);
+  assert.equal(status(make({ chat: true, directs: 'shop', taskState: 'needs_review' }), 0).label, 'Answered');
+});
+
+test('the default task stands last, and is only there when something is in it', () => {
+  const item = (over: Partial<Session>) => ({ session: make({ project: 'shop', ...over }), can: can({}) });
+  const rest: Task = { project: 'shop', name: 'General', about: '', prefix: 'G', createdAt: 0 }, tasks: Task[] = [rest, { ...rest, name: 'Ship', prefix: 'SH', createdAt: 1 }];
+  const show = (all: ReturnType<typeof item>[], given = tasks, plans: Planned[] = []) => byTask('shop', all.filter((i) => visible(i.session, 'open', '')), given, all, true, plans).map((g) => `${g.name}${g.rest ? '*' : ''}:${g.items.length + g.planned.length}`);
+  assert.deepEqual(show([item({ task: 'General' }), item({ task: 'Ship' })]), ['Ship:1', 'General*:1']);
+  assert.deepEqual(show([], tasks, [plan('x', { task: 'General' })]), ['Ship:0', 'General*:1']);
+  const past = [item({ task: 'General', connection: 'stored', origin: 'external' })];
+  assert.deepEqual([show([]), show(past)], [['Ship:0'], ['Ship:0']], 'agents that were closed elsewhere are history');
+  assert.deepEqual(projectTabs(past, [rest]), [], 'and do not bring the project back');
+  const step = { key: 'a', number: 1, title: 'Check it', about: '', state: 'todo' as const, deps: [] };
+  assert.deepEqual(show([], [{ ...rest, subtasks: [step] }]), ['General*:0'], 'a step that is left does');
 });

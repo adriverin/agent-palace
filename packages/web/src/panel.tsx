@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { Session } from '@acc/core';
 import { clock, usedUp } from '@acc/core/limits';
-import { Editable, IconButton, Problem, StatusLine, StepsBar, useActs, useAction, useNow, useStore } from './bits.tsx';
+import { Code, Editable, IconButton, Problem, StatusLine, StepsBar, useActs, useAction, useCode, useNow, useStore } from './bits.tsx';
 import { Changes } from './changes.tsx';
 import { useCommands } from './commands.tsx';
 import { connection } from './connection.ts';
@@ -9,7 +9,8 @@ import { Conversation } from './conversation.tsx';
 import { Details } from './details.tsx';
 import { Avatar, icons } from './icons.tsx';
 import { shortly } from './limits.tsx';
-import { agentName, compose, goOn, handing, progress, successors, type Item } from './model.ts';
+import { ModelOptions, useModels } from './models.tsx';
+import { agentName, compose, goOn, handing, modelName, progress, successors, type Item } from './model.ts';
 import { Request } from './request.tsx';
 
 export type Tab = 'conversation' | 'changes' | 'details';
@@ -17,7 +18,7 @@ const tabs: [Tab, string][] = [['conversation', 'Conversation'], ['changes', 'Ch
 
 export function Panel({ item, tab, onTab, onClose, children }: { item: Item; tab: Tab; onTab: (t: Tab) => void; onClose: () => void; /** What changes its width. */ children?: ReactNode }) {
   const { session: s, can } = item;
-  const online = useStore().link === 'online', p = progress(s);
+  const online = useStore().link === 'online', p = progress(s), code = useCode()(s);
   const { run, busy, error } = useAction();
   const call = (method: string, params: object = {}) => () => void run(() => connection.call(method, { key: s.key, ...params }));
   const composer = useRef<{ mention: (place: string) => void }>(null);
@@ -32,7 +33,7 @@ export function Panel({ item, tab, onTab, onClose, children }: { item: Item; tab
           <Avatar session={s} size={40} />
           <span className="who">
             <Editable label="Name" className="title" value={s.name} placeholder="Untitled" onSave={(name) => connection.call('edit', { key: s.key, name })} />
-            <StatusLine session={s} />
+            <span className="state"><Code>{code}</Code><StatusLine session={s} /></span>
           </span>
           {running && can.interrupt.ok && <button className="act" title="Interrupt" disabled={busy} onClick={call('interrupt')}>{icons.stop}<span>Interrupt</span></button>}
           {!s.attached && s.connection === 'live' && can.attach.ok && !can.attach.confirm && <button disabled={busy} onClick={call('attach')} title="See messages and permission requests here as they happen">Join</button>}
@@ -70,6 +71,11 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
   const { session: s } = item, { open } = useActs(), { adapters } = useStore(), now = useNow();
   const c = compose(item), others = s.cwd ? successors(s, adapters, now) : [];
   const [chosen, choose] = useState(''), next = others.find((o) => o.id === chosen), hand = next && handing(s, next);
+  // Like another agent, another model is for the next prompt and what follows it.
+  const reach = next ? next.id : c.mode === 'off' || c.mode === 'wait' ? '' : s.adapterId, canModel = !!adapters.find((a) => a.id === reach)?.canModel;
+  const models = useModels(!canModel ? null : next ? { adapter: next.id } : { key: s.key }), [model, setModel] = useState('');
+  /** The model belongs to the conversation, so another account that gets all of it goes on with the same one. */
+  const same = !next || next.whole;
   const [text, setText] = useState(drafts.get(s.key) ?? '');
   const [asking, setAsking] = useState(false);
   const { run, busy, error } = useAction();
@@ -93,19 +99,21 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
     if (off || !text.trim()) return;
     if (c.mode === 'confirm' && !confirmed) return setAsking(true);
     setAsking(false);
-    if (!await run(() => connection.call('send', { key: s.key, text, confirmed }))) return;
+    if (!await run(() => connection.call('send', { key: s.key, text, confirmed, ...(model ? { model } : {}) }))) return;
     setText((now) => (now === text ? '' : now)); // the next one may have been begun
+    setModel('');
     onSent();
   };
   const copy = async () => {
     setAsking(false);
-    await run(async () => open((await launchCopy(s, text)).key));
+    await run(async () => open((await launchCopy(s, text, model)).key));
     setText('');
   };
   const pass = async () => {
-    if (off || !await run(() => connection.call('continue_with', { key: s.key, adapter: next!.id, text: text.trim() || goOn }))) return;
+    if (off || !await run(() => connection.call('continue_with', { key: s.key, adapter: next!.id, text: text.trim() || goOn, ...(model ? { model } : {}) }))) return;
     setText((now) => (now === text ? '' : now));
     choose('');
+    setModel('');
     onSent();
   };
   const go = () => void (next ? pass() : c.mode === 'copy' ? text.trim() && !off && copy() : send());
@@ -128,12 +136,20 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
             onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
           <div className="row">
             <p className="why">{hand ? hand.note : c.mode === 'confirm' ? '' : c.note || (spent ? `The plan of ${agentName(s.adapterId)} is used up${spent.until ? ` until ${clock(spent.until, now)}` : ''}.${others.some((o) => !o.spent) ? ' Another agent can go on.' : ''}` : '')}</p>
+            <span className="lists">
             {others.length > 0 && (
-              <select aria-label="Continue with" title="Another agent can go on with this conversation" value={next?.id ?? ''} disabled={busy} onChange={(e) => choose(e.target.value)}>
+              <select aria-label="Continue with" title="Another agent can go on with this conversation" value={next?.id ?? ''} disabled={busy} onChange={(e) => { choose(e.target.value); setModel(''); }}>
                 <option value="">{spent ? `${agentName(s.adapterId)} · used up` : label(s.adapterId, agentName(s.adapterId))}</option>
                 {others.map((o) => <option key={o.id} value={o.id}>{label(o.id, o.name)}</option>)}
               </select>
             )}
+            {!!models?.length && (
+              <select aria-label="Model" title="From the next prompt on" value={model} disabled={busy} onChange={(e) => setModel(e.target.value)}>
+                <option value="">{same ? modelName(models, s.model) || 'Model as before' : 'Its default model'}</option>
+                <ModelOptions all={models} {...(same ? { inUse: s.model } : {})} />
+              </select>
+            )}
+            </span>
             <button className="primary" disabled={off || (!next && !text.trim())}>{next ? (busy ? 'Changing' : 'Continue') : c.label}</button>
           </div>
         </>
@@ -143,5 +159,5 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
   );
 }
 
-const launchCopy = (s: Session, prompt: string): Promise<{ key: string }> =>
-  connection.call('launch', { adapter: s.adapterId, cwd: s.cwd, forkOf: s.nativeId, name: `Copy of ${s.name || 'untitled'}`, ...(s.task ? { task: s.task } : {}), ...(s.project ? { project: s.project } : {}), ...(prompt.trim() ? { prompt } : {}) });
+const launchCopy = (s: Session, prompt: string, model: string): Promise<{ key: string }> =>
+  connection.call('launch', { adapter: s.adapterId, cwd: s.cwd, forkOf: s.nativeId, name: `Copy of ${s.name || 'untitled'}`, ...(model ? { model } : {}), ...(s.task ? { task: s.task } : {}), ...(s.project ? { project: s.project } : {}), ...(prompt.trim() ? { prompt } : {}) });

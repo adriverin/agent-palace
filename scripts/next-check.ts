@@ -4,7 +4,7 @@ import type { Helper } from '../packages/daemon/src/helper.ts';
 import { canvas, inside, middle, overlaps, type Boxes } from './canvas.ts';
 import { openDemo } from './chrome.ts';
 
-const { demo, keys, page, agents, inbox, panel, projects, entry, card, seen, gone, shot, signIn, show, view, filter, check, quiet, phone, end } = await openDemo();
+const { demo, keys, page, agents, inbox, panel, projects, entry, card, seen, gone, shot, signIn, show, tab, view, filter, more, check, quiet, phone, end } = await openDemo();
 const { board, node, plan, boxes, plans, frames, drag, fit } = canvas(page), dialog = page.getByRole('dialog'), { hub } = demo;
 const planned = (name: string) => [...hub.chain.planned.values()].find((p) => p.name === name), session = (name: string) => [...hub.sessions.values()].find((s) => s.name === name);
 const lines = (of: 'then' | 'went' | 'stuck') => board.locator(`.react-flow__edge-path.${of}`);
@@ -26,15 +26,24 @@ try {
   await seen(card('Release the shop'));
 
   // --- the list of projects ---
-  await check('projects: a long list scrolls by itself, and what needs you stays in view', async () => {
+  await check('projects: a long list scrolls by itself, and a search finds one in it', async () => {
     for (let i = 1; i <= 30; i++) hub.addTask(`project-${String(i).padStart(2, '0')}`, 'Later');
     await projects.getByRole('button', { name: 'project-30' }).waitFor();
-    const list = await projects.evaluate((e) => [e.scrollHeight, e.clientHeight, e.scrollWidth, e.clientWidth] as const), at = (await inbox.boundingBox())!;
+    const list = await projects.evaluate((e) => [e.scrollHeight, e.clientHeight, e.scrollWidth, e.clientWidth] as const);
     await shot('next-1-long-list');
     if (list[0] <= list[1] || list[2] > list[3]) throw new Error(`${list}`);
-    if (at.y > 560) throw new Error(`the inbox begins at ${at.y}`);
-    await show('project-30');
-    await agents.getByRole('heading', { name: 'project-30' }).waitFor();
+    const search = page.getByLabel('Search projects'), names = async () => (await projects.getByRole('button').allTextContents()).join();
+    await search.fill('T-3');
+    if ((await names()) !== 'project-30') throw new Error(await names());
+    await shot('next-1-search');
+    await search.fill('nothing like it');
+    await seen(projects.getByText('No project has this name.'));
+    await search.press('Escape');
+    if ((await search.inputValue()) || !(await names()).startsWith('All projects')) throw new Error('Escape did not end the search');
+    await search.fill('project-30');
+    await search.press('Enter');
+    if (await search.inputValue()) throw new Error('the search is still there');
+    await page.getByRole('heading', { name: 'project-30', level: 2 }).waitFor();
     await show('shop');
     for (let i = 1; i <= 30; i++) hub.removeTask(`project-${String(i).padStart(2, '0')}`, 'Later');
     await gone(projects.getByRole('button', { name: 'project-30' }));
@@ -42,7 +51,7 @@ try {
   await check('projects: the column closes, stays closed after a reload, and the list drops down instead', async () => {
     await show('shop');
     const before = (await agents.boundingBox())!.width;
-    await page.getByRole('button', { name: 'Hide projects and inbox' }).click();
+    await page.getByRole('button', { name: 'Hide projects and notifications' }).click();
     await gone(projects);
     if ((await agents.boundingBox())!.width < before + 290) throw new Error('no room was won');
     await page.reload();
@@ -56,20 +65,32 @@ try {
     await show('website');
     await gone(projects);
     await seen(node('Compress images'));
-    await page.getByRole('button', { name: /^Show projects and inbox, \d+ waiting for you$/ }).click();
-    await seen(inbox);
-    // The same from the column itself, and with the keyboard.
-    await projects.locator('..').getByRole('button', { name: 'Hide', exact: true }).click();
+    await page.getByRole('button', { name: /^Show projects and notifications, \d+ waiting for you$/ }).click();
+    await seen(projects);
+    // The same with the keyboard.
+    await page.getByRole('button', { name: 'Hide projects and notifications' }).press('Enter');
     await gone(projects);
     if (!(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')?.startsWith('Show projects')))) throw new Error('the way back is not next');
     await page.keyboard.press('Enter');
     await seen(projects);
     await page.keyboard.press('Meta+b');
     await gone(projects);
-    await gone(inbox);
     await page.keyboard.press('Meta+b');
     await seen(projects);
     await show('shop');
+  });
+  await check('projects and notifications are two tabs; the count is always there, and the choice is kept', async () => {
+    await gone(inbox);
+    await seen(page.getByRole('button', { name: /^Notifications ?\d+ waiting for you$/ }));
+    await tab('Notifications');
+    await seen(entry('Release the shop package'));
+    await gone(projects);
+    await shot('next-2-notifications');
+    await page.reload();
+    await seen(entry('Release the shop package'));
+    await tab('Projects');
+    await seen(projects);
+    await gone(inbox);
   });
 
   // --- what comes next ---
@@ -78,7 +99,7 @@ try {
     await seen(dialog.getByRole('heading', { name: 'What comes next' }));
     await seen(dialog.getByRole('list', { name: 'It waits for' }).getByText('Run the full test suite'));
     await dialog.getByLabel('What should it do?').fill('say The report is written.');
-    await dialog.getByText('Folder, name, model and permissions').click();
+    await dialog.getByText('Folder, name and permissions').click();
     await dialog.getByLabel('Name').fill('Write the report');
     await shot('next-3-dialog');
     await button('Plan it').click();
@@ -117,7 +138,7 @@ try {
     const to = { x: space.x + space.width / 2, y: space.y + space.height - 130 };
     await connect('Release the shop package', to);
     await dialog.getByLabel('What should it do?').fill('say announced');
-    await dialog.getByText('Folder, name, model and permissions').click();
+    await dialog.getByText('Folder, name and permissions').click();
     await dialog.getByLabel('Name').fill('Announce it');
     await dialog.getByLabel('Task', { exact: false }).first().fill('');
     await dialog.getByLabel('Ask me first').check();
@@ -140,6 +161,7 @@ try {
     await until('a third line', () => hub.chain.before(planned('Announce it')!.key).length === 3);
     await shot('next-6-several');
     // They finish one after the other. The task has when its only agent has.
+    await tab('Notifications');
     await entry('Release the shop package').getByRole('button', { name: 'Allow once' }).click();
     await entry('“Announce it” can start').waitFor();
     return !session('Announce it') && planned('Announce it')!.state === 'ready';
@@ -147,8 +169,10 @@ try {
   await check('next: “Ask me first” asks in the inbox, and starts it from there', async () => {
     const ask = entry('“Announce it” can start');
     await seen(plan('Announce it').getByText('Can start'));
-    await projects.getByRole('button', { name: /^shop, 1 waiting for you$/ }).waitFor();
     await shot('next-7-ask');
+    await tab('Projects');
+    await projects.getByRole('button', { name: /^shop, 1 waiting for you$/ }).waitFor();
+    await tab('Notifications');
     await ask.getByRole('button', { name: 'Start it' }).click();
     await gone(ask);
     await seen(node('Announce it'));
@@ -201,7 +225,7 @@ try {
     await node('Look for bugs').getByRole('button', { name: 'What comes after Look for bugs' }).click();
     await dialog.getByLabel('What should it do?').fill('say fixed');
     await dialog.getByLabel('Look for bugs decides').check();
-    await dialog.getByText('Folder, name, model and permissions').click();
+    await dialog.getByText('Folder, name and permissions').click();
     await dialog.getByLabel('Name').fill('Fix them');
     await shot('next-9-decides');
     await button('Plan it').click();
@@ -226,7 +250,7 @@ try {
     await seen(panel.getByText('Do the first half', { exact: false }));
     await shot('next-10-from-agent');
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await more('Settings');
     await dialog.getByRole('switch', { name: 'Agents can start the next one' }).or(dialog.getByLabel('Agents can start the next one')).first().click();
     await until('the setting', () => !hub.settings.handOver);
     await page.waitForTimeout(150);

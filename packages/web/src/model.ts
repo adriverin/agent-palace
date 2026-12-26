@@ -1,8 +1,9 @@
 // What to show and in which order. No React and no network, so it can be tested.
-import type { Command, InboxItem, Session, Usage } from '@acc/core';
+import type { Command, InboxItem, ModelChoice, Session, Usage } from '@acc/core';
+import { codeOf, isDefault, subtaskCode } from '@acc/core/codes';
 import { finishedAt } from '@acc/core/finished';
 import { usedUp } from '@acc/core/limits';
-import type { Abilities, AgentBrief, Board, BoardTask, Brief, Link, Planned, ProjectBrief, Subtask, Task, TaskRef } from '@acc/daemon/hub';
+import type { Abilities, AgentBrief, Board, BoardTask, Brief, Link, Planned, Project, ProjectBrief, Subtask, Task, TaskRef } from '@acc/daemon/hub';
 
 export type Briefs = Map<string, Brief>;
 
@@ -40,12 +41,20 @@ export function duration(ms: number): string {
 /** How long ago, for a person. */
 export const ago = (ms: number) => (ms < 10_000 ? 'just now' : `${duration(ms)} ago`);
 
+export const longDate = (at: number) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+/** What happened, latest first, under the names of its days. */
+export function byDay<T extends { at: number }>(steps: T[], now: number): { day: string; steps: T[] }[] {
+  const days = Map.groupBy(steps, (s) => new Date(s.at).setHours(0, 0, 0, 0)), today = new Date(now).setHours(0, 0, 0, 0), yesterday = new Date(today - 1).setHours(0, 0, 0, 0);
+  const year = (at: number) => new Date(at).getFullYear();
+  return [...days].map(([at, of]) => ({ day: at === today ? 'Today' : at === yesterday ? 'Yesterday' : new Date(at).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', ...(year(at) === year(now) ? {} : { year: 'numeric' }) }).replace(',', ''), steps: of }));
+}
+
 /** An attached agent sends events all the time while it works. Silence is worth showing. */
 const quietAfter = 60_000;
 
 export function status(s: Session, now: number): Status {
   const by = `Reported by ${agentName(s.adapterId)}`;
-  if (s.connection === 'stored' && s.taskState === 'needs_review') return { tone: 'good', label: 'Finished', time: ago(now - s.lastEventAt), why: 'It finished its last turn and is not running now' };
+  if (s.connection === 'stored' && s.taskState === 'needs_review') return { tone: 'good', label: s.chat ? 'Answered' : 'Finished', time: ago(now - s.lastEventAt), why: 'It finished its last turn and is not running now' };
   if (s.connection === 'stored') return { tone: 'off', label: 'Not running', time: `last active ${duration(now - s.lastEventAt)} ago`, why: 'No running agent has this conversation open' };
   if (s.connection === 'disconnected') return { tone: 'fail', label: 'Connection lost', time: '', why: s.connectionNote };
   const time = `for ${s.sinceExact ? '' : 'over '}${duration(now - s.since)}`;
@@ -60,7 +69,7 @@ export function status(s: Session, now: number): Status {
     case 'waiting_input':
       return s.evidence === 'inferred' ? { tone: 'need', label: 'Asked a question', time, why: 'Worked out from its last message, not reported' } : { tone: 'need', label: 'Needs an answer', time, why };
     case 'idle':
-      return s.taskState === 'needs_review' ? { tone: 'good', label: 'Finished', time: s.sinceExact ? ago(now - s.since) : '', why: `${why}. You have not marked its result as done` } : { tone: 'idle', label: 'Idle', time, why };
+      return s.taskState === 'needs_review' ? { tone: 'good', label: s.chat ? 'Answered' : 'Finished', time: s.sinceExact ? ago(now - s.since) : '', why: s.chat ? why : `${why}. You have not marked its result as done` } : { tone: 'idle', label: 'Idle', time, why };
     case 'failed':
       return { tone: 'fail', label: 'Failed', time, why: s.lastTurn?.error ?? why };
     case 'unknown':
@@ -86,8 +95,8 @@ export const bucketLabel = (b: Bucket, n: number) => `${n} ${b === 'need' && n =
 const matches = (query: string, ...of: string[]) => { const text = of.join(' ').toLowerCase(); return query.toLowerCase().split(/\s+/).every((w) => text.includes(w)); };
 /** `open`: all that is not done. `next`: planned, so there is no agent yet. */
 export type Filter = 'open' | 'next' | Exclude<Bucket, 'fail'>;
-export function visible(s: Session, filter: Filter, query: string): boolean {
-  if (filter === 'next' || !matches(query, s.name, s.task, s.project, s.branch, s.prompt, s.activity, agentName(s.adapterId), s.key)) return false;
+export function visible(s: Session, filter: Filter, query: string, code = ''): boolean {
+  if (filter === 'next' || !matches(query, code, s.name, s.task, s.project, s.branch, s.prompt, s.activity, agentName(s.adapterId), s.key)) return false;
   const b = bucket(s);
   if (filter === 'done') return b === 'done';
   // Terminals that were closed elsewhere are history, not open work.
@@ -99,7 +108,17 @@ const noProject = 'No project';
 /** A project as it is shown, and as it is stored. */
 export const projectOf = (s: { project: string }) => s.project || noProject;
 export const storedProject = (shown: string) => (shown === noProject ? '' : shown);
-const isWorker = (i: Item) => i.session.directs === null;
+/** It works on something and has a card. The others are there for a project as a whole: */
+export const isWorker = (i: Item) => i.session.directs === null;
+/** one that directs agents, */
+export const isLead = (i: Item) => i.session.directs !== null && !i.session.chat;
+/** or one that the user talks to in the message bar. */
+export const isChat = (i: Item) => !!i.session.chat;
+
+/** What an agent or a planned one is called for short: the task on its Kanvas board, or the code that the daemon counted out. */
+export const shortName = (of: Session | Planned, { tasks, boards, boardTasks }: { tasks: Task[]; boards: Map<string, Board>; boardTasks: Map<string, TaskRef> }): string => onBoard(of.key, boards, boardTasks)?.task.id ?? codeOf(of, tasks);
+/** Of a subtask. The number alone if the app behind this page is older. */
+export const subtaskName = (task: { prefix?: string }, card: Subtask): string => subtaskCode(task, card) || `#${card.number}`;
 
 /** By project, in an order that does not move while agents work. */
 export function groups(items: Item[]): { project: string; items: Item[] }[] {
@@ -109,8 +128,12 @@ export function groups(items: Item[]): { project: string; items: Item[] }[] {
 }
 
 export interface TaskGroup {
-  /** Empty for agents that are on no task. */
+  /** Empty for agents whose task is not known here (yet). */
   name: string;
+  /** The one for agents that were given no other task. */
+  rest?: boolean;
+  /** What the codes in it begin with. */
+  prefix: string;
   /** What the user wrote about it. */
   about: string;
   subtasks: Subtask[];
@@ -118,16 +141,16 @@ export interface TaskGroup {
   /** Those that start later. */
   planned: Planned[];
 }
-/** The agents of a project by task, oldest task first, and those without one last. `all`: also tasks that nobody works on, unless they are done. */
+/** The agents of a project by task, oldest task first and the default one last. `all`: also tasks that nobody works on, unless they are done. */
 export function byTask(project: string, items: Item[], tasks: Task[], sessions: Iterable<Item>, all: boolean, plans: Planned[] = [], query = ''): TaskGroup[] {
   const later = plans.filter((p) => projectOf(p) === project).sort((a, b) => a.createdAt - b.createdAt);
   const own = items.filter((i) => isWorker(i) && projectOf(i.session) === project), everyone = [...sessions].filter((i) => isWorker(i) && projectOf(i.session) === project);
   const open = (name: string) => { const on = everyone.filter((i) => i.session.task === name); return !on.length || on.some((i) => i.session.taskState !== 'done'); };
-  const named = tasks.filter((t) => projectOf(t) === project).sort((a, b) => a.createdAt - b.createdAt || a.name.localeCompare(b.name)).map((t) => ({ name: t.name, about: t.about ?? '', subtasks: t.subtasks ?? [], items: own.filter((i) => i.session.task === t.name), planned: later.filter((p) => p.task === t.name) }));
-  const known = new Set(named.map((g) => g.name)), loose = { name: '', about: '', subtasks: [], items: own.filter((i) => !known.has(i.session.task)), planned: later.filter((p) => !known.has(p.task)) };
-  // An outstanding subtask keeps its parent visible after the agents finish.
-  const showTask = (g: TaskGroup) => (open(g.name) || g.subtasks.some((c) => c.state !== 'done'))
-    && (!query || matches(query, g.name, g.about, ...g.subtasks.flatMap((c) => [c.title, c.about])));
+  const named = tasks.filter((t) => projectOf(t) === project).sort((a, b) => Number(isDefault(a)) - Number(isDefault(b)) || a.createdAt - b.createdAt || a.name.localeCompare(b.name)).map((t) => ({ name: t.name, ...(isDefault(t) ? { rest: true } : {}), prefix: t.prefix ?? '', about: t.about ?? '', subtasks: t.subtasks ?? [], items: own.filter((i) => i.session.task === t.name), planned: later.filter((p) => p.task === t.name) }));
+  const known = new Set(named.map((g) => g.name)), loose = { name: '', prefix: '', about: '', subtasks: [], items: own.filter((i) => !known.has(i.session.task)), planned: later.filter((p) => !known.has(p.task)) };
+  // An outstanding subtask keeps its parent visible after the agents finish. Nobody made the default one on purpose, so by itself it is nothing to show.
+  const showTask = (g: TaskGroup) => ((!g.rest && open(g.name)) || g.subtasks.some((c) => c.state !== 'done'))
+    && (!query || matches(query, g.name, g.about, ...g.subtasks.flatMap((c) => [subtaskName(g, c), c.title, c.about])));
   return [...named.filter((g) => g.items.length || g.planned.length || (all && showTask(g))), ...(loose.items.length || loose.planned.length ? [loose] : [])]
     .map((g) => ({ ...g, items: g.items.sort((a, b) => b.session.createdAt - a.session.createdAt || a.session.key.localeCompare(b.session.key)) }));
 }
@@ -141,10 +164,10 @@ export interface ProjectTab {
   /** What matters most there, if it is worth a sign. */
   tone: Tone | null;
 }
-/** Projects with something open, in an order that does not change by itself. */
-export function projectTabs(sessions: Iterable<Item>, tasks: Task[], plans: Planned[] = [], links: Link[] = []): ProjectTab[] {
+/** Projects with something open and those that the user added, in an order that does not change by itself. */
+export function projectTabs(sessions: Iterable<Item>, tasks: Task[], plans: Planned[] = [], links: Link[] = [], added: Project[] = []): ProjectTab[] {
   const all = [...sessions], open = all.filter((i) => isWorker(i) && visible(i.session, 'open', ''));
-  const names = new Set([...open.map((i) => projectOf(i.session)), ...plans.map(projectOf), ...[...new Set(tasks.map(projectOf))].filter((p) => byTask(p, [], tasks, all, true).length)]);
+  const names = new Set([...added.map((p) => p.name), ...open.map((i) => projectOf(i.session)), ...plans.map(projectOf), ...[...new Set(tasks.map(projectOf))].filter((p) => byTask(p, [], tasks, all, true).length)]);
   return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((name) => {
     const at = open.filter((i) => projectOf(i.session) === name).map((i) => bucket(i.session)), first = buckets.find((b) => at.includes(b));
     const later = plans.filter((p) => projectOf(p) === name);
@@ -152,11 +175,28 @@ export function projectTabs(sessions: Iterable<Item>, tasks: Task[], plans: Plan
   });
 }
 
-/** Folders where agents worked before, latest first, one for each project. */
-export function projectFolders(sessions: Iterable<Item>): { cwd: string; project: string }[] {
-  const by = new Map<string, { cwd: string; project: string }>();
-  for (const { session: s } of [...sessions].filter(isWorker).sort((x, y) => y.session.lastEventAt - x.session.lastEventAt)) if (s.cwd && !by.has(s.project)) by.set(s.project, { cwd: s.cwd, project: s.project });
-  return [...by.values()];
+/** The projects whose name has these words in it: the ones listed already, then those where nothing is open any more. */
+export function findProjects(listed: ProjectTab[], sessions: Iterable<Item>, query: string): ProjectTab[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return listed;
+  const others = new Set([...sessions].filter(isWorker).map((i) => projectOf(i.session)).filter((name) => !listed.some((p) => p.name === name)));
+  return [...listed, ...[...others].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((name): ProjectTab => ({ name, need: 0, open: 0, tone: null }))].filter((p) => p.name.toLowerCase().includes(q));
+}
+
+/** One folder for each project: the one that the user gave it, or where an agent worked last. Those used last come first. */
+export function projectFolders(sessions: Iterable<Item>, added: Project[] = []): { cwd: string; project: string }[] {
+  const by = new Map(added.map((p) => [p.name, { cwd: p.folder, project: p.name, at: p.createdAt }]));
+  for (const { session: s } of [...sessions].filter(isWorker).sort((x, y) => y.session.lastEventAt - x.session.lastEventAt)) {
+    const known = by.get(s.project);
+    if (known) known.at = Math.max(known.at, s.lastEventAt);
+    else if (s.cwd) by.set(s.project, { cwd: s.cwd, project: s.project, at: s.lastEventAt });
+  }
+  return [...by.values()].sort((a, b) => b.at - a.at).map(({ cwd, project }) => ({ cwd, project }));
+}
+/** The folder that holds most of the projects, so a new one probably goes there, too. */
+export function usualPlace(folders: { cwd: string }[]): string {
+  const by = Map.groupBy(folders.map((f) => f.cwd.slice(0, Math.max(0, f.cwd.lastIndexOf('/')))).filter(Boolean), (p) => p);
+  return [...by].sort((a, b) => b[1].length - a[1].length)[0]?.[0] ?? '';
 }
 
 /** Agents that are held up come first, longest wait on top. Results follow, newest first. */
@@ -236,6 +276,23 @@ export function matching(all: Command[], word: string): Command[] {
   return all.filter((c) => c.name[0] === sign).map((c) => ({ c, r: rank(c) })).filter((x) => x.r < 5).sort((a, b) => a.r - b.r).map((x) => x.c);
 }
 
+// --- models ----------------------------------------------------------------
+
+/** Whether a session that reports this model uses the one from the list. */
+export const isModel = (m: ModelChoice, said: string) => m.id === said || m.reported === said;
+/** `claude-opus-5-6[1m]` -> `Opus 5.6, 1M`. For while the list is not there. Others are left as they are. */
+function plainModel(said: string): string {
+  const [, family, major, minor, long] = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/.exec(said) ?? [];
+  return family ? `${family[0]!.toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ''}${long ? ', 1M' : ''}` : said;
+}
+/** What to call the model that a session reports. */
+export const modelName = (all: ModelChoice[], said: string) => all.find((m) => isModel(m, said))?.name ?? plainModel(said);
+/** The models in the order of the provider, with its earlier ones apart. Without the one in use, if that is named. */
+export function modelGroups(all: ModelChoice[], inUse = ''): { now: ModelChoice[]; earlier: ModelChoice[] } {
+  const left = all.filter((m) => !inUse || !isModel(m, inUse));
+  return { now: left.filter((m) => !m.earlier), earlier: left.filter((m) => m.earlier) };
+}
+
 /** An agent that can go on with a conversation in place of the one that has it. */
 export interface Successor {
   id: string;
@@ -279,7 +336,17 @@ const covers = (s: Session, b: Brief<AgentBrief>) => describes(s, b) && (!b.body
 
 /** What it is after, in the best words there are: the board's, a summary, or the last prompt. Its task is not among them, because it stands above the cards that share it. */
 export function goal(s: Session, on: OnBoard | null, brief: Brief<AgentBrief> | undefined): string {
-  return (on ? `${on.task.id} ${on.task.title}` : '') || (brief && describes(s, brief) && brief.body.goal) || s.prompt;
+  return on?.task.title || (brief && describes(s, brief) && brief.body.goal) || s.prompt;
+}
+
+const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
+/** Where nobody named the agent, its name is how the prompt begins. Then the prompt itself is the better name. A short one was rather chosen. */
+export const begins = (line: string, name: string) => name.length > 30 && line.trim().toLowerCase().startsWith(name.toLowerCase().replace(/(…|\.{3})$/, '').trim());
+/** Whether a line says no more than the name above it, so that its room can go to something else. */
+export function repeats(line: string, name: string): boolean {
+  if (begins(line, name)) return true;
+  const said = wordsOf(name), all = [...wordsOf(line)];
+  return all.length > 0 && all.filter((w) => said.has(w)).length / all.length > 0.75;
 }
 
 const verbs: [RegExp, string][] = [
@@ -322,9 +389,15 @@ export const split = (all: Session[]): { bucket: Bucket; n: number }[] =>
 
 // --- writing to several agents ---------------------------------------------
 
-/** A session's key, `project:` and a name, `task:` with a project and a name, or `all`. */
+/** A session's key, `project:` and a name, `task:` with a project and a name, `all`, or `chat:` and a project. */
 export type Target = string;
 export const taskTarget = (project: string, name: string): Target => `task:${project}\n${name}`;
+/** The conversation about a project, by its stored name. '' is about all of them. It stands alone, never beside other receivers. */
+export const chatTarget = (project: string): Target => `chat:${project}`;
+export const chatScope = (to: Target[]): string | null => (to.length === 1 && to[0]!.startsWith('chat:') ? to[0]!.slice(5) : null);
+/** The one that is going on. One that was marked as done is over. */
+export const chatOf = (project: string, items: Iterable<Item>): Item | undefined =>
+  [...items].filter((i) => isChat(i) && i.session.directs === project && i.session.taskState !== 'done').sort((a, b) => b.session.createdAt - a.session.createdAt)[0];
 /** Whom a target means, if it is a group. */
 export const targetName = (t: Target): string => (t === 'all' ? 'Everyone' : t.startsWith('project:') ? `Everyone in ${t.slice(8)}` : t.startsWith('task:') ? `Everyone on ${t.slice(t.indexOf('\n') + 1)}` : '');
 export function receivers(targets: Target[], items: Item[]): Item[] {
@@ -404,6 +477,6 @@ export function plannedRule(p: Planned, links: Link[], ends: Pick<Ends, 'session
   const from = before(p.key, links).flatMap((l) => endOf(l.from, ends) ?? []);
   return from.length === 1 ? `if ${from[0]!.name} says so` : 'if the agent before it says so';
 }
-export function visiblePlan(p: Planned, filter: Filter, query: string, links: Link[]): boolean {
-  return (filter === 'open' || filter === 'next' || (filter === 'need' && plannedNeeds(p, links))) && matches(query, p.name, p.task, p.project, p.prompt, agentName(p.adapterId));
+export function visiblePlan(p: Planned, filter: Filter, query: string, links: Link[], code = ''): boolean {
+  return (filter === 'open' || filter === 'next' || (filter === 'need' && plannedNeeds(p, links))) && matches(query, code, p.name, p.task, p.project, p.prompt, agentName(p.adapterId));
 }

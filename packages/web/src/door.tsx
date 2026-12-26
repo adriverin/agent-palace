@@ -23,7 +23,7 @@ export function Door() {
       {!here ? (
         <>
           <p role="status">{door.said === 'code' ? 'This code has been used already or is too old.' : 'This device is not connected yet.'}</p>
-          <p>On your Mac, open the Control Centre, press the phone at the top and scan the {door.said === 'code' ? 'new ' : ''}code with the camera of this device.</p>
+          <p>On your Mac, open the Control Centre, press the dots at the top, then “Open on a phone”, and scan the {door.said === 'code' ? 'new ' : ''}code with the camera of this device.</p>
           <Paste />
         </>
       ) : door.number ? (

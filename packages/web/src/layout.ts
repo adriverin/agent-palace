@@ -17,7 +17,8 @@ export interface Spot {
   after?: string;
 }
 
-export const cardSize = { w: 288, h: 224 };
+/** Wide and low, as the text on it. The styles in `.board .tile` say the same. Places that are stored were given for this size. */
+export const cardSize = { w: 336, h: 176 };
 export const grid = 16;
 const gap = 16, title = 48, between = 48;
 /** Between two columns there is room for a line. */

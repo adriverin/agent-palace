@@ -1,12 +1,12 @@
-import { IconButton, Stage, StatusLine, Steps, useActs, useAction, useStore } from './bits.tsx';
+import { Code, IconButton, Stage, StatusLine, Steps, useActs, useAction, useCode, useStore } from './bits.tsx';
 import { connection } from './connection.ts';
 import { Avatar, icons } from './icons.tsx';
-import { agentName, briefOf, bucket, delivery, describes, goal, news, onBoard, plainStep, progress, type Item } from './model.ts';
+import { agentName, begins, briefOf, bucket, delivery, describes, goal, news, onBoard, plainStep, progress, repeats, type Item } from './model.ts';
 
-/** One agent at a glance: who, in what state, what for, how far, and what is new. */
+/** One agent at a glance: which, in what state, what for, how far, and what is new. */
 export function Card({ item, selected }: { item: Item; selected: boolean }) {
   const { session: s, can } = item, name = s.name || 'Untitled';
-  const { boards, boardTasks, briefs } = useStore();
+  const { boards, boardTasks, briefs } = useStore(), code = useCode()(s);
   const { open, write } = useActs();
   const { run, busy, error } = useAction();
   const brief = briefOf(s, briefs), aim = goal(s, onBoard(s.key, boards, boardTasks), brief), steps = progress(s), line = error || news(s, brief), at = bucket(s);
@@ -15,14 +15,16 @@ export function Card({ item, selected }: { item: Item; selected: boolean }) {
   // Where a summary stands, the text itself is one glance away, and it says who wrote it.
   const short = !!brief && describes(s, brief) && (aim === brief.body.goal || line === brief.body.progress);
   const source = (shown: string, what: string, text: string) => (brief && [brief.body.goal, brief.body.progress].includes(shown) ? `${what}:\n${text}` : shown);
+  // Often the name says it already. Then the name and the news have the room.
+  const told = !aim || repeats(aim, name);
   return (
     <article className={`tile ${at}`}>
-      <button className="card" aria-pressed={selected} onClick={() => open(s.key)}>
+      <button className={`card ${told ? 'brief' : ''}`} aria-pressed={selected} onClick={() => open(s.key)}>
         <span className="head">
           <Avatar session={s} />
-          <span className="who"><span className="name">{name}</span><StatusLine session={s} /></span>
+          <span className="who"><span className="state"><Code>{code}</Code><StatusLine session={s} /></span><span className="name" title={told ? source(aim, 'You wrote', s.prompt) || name : name}>{begins(aim, name) ? aim : name}</span></span>
         </span>
-        {aim && <span className="goal" title={source(aim, 'You wrote', s.prompt)}>{aim}</span>}
+        {!told && <span className="goal" title={source(aim, 'You wrote', s.prompt)}>{aim}</span>}
         {steps ? <Steps of={steps} working={working} /> : stage && <Stage stage={stage} working now={step} />}
         {line && line !== aim && !(stage && line === step) && <span className={error ? 'news problem' : 'news'} title={source(line, 'It wrote', s.said)}>{line}</span>}
         <span className="meta"><span>{agentName(s.adapterId)}</span>{s.branch && <span className="branch">{s.branch}</span>}{short && <span className="short" title={`Summarised by ${brief.by}. Point at a text to see the original.`}>{icons.sparkle}</span>}</span>

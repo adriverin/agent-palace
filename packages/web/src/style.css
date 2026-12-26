@@ -101,6 +101,7 @@ kbd { font: inherit; font-size: 12px; color: var(--muted); background: var(--fil
 /* --- an agent's sign --- */
 .avatar { --tone: var(--idle); overflow: visible; }
 .avatar.need { --tone: var(--need); } .avatar.work { --tone: var(--work); } .avatar.good { --tone: var(--good); } .avatar.fail { --tone: var(--fail); } .avatar.lead { --tone: var(--lead); }
+.avatar.talks .shape { fill: var(--ink); } .avatar.talks .mark { stroke: var(--on-ink); }
 .avatar.off { --tone: var(--off); }
 .avatar .shape { fill: var(--tone); stroke: var(--tone); stroke-width: 0; transition: fill .4s, stroke .4s; }
 .avatar .mark { fill: none; stroke: #fff; color: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
@@ -143,18 +144,76 @@ i.need { background: var(--need); } i.work { background: var(--work); } i.good {
 /* The page itself never scrolls, only the columns in it. */
 .app { height: 100%; display: flex; flex-direction: column; position: relative; overflow: clip; }
 .topbar { display: flex; align-items: center; gap: 12px; padding: 8px 20px 8px 12px; background: color-mix(in srgb, var(--surface) 80%, transparent); border-bottom: 1px solid var(--line); z-index: 10; }
-.topbar h1 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; display: flex; align-items: center; gap: 9px; white-space: nowrap; }
-.topbar .tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
-.topbar .primary { padding: 6px 15px 6px 10px; margin-left: 4px; }
+.topbar h1 { position: relative; flex: none; }
+.topbar .primary { padding: 6px 15px 6px 10px; flex: none; }
+/* The same place and size, whether the list drops down from it or stands at the side. */
+.page-title { font-size: 15px; font-weight: 600; letter-spacing: -.01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The filters and tools of what is in view. */
+.bar-slot { flex: 1; min-width: 0; display: flex; margin-left: 4px; }
+.topbar .bar { flex: 1; min-width: 0; margin: 0; }
+.topbar > .page-title, .project-menu { flex: 0 1 auto; max-width: 240px; }
+/* Only in the room that is left. */
+/* One line of the summary. The rest opens below it. */
+.gist { flex: 1 1 0; min-width: 0; display: flex; justify-content: flex-end; }
+.gist > button { min-width: 0; max-width: 100%; padding: 5px 9px 5px 12px; background: none; color: var(--muted); font-size: 13px; font-weight: 400; }
+.gist > button:hover, .gist:has(:popover-open) > button { background: var(--fill); color: var(--text); }
+.gist > button > svg:first-child { display: none; }
+.gist > button > svg:last-child { opacity: .7; transition: transform .2s var(--ease); }
+.gist:has(:popover-open) > button > svg:last-child { transform: rotate(180deg); }
+.gist .of { overflow: hidden; text-overflow: ellipsis; }
+.gist > button[aria-busy='true'] > :is(.of, svg:first-child) { animation: breathe 1.4s ease-in-out infinite; }
+.story { position: fixed; inset: 58px 0 auto; width: min(680px, calc(100vw - 32px)); max-height: min(76vh, 780px); margin: 0 auto; padding: 0; border: 0; overflow: hidden; color: var(--text); background: var(--surface); border-radius: 22px; box-shadow: var(--floating); }
+.story:popover-open { display: flex; flex-direction: column; animation: arrive .22s var(--ease); }
+.story > header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 10px 24px; border-bottom: 1px solid var(--line); }
+.story > header strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story > footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px 10px 24px; border-top: 1px solid var(--line); }
+.story > footer .problem { flex: 1; }
+.told { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 18px 24px 24px; display: grid; gap: 26px; overflow-wrap: anywhere; line-height: 1.55; }
+.told > section { display: grid; gap: 10px; min-width: 0; justify-items: start; }
+.told .muted { color: var(--muted); }
+.told .headline { font-size: 19px; }
+.told h3 { font-size: 15px; font-weight: 650; letter-spacing: -.01em; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.told h3 .why { font-weight: 400; letter-spacing: 0; }
+.told p + h3 { margin-top: 12px; }
+.told .both { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px 28px; width: 100%; background: var(--sunken); border-radius: 14px; padding: 13px 16px; margin-top: 4px; }
+.told .both + h3 { margin-top: 14px; }
+/* A line through the signs, as time goes by. */
+.day { width: 100%; min-width: 0; }
+.day h4 { font-size: 12.5px; font-weight: 600; color: var(--muted); padding: 6px 0 4px; }
+.day li { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; }
+.day li::before { content: ''; position: absolute; left: 60px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.day li:first-child::before { top: 12px; } .day li:last-child::before { bottom: calc(100% - 12px); } .day li:only-child::before { display: none; }
+.day time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 7px; line-height: 1.5; }
+.step { position: relative; width: 100%; min-width: 0; display: grid; grid-template-columns: 17px minmax(0, 1fr); gap: 11px; align-items: start; justify-content: start; padding: 5px 10px 5px 8px; border-radius: 12px; background: none; text-align: left; white-space: normal; font-weight: 400; }
+.step > svg, .step > .commit { margin: 3px 1px 0; background: var(--surface); box-shadow: 0 0 0 3px var(--surface); }
+.step > .commit { width: 9px; height: 9px; margin: 6px 4px 0; border-radius: 50%; border: 2px solid var(--muted); }
+button.step:hover { background: var(--fill); }
+button.step:hover > svg { background: none; box-shadow: none; }
+.step.failed > svg .shape { fill: var(--fail); stroke: var(--fail); } .step.question > svg .shape { fill: var(--need); stroke: var(--need); }
+.step > span { min-width: 0; }
+button.step .title { font-weight: 600; }
+.step .title .ident { margin-right: 6px; }
+.step .news { color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.step small { margin-left: 8px; } .step small code { font-size: 11.5px; }
+.more { position: relative; flex: none; }
+.more ul { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; min-width: 214px; background: var(--surface); border-radius: 16px; box-shadow: var(--floating); padding: 6px; animation: arrive .2s var(--ease); }
+.more li button { width: 100%; justify-content: flex-start; gap: 10px; background: none; border-radius: 10px; padding: 7px 10px; font-weight: 450; }
+.more li svg { color: var(--muted); }
 /* Projects, and below them what needs the user. */
 .side { display: flex; flex-direction: column; overflow: hidden !important; border-right: 1px solid var(--line); }
-.side > h2 { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--muted); padding: 12px 14px 4px 22px; }
-.side > h2 .link { font-size: 13px; padding: 4px 8px; gap: 5px; color: inherit; }
-.side > h2 .link:hover { color: var(--text); background: var(--fill); }
-.side > h2 .link svg { width: 16px; height: 16px; }
+.side > .segments { flex: none; display: flex; margin: 12px 12px 10px; }
+.side > .segments button { flex: 1; padding: 5px 8px; gap: 7px; }
+.side > .segments .n { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.side > .project-box { flex: 1 1 0; }
+.project-box { min-height: 0; display: flex; flex-direction: column; }
+.seek-row { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 8px 8px 12px; }
+.seek-row > .icon { width: 32px; height: 32px; background: none; }
+.seek-row > .icon:hover { background: var(--fill); }
+.seek { position: relative; flex: 1; min-width: 0; color: var(--muted); }
+.seek svg { position: absolute; left: 10px; top: 8px; pointer-events: none; }
+.seek input { height: 32px; padding: 0 10px 0 33px; color: var(--text); font-size: 13px; }
+.project-list .empty { padding: 6px 10px; }
 .project-list { flex: 0 1 auto; min-height: 0; overflow: auto; padding: 0 12px 14px; display: grid; gap: 1px; align-content: start; }
-/* With both, the list never takes more than its half. */
-.side > .project-list:has(+ .inbox) { max-height: 46%; flex-shrink: 0; border-bottom: 1px solid var(--line); }
 .project-list button { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 8px; justify-content: stretch; align-items: center; text-align: left; background: none; border-radius: 9px; padding: 5px 10px 5px 6px; font-weight: 450; }
 .project-list button:hover:not(:disabled) { background: var(--fill); }
 .project-list button:active:not(:disabled) { transform: none; }
@@ -164,8 +223,12 @@ i.need { background: var(--need); } i.work { background: var(--work); } i.good {
 .project-list .n { color: var(--muted); font-size: 12.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .of { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-menu { position: relative; min-width: 0; }
-.project-menu > button { max-width: 100%; padding: 5px 10px 5px 13px; }
-.project-menu > .project-list { position: absolute; left: 0; top: calc(100% + 8px); z-index: 30; width: 300px; max-height: min(70vh, 560px); background: var(--surface); border-radius: 16px; box-shadow: var(--floating); padding: 7px; animation: arrive .2s var(--ease); }
+.project-menu > .page-title { overflow: visible; margin-left: -9px; }
+.project-menu > .page-title button { max-width: 100%; padding: 5px 9px; font-weight: inherit; letter-spacing: inherit; background: none; }
+.project-menu > .page-title button:hover, .project-menu > .page-title button[aria-expanded='true'] { background: var(--fill); }
+.project-menu > .project-box { position: absolute; left: 0; top: calc(100% + 8px); z-index: 30; width: 300px; max-height: min(70vh, 560px); background: var(--surface); border-radius: 16px; box-shadow: var(--floating); padding: 7px; animation: arrive .2s var(--ease); }
+.project-menu .seek-row { margin: 0 0 6px; }
+.project-menu .project-list { padding: 0; }
 .topbar .icon { position: relative; }
 .icon .badge-count { position: absolute; right: -5px; top: -4px; margin: 0; }
 .badge-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: light-dark(#a85400, #ffb765); color: light-dark(#fff, #1d1d1f); font-size: 11.5px; font-weight: 700; line-height: 18px; font-variant-numeric: tabular-nums; }
@@ -184,12 +247,14 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side)
 main[inert] { opacity: .5; }
 main > * { min-height: 0; overflow: auto; position: relative; }
 .middle { position: relative; overflow: hidden; display: flex; container-type: inline-size; }
-@container (max-width: 480px) { .dock kbd { display: none; } }
+@container (max-width: 560px) { .dock kbd { display: none; } }
+@container (max-width: 480px) { .engine-now .of, .engine-now > svg:last-child { display: none; } }
 /* The list says which project it is, and the sign which agent. */
-@container (max-width: 380px) { .project-head h2, .to-name { display: none; } }
+@container (max-width: 380px) { .to-name { display: none; } }
 
 /* --- what needs the user --- */
-.inbox { flex: 1 1 0; min-height: 0; overflow: auto; padding: 16px 12px 24px; }
+.inbox { flex: 1 1 0; min-height: 0; overflow: auto; padding: 4px 12px 24px; }
+.inbox > .empty { padding: 6px 10px; }
 .inbox h2 { font-size: 16px; padding-left: 8px; font-weight: 650; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; margin-bottom: 10px; min-height: 26px; }
 .inbox h2 .link { margin-left: auto; font-size: 13px; font-weight: 500; letter-spacing: 0; }
 .inbox ul { display: grid; gap: 10px; margin-bottom: 26px; }
@@ -231,8 +296,9 @@ main > * { min-height: 0; overflow: auto; position: relative; }
 .option input[type='text'] { padding: 4px 10px; }
 
 /* --- what is left of each plan --- */
-.limits { flex: none; max-height: 50%; overflow: auto; padding: 8px 14px 14px 20px; border-top: 1px solid var(--line); margin-top: auto; }
-.limits h2 { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--muted); }
+.limits { flex: none; max-height: 60%; overflow: auto; padding: 6px 14px 6px 20px; border-top: 1px solid var(--line); margin-top: auto; }
+.limits.open { padding-bottom: 14px; }
+.limits h2 { min-height: 28px; display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--muted); }
 .limits h2 .plain-button { gap: 4px; padding: 4px 2px; }
 .limits h2 .plain-button svg { transform: rotate(-90deg); }
 .limits.open h2 .plain-button svg, .limits.open h2 .plain-button:hover svg { transform: none; }
@@ -241,11 +307,8 @@ main > * { min-height: 0; overflow: auto; position: relative; }
 .limits [aria-busy='true'] svg { animation: turn 1s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 .limits ul { display: grid; gap: 6px; }
-.limits > ul { gap: 10px; }
-.limits.open > ul { gap: 14px; padding-top: 2px; }
+.limits > ul { gap: 14px; padding-top: 2px; }
 .account { font-size: 13px; }
-.account:not(.whole) { display: grid; grid-template-columns: 18px minmax(0, 1fr) max-content; align-items: center; gap: 4px 8px; }
-.account:not(.whole) .meter { grid-column: 2 / -1; }
 .account > p { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; font-weight: 500; }
 .account > p .much { margin-left: auto; font-weight: 400; }
 .account .why { margin: 5px 0 0; font-weight: 400; }
@@ -263,31 +326,55 @@ main > * { min-height: 0; overflow: auto; position: relative; }
 /* --- the agents --- */
 .stage { flex: 1; min-width: 0; overflow: auto; padding: 22px 24px 130px; container-type: inline-size; }
 .hero { font-size: 28px; font-weight: 700; letter-spacing: -.022em; line-height: 1.15; margin-bottom: 14px; }
-.bar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 26px; align-items: center; }
-.pills { display: flex; flex-wrap: wrap; gap: 6px; }
-.pills button { padding: 5px 13px; font-size: 13px; background: var(--surface); box-shadow: var(--card); gap: 7px; }
-.pills button:hover:not(:disabled) { background: var(--sunken); }
-.pills button[aria-pressed='true'] { background: var(--ink); color: var(--on-ink); }
+/* One line: which agents are shown, and what can be done with the project. */
+.bar { display: flex; gap: 6px; margin-bottom: 22px; align-items: center; }
+.finder { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.bar-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+/* Below the buttons, and never a reason to make them wider. In the bar at the top it floats, so that nothing moves. */
+.bar-tools .problem { order: 1; width: 0; min-width: 100%; }
+.topbar .bar-tools { position: relative; }
+.topbar .bar-tools .problem { position: absolute; right: 0; top: calc(100% + 14px); width: 340px; min-width: 0; z-index: 30; box-shadow: var(--floating); animation: arrive .2s var(--ease); }
+.problem:has(> .icon) { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.problem > .icon { width: 24px; height: 24px; margin: -2px -5px -2px 0; color: inherit; }
+.bar-tools .summarise { width: 32px; height: 32px; padding: 0; background: none; }
+.bar-tools .summarise:hover:not(:disabled) { background: var(--fill); }
+.bar-tools .summarise span { display: none; }
+.bar-tools .segments { margin-left: 4px; }
+.bar-tools .segments button { padding: 6px 10px; color: var(--muted); }
+.bar-tools .segments button[aria-pressed='true'] { color: var(--text); }
+/* They slide where they do not fit. */
+.pills { flex: 0 1 auto; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; margin-left: -3px; padding: 3px 14px 3px 3px; mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent); }
+.pills button { flex: none; padding: 5px 11px; font-size: 13px; background: none; color: var(--muted); gap: 7px; }
+.pills button:hover:not(:disabled) { background: var(--fill); color: var(--text); }
+.pills button[aria-pressed='true'] { background: var(--fill); color: var(--text); }
 .pills .n { font-variant-numeric: tabular-nums; opacity: .65; font-weight: 400; }
-.pills .none { color: var(--muted); }
-.pills .none .dot { opacity: .4; }
-.find { position: relative; flex: 1 1 130px; max-width: 230px; margin-left: auto; color: var(--muted); }
-.find svg { position: absolute; left: 11px; top: 8px; pointer-events: none; }
-.find input { padding: 5px 12px 5px 33px; border-radius: 99px; color: var(--text); font-size: 13px; line-height: 20px; }
+/* A sign that opens into a field, and stays open while something is searched. */
+.find { position: relative; flex: 0 0 32px; margin-left: auto; color: var(--muted); transition: flex-basis .25s var(--ease); }
+.find:focus-within, .find:has(input:not(:placeholder-shown)) { flex-basis: 220px; }
+.find svg { position: absolute; left: 8px; top: 8px; pointer-events: none; }
+.find input { height: 32px; padding: 0 12px 0 32px; border-radius: 99px; color: var(--text); font-size: 13px; }
+.find:not(:focus-within) input:placeholder-shown { cursor: pointer; padding-right: 0; background: none; }
+.find:not(:focus-within) input:placeholder-shown:hover { background: var(--fill); }
+.find:not(:focus-within) input::placeholder { color: transparent; }
 .nothing { text-align: center; padding: 12vh 20px; color: var(--muted); }
 .nothing .hero { color: var(--text); }
+.nothing .buttons { justify-content: center; margin: 18px 0; }
+.at-folder { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; overflow-wrap: anywhere; font-size: 13px; }
+.at-folder svg { flex: none; }
+.folder-field { display: grid; gap: 6px; }
+.folder-field .row { align-items: stretch; }
+.folder-field input { flex: 1; min-width: 0; }
+.folder-field .row button { flex: none; }
 
 .projects { display: grid; gap: 34px; }
 .project > header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 12px; }
 .project > header .icon { margin-left: -12px; }
-.project h3, .project-head h2 { font-size: 20px; font-weight: 650; letter-spacing: -.016em; overflow-wrap: anywhere; }
+.project h3 { font-size: 20px; font-weight: 650; letter-spacing: -.016em; overflow-wrap: anywhere; }
 .plain-button { background: none; padding: 0; font-weight: inherit; letter-spacing: inherit; white-space: normal; text-align: left; border-radius: 8px; }
 .plain-button:hover:not(:disabled) { background: none; }
 .plain-button svg { color: var(--muted); transition: transform .2s var(--ease); }
 .plain-button:hover svg { transform: translateX(3px); color: var(--text); }
-.project-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 14px; }
-.project-head > p { flex: 0 1 auto; min-width: 0; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-.new-task { padding: 5px 13px 5px 9px; font-size: 13px; }
+.new-task { padding: 5px 13px 5px 8px; font-size: 13px; gap: 4px; }
 .tasks { display: grid; gap: 14px; }
 .task:not(.loose) { background: light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .035)); box-shadow: inset 0 0 0 1px var(--line); border-radius: 16px; padding: 0 14px 14px; min-width: 0; }
 .task.loose { padding-inline: 14px; }
@@ -320,29 +407,41 @@ main > * { min-height: 0; overflow: auto; position: relative; }
 .points.next h4 svg { color: var(--work); }
 .points ul { display: grid; gap: 5px; font-size: 13px; }
 
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 14px; }
 .tile { position: relative; min-width: 0; display: flex; }
-.card { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 9px; text-align: left; white-space: normal; font-weight: 400; background: var(--surface); box-shadow: var(--card); border-radius: 18px; padding: 15px 16px 12px; min-height: 168px; }
+.card { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 7px; text-align: left; white-space: normal; font-weight: 400; background: var(--surface); box-shadow: var(--card); border-radius: 18px; padding: 12px 15px 11px 13px; min-height: 148px; }
 .card:hover:not(:disabled) { background: var(--surface); box-shadow: var(--lifted); transform: translateY(-1px); }
 .card:active:not(:disabled) { transform: scale(.99); }
 .card[aria-pressed='true'] { box-shadow: 0 0 0 2.5px var(--accent), 0 8px 24px rgb(0 0 0 / .08); }
 .tile .card, .tile .card:hover:not(:disabled) { background: var(--tinted, var(--surface)); }
 .tile.done .card { opacity: .75; }
 .head { display: flex; align-items: center; gap: 11px; min-width: 0; }
-.card .name { font-weight: 600; letter-spacing: -.006em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .name { font-weight: 600; letter-spacing: -.006em; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Without a line of its own for what it is after, the name may take the room of that. */
+.card.brief .name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }
+.card.brief .head { align-items: flex-start; }
+.state { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.card .state .status { font-size: 12.5px; }
+/* What it is called for short. */
+.ident { flex: none; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: .01em; color: var(--muted); white-space: nowrap; }
 .goal, .news { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .card .goal { flex: none; }
 .news { color: var(--muted); font-size: 13px; }
 .news.problem { color: var(--fail-text); background: none; padding: 0; }
-.meta { display: flex; gap: 8px; align-items: center; margin-top: auto; padding: 4px 74px 2px 0; min-height: 28px; color: var(--muted); font-size: 12.5px; min-width: 0; white-space: nowrap; }
+.meta { display: flex; gap: 8px; align-items: center; margin-top: auto; padding: 0 74px 0 0; line-height: 18px; color: var(--muted); font-size: 12.5px; min-width: 0; white-space: nowrap; }
 .short { display: grid; flex: none; color: var(--muted); }
 .short svg { width: 13px; height: 13px; }
 .branch { font-family: var(--mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.acts { position: absolute; right: 9px; bottom: 9px; display: flex; gap: 2px; }
+/* Beside the last line, and only a little higher, so that they take no room of their own. */
+.acts { position: absolute; right: 7px; bottom: 6px; display: flex; gap: 1px; }
+.acts .icon { width: 28px; height: 28px; }
 .acts .icon:hover:not(:disabled) { background: var(--fill); }
 .tile.review .acts .icon:first-child { color: var(--text); background: var(--fill); }
 .tile.review .acts .icon:first-child:hover:not(:disabled) { background: var(--fill-strong); }
 .steps { display: grid; gap: 5px; }
+.card .steps { display: flex; align-items: center; gap: 9px; flex: none; }
+.card .steps-bar { flex: none; width: 92px; }
+.card .steps-text { min-width: 0; }
 .steps-bar { display: flex; gap: 3px; height: 5px; }
 .steps-bar i { flex: 1 1 0; border-radius: 3px; background: var(--fill-strong); transition: background .4s, flex-grow .5s var(--ease); }
 .steps-bar i.done { background: var(--good); }
@@ -384,32 +483,63 @@ main > * { min-height: 0; overflow: auto; position: relative; }
   .lead-main { flex-basis: 100%; grid-template-columns: auto minmax(0, 1fr); }
   .lead-main .news { grid-column: 1 / -1; }
   .digest { grid-template-columns: minmax(0, 1fr); }
-  /* One line for the name and what can be done, one for the filters. The search opens over them. */
-  .project-head { flex-wrap: nowrap; gap: 6px; }
-  .project-head h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .project-head > p { display: none; }
-  .project-head > .summarise, .new-task { width: 34px; height: 34px; padding: 0; flex: none; }
-  .project-head > .summarise span, .new-task span { display: none; }
-  .bar { flex-wrap: nowrap; }
-  .pills { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-block: -3px; padding: 3px 14px 3px 2px; mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); }
-  .pills button { flex: none; }
-  .find { flex: 0 0 34px; max-width: none; transition: flex-basis .25s var(--ease); }
+  /* No room for both on one line. The search opens over the filters. */
+  .bar:has(.bar-tools) { flex-direction: column; align-items: stretch; }
+  .bar:has(.bar-tools) .finder { flex: none; }
+  .new-task { order: -1; margin-right: auto; }
   .find:focus-within, .find:has(input:not(:placeholder-shown)) { flex-basis: 100%; }
-  .find input { cursor: pointer; }
-  .find:not(:focus-within) input:placeholder-shown { padding-right: 0; }
-  .find:not(:focus-within) input::placeholder { color: transparent; }
+  .finder:has(.find:focus-within, input:not(:placeholder-shown)) > :not(.find) { display: none; }
+}
+@container (max-width: 860px) {
+  .new-task { width: 32px; height: 32px; padding: 0; }
+  .new-task span { display: none; }
 }
 
 /* --- the message bar --- */
-.dock { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(680px, calc(100% - 32px)); z-index: 20; background: color-mix(in srgb, var(--surface) 93%, transparent); backdrop-filter: blur(24px) saturate(1.6); border-radius: 24px; box-shadow: var(--floating); }
+.dock-area { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(680px, calc(100% - 32px)); z-index: 20; display: grid; gap: 10px; }
+/* What was said about the project stands above it, as a part of the bar and not of the canvas. */
+.talk { display: flex; flex-direction: column; min-height: 0; max-height: min(58vh, 560px); overflow: hidden; background: var(--surface); border-radius: 22px; box-shadow: var(--floating); animation: arrive .22s var(--ease); }
+.talk > header { flex: none; display: flex; align-items: center; gap: 4px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--line); }
+.talk > header .who { margin-left: 7px; }
+.talk > header strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk .state .status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.talk .by { flex: 0 1 auto; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+.talk > .problem { margin: 10px 14px 0; }
+.talk .conversation { flex: 0 1 auto; padding: 14px 18px 18px; }
+.starters { padding: 13px 18px 16px; overflow: auto; display: grid; gap: 12px; }
+.starters > p { color: var(--muted); font-size: 13px; }
+.starters ul { display: flex; flex-wrap: wrap; gap: 7px; }
+.starters li button { padding: 6px 13px; font-size: 13px; white-space: normal; text-align: left; }
+.fold svg { transition: transform .2s var(--ease); }
+.fold[aria-expanded='false'] svg { transform: rotate(180deg); }
+.dock { position: relative; z-index: 1; min-width: 0; background: color-mix(in srgb, var(--surface) 93%, transparent); backdrop-filter: blur(24px) saturate(1.6); border-radius: 24px; box-shadow: var(--floating); }
 .dock-row { display: flex; align-items: flex-end; gap: 6px; padding: 7px; }
 .dock textarea { background: none; padding: 7px 8px; outline: none; line-height: 20px; }
 .dock:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent), var(--floating); }
 .dock .send { width: 34px; height: 34px; }
 .to { max-width: 42%; padding: 5px 10px 5px 6px; height: 34px; flex: none; font-size: 13px; }
 .to-name { overflow: hidden; text-overflow: ellipsis; }
+/* Who answers: quiet, because it is rarely changed. */
+.engine { position: relative; flex: none; }
+.engine-now { height: 34px; max-width: 168px; padding: 0 8px; gap: 6px; background: none; color: var(--muted); font-size: 13px; font-weight: 450; }
+.engine-now .of { overflow: hidden; text-overflow: ellipsis; }
+.engine-now[aria-expanded='true'], .engine-now.changed { color: var(--text); background: var(--fill); }
+.engine-now.changed { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
+.engine-menu { position: absolute; right: -44px; bottom: calc(100% + 15px); z-index: 26; width: 272px; max-height: min(60vh, 520px); overflow: auto; background: var(--surface); border-radius: 18px; box-shadow: var(--floating); padding: 6px; animation: arrive .18s var(--ease); }
+.engine-menu section + section { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.engine-menu h4 { padding: 5px 10px 3px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.engine-menu li button { width: 100%; justify-content: flex-start; gap: 10px; background: none; padding: 6px 10px; border-radius: 10px; font-weight: 450; text-align: left; }
+.engine-menu li button:hover { background: var(--fill); }
+.engine-menu li .of { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.engine-menu li small { display: block; font-weight: 400; }
+.engine-menu [aria-pressed='true'] { font-weight: 600; }
+.engine-menu li button > svg:last-child { color: var(--accent); }
+.engine-menu summary { padding: 6px 10px; color: var(--muted); font-size: 13px; cursor: pointer; }
+.engine-menu .why { padding: 7px 10px 5px; }
+.engine-menu section + .why { border-top: 1px solid var(--line); margin-top: 6px; }
 .dock-note { display: flex; align-items: center; gap: 10px; padding: 10px 14px 2px; font-size: 13px; color: var(--muted); }
-.dock-note > p { flex: 1; }
+.dock-note > p { flex: 1; min-width: 0; }
+.dock-note button { flex: none; padding: 4px 12px; font-size: 13px; }
 .sent { display: flex; align-items: center; gap: 6px; color: var(--good-text); }
 /* What can be typed, above the field. In a dialog it stands below it. */
 .commands { position: absolute; left: 0; right: 0; bottom: calc(100% + 10px); z-index: 25; max-height: min(44vh, 340px); overflow: auto; background: var(--surface); border-radius: 18px; box-shadow: var(--floating); padding: 6px; animation: arrive .18s var(--ease); }
@@ -426,7 +556,7 @@ dialog .commands { position: static; margin-top: -8px; max-height: 220px; backgr
 .picker ul + ul { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
 .picker ul:empty { display: none; }
 .picker li { display: flex; align-items: center; border-radius: 11px; padding-right: 10px; }
-.picker li:hover { background: var(--fill); }
+.picker li:hover, .picker li:has([aria-current='true']) { background: var(--fill); }
 .picker li button { flex: 1; min-width: 0; justify-content: flex-start; gap: 10px; background: none; padding: 7px 10px; text-align: left; white-space: normal; border-radius: 11px; }
 .picker li .many { width: 26px; height: 26px; }
 .picker small { display: block; }
@@ -434,9 +564,8 @@ dialog .commands { position: static; margin-top: -8px; max-height: 220px; backgr
 
 /* --- the canvas --- */
 .stage.as-canvas { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
-.as-canvas > .bar, .as-canvas > .problem { margin: 0 20px 12px; }
-.as-canvas > .project-head { margin: 14px 20px 10px; }
-.board { flex: 1; min-height: 0; position: relative; border-top: 1px solid var(--line); }
+.as-canvas > .problem { margin: 12px 20px; }
+.board { flex: 1; min-height: 0; position: relative; }
 .board-tools { position: absolute; top: 15px; left: 112px; display: flex; gap: 10px; align-items: center; z-index: 5; }
 .board-tools > button { background: var(--surface); box-shadow: var(--card); font-size: 13px; padding: 4px 13px; }
 .react-flow {
@@ -449,13 +578,18 @@ dialog .commands { position: static; margin-top: -8px; max-height: 220px; backgr
 .board .react-flow__controls { background: var(--surface); border-radius: 99px; overflow: hidden; }
 .board .react-flow__controls-button { border-radius: 0; padding: 0; width: 28px; height: 28px; }
 .react-flow__node { cursor: default; }
-.board .tile { width: 288px; height: 224px; }
-.board .card { min-height: 0; overflow: hidden; gap: 7px; }
+/* As `cardSize` in layout.ts. */
+.board .tile { width: 336px; height: 176px; }
+.board .card { min-height: 0; overflow: hidden; gap: 6px; }
 .board .card:hover:not(:disabled) { transform: none; }
-.board .card .news { -webkit-line-clamp: 3; flex: 0 1 auto; }
+.board .card .news { flex: none; }
+.board .card.brief .news { -webkit-line-clamp: 3; }
 /* With all there can be, it is just full. */
-.board .card:has(.steps) { gap: 5px; }
-.board .card:has(.steps) .news { -webkit-line-clamp: 2; }
+.board .card:has(.steps) { gap: 4px; padding-block: 10px; }
+.board .card:has(.steps) .news { -webkit-line-clamp: 1; }
+.board .card.brief:has(.steps) .news { -webkit-line-clamp: 2; }
+.board .planned .card .goal { -webkit-line-clamp: 4; }
+.board .planned .card:has(.news) .goal { -webkit-line-clamp: 2; }
 .react-flow__node.frame { border-radius: 16px; background: light-dark(rgb(255 255 255 / .6), rgb(255 255 255 / .045)); box-shadow: inset 0 0 0 1px var(--line); pointer-events: none !important; transition: box-shadow .15s, background .15s; }
 .react-flow__node.frame.over { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: inset 0 0 0 2px var(--accent); }
 .frame .task-head { pointer-events: auto; cursor: grab; padding: 0 9px 0 19px; }
@@ -463,7 +597,7 @@ dialog .commands { position: static; margin-top: -8px; max-height: 220px; backgr
 .frame .room { position: absolute; inset: 48px 16px 16px; flex-flow: column nowrap; align-items: stretch; gap: 8px; border: 1.5px dashed var(--off); border-radius: 12px; padding: 12px 10px 9px 14px; }
 .frame .room button { pointer-events: auto; }
 .frame .room .about { flex: 1; min-height: 0; padding: 0 4px 0 0; background: none; border-radius: 8px; font-size: inherit; font-weight: 400; line-height: inherit; white-space: pre-line; text-align: left; align-items: flex-start; justify-content: flex-start; overflow: hidden; }
-.frame .room .about > span { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.frame .room .about > span { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .frame .room .about.none { color: var(--muted); }
 .frame .room .about.none:hover { color: var(--text); }
 .room footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -616,9 +750,15 @@ main > .panel { background: var(--surface); border-left: 1px solid var(--line); 
 .pinned { flex: none; max-height: 55%; overflow: auto; background: linear-gradient(var(--need-tint), var(--surface)); border-top: 1px solid var(--line); padding: 14px 18px; display: grid; gap: 9px; }
 .composer { flex: none; border-top: 1px solid var(--line); padding: 12px 18px 14px; display: grid; gap: 8px; }
 .composer textarea { border-radius: 14px; padding: 9px 13px; }
-.composer .row { align-items: center; justify-content: space-between; }
-.composer .row .why { flex: 1; }
-.composer select { width: auto; max-width: 230px; flex: none; }
+.composer .row { align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+/* Beside two lists there is no room for a sentence. */
+.composer .row .why { flex: 1 0 100%; }
+.composer .row .why:empty { display: none; }
+.lists { display: flex; gap: 8px; min-width: 0; }
+.lists:empty { display: none; }
+.composer select { width: auto; max-width: 230px; flex: 0 1 auto; text-overflow: ellipsis; }
+/* The end of its name is the version. The other list has room to give. */
+.composer select[aria-label='Model'] { flex-shrink: 0; }
 .confirm { display: grid; gap: 10px; }
 
 /* --- sheets --- */
@@ -633,7 +773,8 @@ dialog label { display: grid; gap: 6px; font-weight: 500; }
 dialog legend { font-weight: 500; margin-bottom: 7px; }
 .place { display: grid; gap: 8px; }
 dialog details summary { cursor: pointer; color: var(--muted); }
-dialog details .two, dialog details .folder, dialog details .choice { margin-top: 12px; }
+dialog details .name, dialog details .folder, dialog details .choice { margin-top: 12px; }
+.model { display: grid; gap: 7px; }
 /* What is not written yet takes one line. */
 :is(.dock, .composer) textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 dialog .big textarea { font-size: 15px; padding: 11px 14px; border-radius: 14px; }
@@ -733,7 +874,16 @@ dialog h3 { font-size: 14px; font-weight: 650; margin-bottom: 8px; }
   .with-panel.wide main, .with-panel.wide main:has(.changes), .sized.with-panel.wide main, .sized.with-panel.wide main:has(.changes) { grid-template-columns: minmax(0, 1fr); }
   .sized.with-panel main, .sized.with-panel main:has(.changes) { grid-template-columns: minmax(240px, 1fr) clamp(360px, var(--panel), calc(100% - 240px)); }
 }
-@media (max-width: 860px) { .topbar h1, .topbar .primary span { display: none; } .topbar .primary { padding: 6px 8px; } }
+/* One bar for everything, so words make way for signs. */
+@media (max-width: 1240px) {
+  .gist:not(.row-of-its-own) { flex: none; margin-left: auto; }
+  .gist:not(.row-of-its-own) > button { width: 32px; height: 32px; padding: 0; }
+  .gist:not(.row-of-its-own) > button > svg:first-child { display: block; }
+  .gist:not(.row-of-its-own) > button > :not(svg:first-child) { display: none; }
+  .gist:not(.row-of-its-own) + .find { margin-left: 0; }
+}
+@media (max-width: 1120px) { .topbar { gap: 8px; } .topbar .new-task { width: 32px; height: 32px; padding: 0; } .topbar .new-task span { display: none; } }
+@media (max-width: 860px) { .project-menu > .page-title { margin-left: 0; } .topbar h1, .topbar .primary span { display: none; } .topbar .primary { padding: 6px 8px; } }
 
 /* --- a phone --- */
 @media (max-width: 760px) {
@@ -747,11 +897,14 @@ dialog h3 { font-size: 14px; font-weight: 650; margin-bottom: 8px; }
   button.link, .plain-button, .from, .past button, .picker li button { min-height: 40px; }
 
   .topbar { gap: 6px; padding: calc(6px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
-  .topbar .tools { gap: 0; }
   .topbar .primary { width: 40px; min-height: 40px; padding: 0; margin-right: 4px; }
-  .project-menu { flex: 0 1 auto; }
-  .project-menu > button { background: none; font-size: 17px; font-weight: 650; letter-spacing: -.012em; padding-inline: 8px; }
-  .project-menu > .project-list { width: min(340px, calc(100vw - 24px)); max-height: 64vh; }
+  .topbar > .project-menu { max-width: none; }
+  .seek input { height: 40px; font-size: 16px; padding-left: 36px; }
+  .seek svg { left: 12px; top: 12px; }
+  .project-menu > .page-title { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.012em; }
+  .project-menu > .page-title button { padding-inline: 8px; }
+  .more li button { min-height: 44px; font-size: 16px; }
+  .project-menu > .project-box { width: min(340px, calc(100vw - 24px)); max-height: 64vh; }
   .project-list button { min-height: 44px; font-size: 16px; }
 
   main, .wide main { display: block; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
@@ -770,27 +923,42 @@ dialog h3 { font-size: 14px; font-weight: 650; margin-bottom: 8px; }
   .composer .commands { left: 14px; right: 14px; }
   .inbox ul { margin-bottom: 20px; }
   .bar { margin-bottom: 18px; }
+  .gist > button { width: 100%; justify-content: flex-start; gap: 10px; background: var(--fill); color: var(--text); font-size: 14px; margin-bottom: 14px; }
+  .gist > button > svg:first-child { display: block; color: var(--muted); }
+  .gist .of { flex: 1; text-align: left; }
+  .story { inset: 0; width: 100%; height: var(--screen, 100dvh); max-height: none; border-radius: 0; box-shadow: none; }
+  .story > header { padding: calc(6px + env(safe-area-inset-top)) 8px 6px 18px; font-size: 17px; }
+  .story > footer { padding: 8px 14px calc(8px + env(safe-area-inset-bottom)) 18px; }
+  .told { padding: 16px 18px 24px; }
   .pills { margin-left: -16px; padding-left: 16px; }
   .pills button { min-height: 38px; }
-  .pills .none { display: none; }
   .find { flex-basis: 38px; }
   .find input { height: 38px; padding-left: 36px; }
-  .find svg { top: 11px; }
+  .find svg { left: 11px; top: 11px; }
   .tiles { grid-template-columns: minmax(0, 1fr); gap: 11px; }
   .card { min-height: 0; padding-bottom: 14px; }
   .card:hover:not(:disabled) { transform: none; }
-  .meta { padding-right: 96px; min-height: 36px; }
+  .meta { padding-right: 96px; min-height: 34px; }
+  .acts .icon { width: 42px; height: 42px; }
   .acts { right: 6px; bottom: 6px; }
   .task:not(.loose) { margin-inline: -8px; padding: 0 8px 8px; }
   .task.loose { padding-inline: 0; }
   .project > header .split { order: 3; flex-basis: 100%; }
-  .project-head h2 { display: block; font-size: 24px; font-weight: 700; }
-  .project-head > .summarise, .new-task { width: 40px; height: 40px; }
+  .bar-tools .summarise { width: 40px; height: 40px; }
 
-  .dock { position: fixed; bottom: calc(10px + env(safe-area-inset-bottom)); width: calc(100% - 20px); }
+  .dock-area { position: fixed; bottom: calc(10px + env(safe-area-inset-bottom)); width: calc(100% - 20px); }
+  .talk { max-height: calc(var(--screen, 100dvh) - 150px); }
+  /* There is no room for both, and its state matters more. */
+  .talk .by { display: none; }
+  .starters li button { min-height: 38px; }
   .dock kbd { display: none; }
   .dock textarea { padding-block: 8px; line-height: 22px; }
   .to { height: 38px; min-height: 0; }
+  /* Its outline says which agent. The rest is in the list. */
+  .engine-now { width: 38px; height: 38px; min-height: 0; padding: 0; }
+  .engine-now .of, .engine-now > svg:last-child { display: none; }
+  .engine-menu { width: min(300px, calc(100vw - 40px)); }
+  .engine-menu li button { min-height: 42px; }
   .picker { width: 100%; }
   .picker input, .members input { width: 22px; height: 22px; }
 
@@ -818,10 +986,11 @@ dialog h3 { font-size: 14px; font-weight: 650; margin-bottom: 8px; }
   .composer { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
   .composer > * { grid-column: 1 / -1; }
   .composer > textarea { grid-column: 1; }
-  .composer select { grid-column: 1 / -1; order: 2; justify-self: start; max-width: 100%; }
+  .composer .lists { grid-column: 1 / -1; order: 2; }
+  .composer select { max-width: 100%; }
+  .composer select[aria-label='Model'] { max-width: 50%; }
   .composer .row { display: contents; }
   .composer .row .why { grid-column: 1 / -1; order: 1; }
-  .composer .row .why:empty { display: none; }
 
   dialog { width: 100vw; max-width: none; max-height: calc(100dvh - 24px); margin: auto 0 0; border-radius: 24px 24px 0 0; }
   @keyframes sheet { from { transform: translateY(100%); } }

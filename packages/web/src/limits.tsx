@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Limit, Usage } from '@acc/core';
-import { clock, left, leftText, tightest, usedUp } from '@acc/core/limits';
+import { clock, left, tightest, usedUp } from '@acc/core/limits';
 import { IconButton, Problem, useAction, useNow, useStore } from './bits.tsx';
 import { connection, type Adapter } from './connection.ts';
 import { icons, Kind } from './icons.tsx';
@@ -38,25 +38,18 @@ function Line({ of: l, now }: { of: Limit; now: number }) {
   );
 }
 
-function Account({ of: a, whole }: { of: Adapter; whole: boolean }) {
-  const now = useNow(), u = a.usage!, l = tightest(u, now), n = l ? left(l, now) : 0;
-  const name = <><Kind id={a.id} size={18} /><span className="of">{agentName(a.id)}</span></>;
-  if (!whole) return (
-    <li className="account" title={u.limits.map((x) => `${x.name}: ${leftText(x, now)}`).join('\n') || u.problem}>
-      {name}<span className={l && n <= 0 ? 'much none' : 'much'}>{l && n > 0 ? <>{l.name} <b>{percent(n)}</b></> : l ? shortly(u, now) : 'not known'}</span>
-      {l && <Meter value={n} />}
-    </li>
-  );
+function Account({ of: a }: { of: Adapter }) {
+  const now = useNow(), u = a.usage!;
   return (
-    <li className="account whole">
-      <p>{name}{u.plan && <span className="much">{u.plan.charAt(0).toUpperCase() + u.plan.slice(1).replaceAll('_', ' ')}</span>}</p>
+    <li className="account">
+      <p><Kind id={a.id} size={18} /><span className="of">{agentName(a.id)}</span>{u.plan && <span className="much">{u.plan.charAt(0).toUpperCase() + u.plan.slice(1).replaceAll('_', ' ')}</span>}</p>
       {u.limits.length > 0 && <ul>{u.limits.map((x) => <Line key={x.name} of={x} now={now} />)}</ul>}
       {u.problem ? <p className="why">{u.limits.length ? `As of ${ago(now - u.at)}. ` : ''}Could not be read now: {u.problem}</p> : now - u.at > 60_000 && <p className="why">As of {ago(now - u.at)}</p>}
     </li>
   );
 }
 
-/** What is left of the plan of each account. Closed, it names the limit of each that ends first. */
+/** What is left of the plan of each account. Closed, it is only its name. */
 export function Limits() {
   const { adapters } = useStore(), [open, setOpen] = useState(() => localStorage.getItem('acc-limits') === 'open'), { run, busy, error } = useAction();
   // Some are billed in another way, or cannot say.
@@ -66,11 +59,10 @@ export function Limits() {
   return (
     <section className={`limits ${open ? 'open' : ''}`} aria-label="Limits">
       <h2>
-        <button className="plain-button" aria-expanded={open} title={open ? 'Show less' : 'Show every limit'} onClick={toggle}>Limits{icons.down}</button>
-        <IconButton label="Check the limits now" disabled={busy} aria-busy={busy} onClick={() => void run(() => connection.call('limits'))}>{icons.again}</IconButton>
+        <button className="plain-button" aria-expanded={open} title={open ? 'Hide the limits' : 'Show what is left of each plan'} onClick={toggle}>Limits{icons.down}</button>
+        {open && <IconButton label="Check the limits now" disabled={busy} aria-busy={busy} onClick={() => void run(() => connection.call('limits'))}>{icons.again}</IconButton>}
       </h2>
-      <ul>{all.map((a) => <Account key={a.id} of={a} whole={open} />)}</ul>
-      <Problem>{error}</Problem>
+      {open && <><ul>{all.map((a) => <Account key={a.id} of={a} />)}</ul><Problem>{error}</Problem></>}
     </section>
   );
 }

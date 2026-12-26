@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Control } from '../packages/daemon/src/control.ts';
 import { openDemo } from './chrome.ts';
 
-const { folder, demo, keys, page, agents, panel, entry, card, seen, gone, shot, signIn, show, dock, filter, check, quiet, end } = await openDemo();
+const { folder, demo, keys, page, agents, panel, entry, card, seen, gone, shot, signIn, show, tab, view, dock, filter, more, check, quiet, end } = await openDemo();
 const session = (key: string) => demo.hub.sessions.get(key)!;
 const to = dock.getByRole('button', { name: /^To: / }), message = dock.getByRole('textbox'), send = dock.getByRole('button', { name: 'Send the message' });
 const project = (name: string) => agents.getByRole('region', { name, exact: true });
@@ -13,6 +13,7 @@ const shop = path.join(folder, 'shop');
 try {
   const planner = await demo.hub.launch('codex', { cwd: shop, prompt: 'plan *Read the code | Write the tests | Run them', name: 'Test the checkout', task: 'Cover the checkout with tests' });
   await signIn();
+  await tab('Notifications');
   const weak = () => page.evaluate(() => {
     const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     const rgb = (c: string) => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = c; canvas.fillRect(0, 0, 1, 1); const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data; return [r!, g!, b!, a! / 255]; };
@@ -75,7 +76,7 @@ try {
     await page.keyboard.press('Meta+k');
     if (!(await message.evaluate((e) => e === document.activeElement))) return false;
     await page.keyboard.type('say From the bar');
-    await page.keyboard.press('Enter'); // nobody is chosen yet, so it asks who
+    await to.click(); // until someone is chosen, it would be about the projects as a whole
     await dock.locator('.picker').getByRole('button', { name: 'Find the refund rounding bug' }).click();
     await shot('control-1-bar');
     await message.press('Enter');
@@ -114,7 +115,7 @@ try {
   await check('the message bar: what does not arrive stays, for those who did not get it', async () => {
     const real = demo.codex.send.bind(demo.codex);
     demo.codex.send = async () => { throw new Error('The server is busy.'); };
-    await seen(dock.getByText('Send to…')); // several are never kept for the next message
+    await dock.getByRole('button', { name: 'To: All projects' }).waitFor(); // several are never kept for the next message
     await to.click();
     for (const n of ['Test the checkout', 'Compress images']) await dock.getByRole('checkbox', { name: `Also ${n}` }).check();
     await page.keyboard.press('Escape');
@@ -151,6 +152,26 @@ try {
     await shot('control-3-summary');
     await demo.hub.send(keys.working, 'say More');
     await seen(project('shop').getByText('1 agent has moved on since.'));
+  });
+  await check('on a canvas, the first line of the summary stands in the bar, and a failed one can be closed', async () => {
+    await show('shop');
+    await seen(page.locator('.topbar').getByText('Under way', { exact: true }));
+    const story = page.getByRole('dialog', { name: 'Story of shop' });
+    await page.locator('.topbar').getByText('Under way', { exact: true }).click();
+    await seen(story.getByText('4 agents are at work.'));
+    const { hub } = demo, bar = (await page.locator('.topbar').boundingBox())!.height;
+    hub.summarise = () => Promise.reject(new Error('The limit is reached until 21:14.'));
+    await story.getByRole('button', { name: 'Update summary' }).click();
+    const failed = page.getByRole('alert').filter({ hasText: 'The limit is reached' });
+    await seen(failed);
+    await shot('control-3-failed');
+    delete (hub as Partial<typeof hub>).summarise; // the one of the class again
+    if ((await page.locator('.topbar').boundingBox())!.height !== bar) throw new Error('the bar grew');
+    await failed.getByRole('button', { name: 'Close this message' }).click();
+    await gone(failed);
+    await page.keyboard.press('Escape');
+    await gone(story);
+    await show();
   });
   await check('one agent is summarised in its panel, next to its plan', async () => {
     await card('Test the checkout').click();
@@ -194,7 +215,7 @@ try {
     await seen(c.getByText('The nightly export writes', { exact: false }));
     if (await c.locator('.short').count()) throw new Error('a summary that nobody asked for');
     await shot('control-11-texts');
-    const set = async (on: boolean) => { await page.getByRole('button', { name: 'Settings' }).click(); await summaries.setChecked(on); await page.waitForTimeout(100); await shot('control-12-settings'); await page.keyboard.press('Escape'); };
+    const set = async (on: boolean) => { await more('Settings'); await summaries.setChecked(on); await page.waitForTimeout(100); await shot('control-12-settings'); await page.keyboard.press('Escape'); };
     await set(true);
     await seen(c.getByText('Finish Move the export', { exact: true }));
     await seen(c.getByText('Move the export is under way.'));
@@ -219,7 +240,7 @@ try {
     await demo.hub.forget(key);
   });
   await check('settings: who writes summaries, and whether by themselves', async () => {
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await more('Settings');
     const d = page.getByRole('dialog');
     await d.getByRole('switch', { name: 'Keep project summaries up to date' }).check();
     await d.getByRole('combobox').selectOption('codex');
@@ -275,10 +296,11 @@ try {
     await shot('control-7-canvas');
     await show();
   });
-  await check('with nothing waiting, the column goes and the page is calm', async () => {
+  await check('with nothing waiting, the notifications say so and the page is calm', async () => {
     for (const i of [...demo.hub.inbox.values()]) if (i.request) await demo.hub.respond(i.sessionKey, i.request.id, i.request.kind === 'question' ? { type: 'answers', answers: { [i.request.questions![0]!.id]: ['x'] } } : { type: 'decision', decision: 'deny' }); else demo.hub.dismiss(i.key);
     for (const i of [...demo.hub.inbox.values()]) demo.hub.dismiss(i.key);
-    await page.getByRole('region', { name: 'Inbox' }).waitFor({ state: 'hidden' });
+    await seen(page.getByRole('region', { name: 'Notifications' }).getByText('Nothing needs you.', { exact: false }));
+    if ((await page.getByRole('button', { name: /^Notifications/ }).textContent()) !== 'Notifications') throw new Error('it still counts something');
     await seen(agents.getByRole('heading', { name: /is working|have finished/ }));
     await shot('control-8-calm');
   });
