@@ -1,0 +1,43 @@
+{
+  "name": "agent-control-centre",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "start": "npm run -s build && node packages/daemon/src/main.ts --open",
+    "build": "node scripts/build-web.ts",
+    "demo": "npm run -s build && node scripts/demo.ts --open",
+    "daemon": "node packages/daemon/src/main.ts",
+    "acc": "node packages/daemon/src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-force-exit --test-timeout=20000 'packages/*/test/*.test.ts'",
+    "test:live": "node scripts/live-check.ts",
+    "test:live-next": "node scripts/live-next.ts",
+    "test:live-lead": "node scripts/live-lead.ts",
+    "test:live-permissions": "node scripts/live-permissions.ts",
+    "test:live-switch": "node scripts/live-switch.ts",
+    "test:live-commands": "node scripts/live-commands.ts",
+    "test:live-acp": "node scripts/live-acp-check.ts",
+    "check:codex": "node scripts/check-codex-protocol.ts",
+    "fixtures": "node scripts/record-fixtures.ts",
+    "test:live-terminal": "node scripts/live-terminal-check.ts",
+    "test:ui": "npm run -s build && node scripts/chrome-checks.ts",
+    "test:live-ui": "npm run -s build && node scripts/live-ui-check.ts"
+  },
+  "devDependencies": {
+    "@esbuild/darwin-arm64": "^0.28.2",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@typescript/typescript-darwin-arm64": "^7.1.2",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2"
+  }
+}

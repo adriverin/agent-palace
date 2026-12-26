@@ -1,0 +1,65 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { AcpAdapter } from '@acc/adapter-acp';
+import { ClaudeAdapter } from '@acc/adapter-claude';
+import { CodexAdapter } from '@acc/adapter-codex';
+import { askOnMac } from './ask.ts';
+import { Client } from './client.ts';
+import { hookSocket, setUp } from './config.ts';
+import { Hub } from './hub.ts';
+import { serve } from './server.ts';
+import { Store } from './store.ts';
+
+const { home, token, config } = setUp();
+const info = path.join(home, 'daemon.json');
+
+/** Opens the interface, signed in, in the default browser. */
+async function openPage() {
+  const c = await Client.local(home);
+  execFile('open', [(await c.call('login_link')).url]);
+  c.close();
+}
+const wantsPage = process.argv.includes('--open');
+
+// Two daemons on one database would each believe their own half of the truth.
+if (fs.existsSync(info)) {
+  const { port } = JSON.parse(fs.readFileSync(info, 'utf8'));
+  const other = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json() as Promise<{ app?: string }>).catch(() => null);
+  if (other?.app === 'agent-control-centre') {
+    if (wantsPage) {
+      await openPage();
+      process.exit(0);
+    }
+    console.error(`Already running on port ${port}.`);
+    process.exit(1);
+  }
+}
+
+const store = new Store(path.join(home, 'metadata.db'));
+const hub = new Hub(store, [...config.claude.map((a) => new ClaudeAdapter({ ...a, socket: hookSocket(home, a.id) })), ...(config.codex ? [new CodexAdapter()] : []), ...(config.acp ?? []).map((a) => new AcpAdapter(a))], { info });
+const server = await serve(hub, { port: config.port, token, web: process.env.ACC_WEB ?? path.resolve(import.meta.dirname, '../../web/dist'), ...(process.platform === 'darwin' ? { ask: (number) => askOnMac(number) } : {}) }).catch((e) => {
+  console.error(e.code === 'EADDRINUSE' ? `Port ${config.port} is in use. Set another one in ${path.join(home, 'config.json')}.` : e.message);
+  process.exit(1);
+});
+fs.writeFileSync(info, JSON.stringify({ port: server.port, pid: process.pid }), { mode: 0o600 });
+
+let stopping = false;
+const stop = async () => {
+  if (stopping) return;
+  stopping = true;
+  await hub.stop();
+  await server.close();
+  store.close();
+  fs.rmSync(info, { force: true });
+  process.exit(0);
+};
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);
+
+await hub.start();
+server.ready();
+console.log(`Listening on 127.0.0.1:${server.port}. Data in ${home}`);
+for (const [id, h] of hub.health) console.log(`  ${id}: ${h.ok ? `ok, version ${h.version}` : 'not available'}${h.note ? ` (${h.note})` : ''}`);
+console.log(`Open it in any browser: http://127.0.0.1:${server.port}`);
+if (wantsPage) await openPage();

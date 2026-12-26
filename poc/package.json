@@ -1,0 +1,23 @@
+{
+  "name": "agent-control-centre-poc",
+  "private": true,
+  "type": "module",
+  "description": "Phase 0: two-way communication with Claude Code and Codex, no UI",
+  "scripts": {
+    "claude": "node src/claude.ts",
+    "codex": "node src/codex.ts",
+    "claude-hooks": "node src/claude-hooks.ts",
+    "codex-shared": "node src/codex-shared.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.356",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "@typescript/typescript-darwin-arm64": "^7.1.2",
+    "typescript": "^7.1.2"
+  }
+}

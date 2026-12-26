@@ -1,0 +1,283 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { Answer, TaskState } from '@acc/core';
+import { plain } from '@acc/core/channel';
+import { Control } from './control.ts';
+import type { Helper } from './helper.ts';
+import type { Hub, Plan, Position, Scope, Task } from './hub.ts';
+import { Network, type NetworkOptions } from './network.ts';
+import { BadRequest, reply, sendPage, talk, type Method } from './wire.ts';
+
+export interface Server {
+  port: number;
+  /** Clients get answers only after this, so that none sees a half-loaded state. */
+  ready(): void;
+  network: Network;
+  close(): Promise<void>;
+}
+
+const text = (p: any, name: string): string => {
+  if (typeof p?.[name] !== 'string') throw new BadRequest(`"${name}" must be text.`);
+  return p[name];
+};
+const optional = (p: any, name: string): Record<string, string> => (p?.[name] === undefined ? {} : { [name]: text(p, name) });
+const limit = (p: any) => (Number.isInteger(p?.limit) && p.limit > 0 ? Math.min(p.limit, 1000) : undefined);
+const oneOf = <T extends string>(p: any, name: string, all: readonly T[]): T => {
+  if (!all.includes(p?.[name])) throw new BadRequest(`"${name}" must be one of: ${all.join(', ')}.`);
+  return p[name];
+};
+
+function answer(p: any): Answer {
+  const a = p?.answer;
+  if (a?.type === 'decision') return { type: 'decision', decision: oneOf(a, 'decision', ['allow', 'allow_session', 'deny']), ...optional(a, 'message') };
+  const ok = a?.type === 'answers' && a.answers && typeof a.answers === 'object' && Object.values(a.answers).every((v) => Array.isArray(v) && v.every((x) => typeof x === 'string'));
+  if (!ok) throw new BadRequest('"answer" is not valid.');
+  return { type: 'answers', answers: a.answers };
+}
+
+const point = (p: any): { x: number; y: number } => {
+  if (!Number.isFinite(p?.x) || !Number.isFinite(p?.y)) throw new BadRequest('A place is not valid.');
+  return { x: p.x, y: p.y };
+};
+const place = (p: any) => (p?.at === undefined ? {} : { at: point(p.at) });
+function positions(p: any): Position[] {
+  if (p?.positions === undefined) return [];
+  const ok = Array.isArray(p.positions) && p.positions.length <= 5000 && p.positions.every((x: any) => typeof x?.key === 'string' && Number.isFinite(x.x) && Number.isFinite(x.y));
+  if (!ok) throw new BadRequest('"positions" is not valid.');
+  return p.positions.map(({ key, x, y }: Position) => ({ key, x, y }));
+}
+const taskPlaces = (p: any): Pick<Task, 'project' | 'name' | 'x' | 'y'>[] => {
+  if (p?.tasks === undefined) return [];
+  if (!Array.isArray(p.tasks) || p.tasks.length > 1000) throw new BadRequest('"tasks" is not valid.');
+  return p.tasks.map((t: any) => ({ project: text(t, 'project'), name: text(t, 'name'), ...point(t) }));
+};
+const subject = (p: any) => (p?.project === undefined ? { key: text(p, 'key') } : { project: text(p, 'project') });
+const texts = (p: any, name: string): string[] => {
+  if (!Array.isArray(p?.[name]) || !p[name].every((x: unknown) => typeof x === 'string')) throw new BadRequest(`"${name}" must be a list of texts.`);
+  return p[name];
+};
+const number = (p: any, name: string) => (typeof p?.[name] === 'number' && Number.isFinite(p[name]) ? p[name] as number : undefined);
+const scope = (p: any) => oneOf<Scope>(p, 'scope', ['uncommitted', 'branch']);
+
+const list = (p: any, name: string) => (p?.[name] === undefined ? {} : { [name]: texts(p, name) });
+const flag = (p: any, name: string): Record<string, boolean> => (typeof p?.[name] === 'boolean' ? { [name]: p[name] } : {});
+const planned = (p: any): Partial<Plan> => ({
+  ...optional(p, 'adapter'), ...optional(p, 'prompt'), ...optional(p, 'cwd'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'name'), ...optional(p, 'model'), ...list(p, 'after'), ...flag(p, 'passOn'), ...flag(p, 'now'), ...place(p),
+  ...(p?.approvals === undefined ? {} : { approvals: oneOf(p, 'approvals', ['native', 'ask', 'automatic']) }), ...(p?.starts === undefined ? {} : { starts: oneOf(p, 'starts', ['itself', 'ok', 'agent']) }),
+});
+
+const methods = (hub: Hub): Record<string, Method> => ({
+  snapshot: () => {
+    hub.limits.opened();
+    return hub.snapshot();
+  },
+  /** What is left of each plan is part of the snapshot. This asks for the latest. */
+  limits: () => hub.limits.refresh(),
+  commands: (p) => hub.commands(p.key === undefined ? { adapter: text(p, 'adapter'), cwd: text(p, 'cwd') } : { key: text(p, 'key') }),
+  launch: async (p) => ({
+    key: await hub.launch(text(p, 'adapter'), {
+      cwd: text(p, 'cwd'), ...optional(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'project'), ...optional(p, 'boardTask'), ...optional(p, 'forkOf'), ...optional(p, 'directs'),
+      ...(p.approvals === undefined ? {} : { approvals: oneOf(p, 'approvals', ['native', 'ask', 'automatic']) }),
+    }),
+  }),
+  attach: (p) => hub.attach(text(p, 'key'), p.confirmed === true),
+  track: (p) => hub.track(text(p, 'key')),
+  release: (p) => hub.release(text(p, 'key')),
+  send: (p) => hub.send(text(p, 'key'), text(p, 'text'), p.confirmed === true),
+  continue_with: (p) => hub.continueWith(text(p, 'key'), text(p, 'adapter'), text(p, 'text')),
+  respond: (p) => hub.respond(text(p, 'key'), text(p, 'requestId'), answer(p)),
+  approvals: (p) => hub.setApprovals(text(p, 'key'), oneOf(p, 'to', ['ask', 'automatic'])),
+  interrupt: (p) => hub.interrupt(text(p, 'key')),
+  history: (p) => hub.history(text(p, 'key'), limit(p)),
+  folders: (p) => hub.folders(text(p, 'typed')),
+  stored: (p) => hub.stored(text(p, 'adapter'), limit(p)),
+  board: (p) => hub.board(text(p, 'cwd')),
+  board_task: (p) => hub.taskDetail(text(p, 'key')),
+  edit: (p) => hub.edit(text(p, 'key'), {
+    ...optional(p, 'name'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'boardTask'),
+    ...(p.taskState === undefined ? {} : { taskState: oneOf<TaskState>(p, 'taskState', ['active', 'needs_review', 'done']) }),
+    ...place(p),
+  }),
+  place: (p) => hub.place(positions(p), taskPlaces(p), p.fresh === true),
+  add_task: (p) => ({ name: hub.addTask(text(p, 'project'), text(p, 'name'), { ...optional(p, 'about'), ...place(p) }) }),
+  rename_task: (p) => ({ name: hub.editTask(text(p, 'project'), text(p, 'name'), text(p, 'to'), optional(p, 'about').about) }),
+  remove_task: (p) => hub.removeTask(text(p, 'project'), text(p, 'name')),
+  plan: (p) => ({ key: hub.chain.plan({ ...planned(p), adapter: text(p, 'adapter'), prompt: text(p, 'prompt'), cwd: text(p, 'cwd') }) }),
+  replan: (p) => hub.chain.replan(text(p, 'key'), planned(p)),
+  unplan: (p) => hub.chain.unplan(text(p, 'key')),
+  start_planned: async (p) => ({ key: await hub.chain.start(text(p, 'key')) }),
+  then: (p) => hub.chain.then(text(p, 'from'), text(p, 'to'), { ...optional(p, 'prompt'), ...flag(p, 'passOn'), ...flag(p, 'now') }),
+  unlink: (p) => hub.unlink(text(p, 'from'), text(p, 'to')),
+  changes: (p) => hub.changes(text(p, 'key'), scope(p)),
+  diff: (p) => hub.diff(text(p, 'key'), scope(p), text(p, 'path'), optional(p, 'from').from),
+  summarise: (p) => hub.summarise(subject(p)),
+  settings: (p) => hub.set({ ...optional(p, 'summariesBy'), ...flag(p, 'cardSummaries'), ...flag(p, 'autoSummaries'), ...flag(p, 'handOver') }),
+  dismiss: (p) => hub.dismiss(text(p, 'item')),
+  forget: (p) => hub.forget(text(p, 'key')),
+  /** A phone that wakes up asks whether its connection is still there. */
+  ping: () => null,
+});
+
+/** All that the tools of an orchestrator can reach. */
+const controls = (c: Control, gone: AbortSignal): Record<string, Method> => ({
+  list_agents: () => c.list(),
+  read_agent: (p) => c.read(text(p, 'id'), number(p, 'messages')),
+  send_prompt: (p) => c.prompt(text(p, 'id'), text(p, 'text')),
+  answer_question: (p) => c.answer(text(p, 'id'), texts(p, 'answers')),
+  interrupt_agent: (p) => c.interrupt(text(p, 'id')),
+  start_agent: (p) => c.start({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'folder'), ...optional(p, 'project'), ...optional(p, 'agent'), ...optional(p, 'task'), ...list(p, 'after'), ...(p.kanvas_task === undefined ? {} : { kanvasTask: text(p, 'kanvas_task') }) }),
+  start_next: (p) => c.startPlanned(text(p, 'id'), optional(p, 'note').note),
+  wait_for_agents: (p) => c.wait(p.ids === undefined ? undefined : texts(p, 'ids'), number(p, 'minutes'), gone),
+  report_project: (p) => c.report({ headline: text(p, 'headline'), status: text(p, 'status'), ...optional(p, 'project'), ...(p.watch === undefined ? {} : { watch: texts(p, 'watch') }), ...(p.next === undefined ? {} : { next: texts(p, 'next') }) }),
+});
+
+/** And those of any other agent. */
+const helps = (h: Helper): Record<string, Method> => ({
+  next_agents: () => h.list(),
+  start_next: (p) => h.start({ ...optional(p, 'id'), ...optional(p, 'note') }),
+  start_agent: (p) => h.create({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'agent'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'note'), ...flag(p, 'now') }),
+});
+
+export interface ServerOptions {
+  port: number;
+  token: string;
+  web?: string;
+  /** Asks the person at this Mac whether a browser that shows this number may come in. Fails if it cannot ask. */
+  ask?: (number: string) => Promise<boolean>;
+  network?: Pick<NetworkOptions, 'listen' | 'names'> & { port?: number };
+}
+/** After a refusal. Nobody should be asked until they give in. */
+const pause = 20_000;
+
+/**
+ * This Mac only; for others there is network.ts. Any web page can reach a local
+ * port, so three checks: the token, the Host header (DNS rebinding) and the Origin
+ * header.
+ *
+ * A browser gets the token by trading in a code that works once, or after a person
+ * at this Mac let it in. An agent can reach this port too, so just being here is not
+ * enough: it could give itself permissions. The token is kept in local storage and
+ * not in a cookie, because cookies are sent to every port on this machine, including
+ * servers that an agent may have started.
+ */
+export async function serve(hub: Hub, o: ServerOptions): Promise<Server> {
+  /** Unused login codes and when they expire. */
+  const codes = new Map<string, number>();
+  const server = http.createServer((req, res) => void answerHttp(req, res).catch(() => reply(res, 400, {})));
+  let asking = false, refusedAt = 0;
+  const body = async (req: IncomingMessage) => {
+    let text = '';
+    for await (const chunk of req) if ((text += chunk).length > 1000) throw new BadRequest('Too long.');
+    return JSON.parse(text);
+  };
+
+  async function answerHttp(req: IncomingMessage, res: ServerResponse) {
+    // One address for the page, because a browser keeps by address what lets it in. This Mac takes its own name on the network for itself.
+    if (req.url === '/' && req.method === 'GET' && [`^localhost:${port()}$`, `^[a-z0-9-]+\\.local:${port()}$`].some((h) => new RegExp(h, 'i').test(req.headers.host ?? ''))) return void res.writeHead(302, { location: `http://127.0.0.1:${port()}/` }).end();
+    if (!localHost(req)) return reply(res, 403, {});
+    if (req.url === '/health') return reply(res, 200, { app: 'agent-control-centre' });
+    if (req.url === '/login' && req.method === 'POST') {
+      if (!sameOrigin(req)) return reply(res, 403, {});
+      const { code } = await body(req), expires = codes.get(code) ?? 0;
+      codes.delete(code);
+      return expires > Date.now() ? reply(res, 200, { token: o.token }) : reply(res, 401, {});
+    }
+    if (req.url === '/ask' && req.method === 'POST') {
+      if (!sameOrigin(req)) return reply(res, 403, {});
+      const { number } = await body(req);
+      if (!o.ask || !/^\d{4}$/.test(number)) return reply(res, 404, {});
+      if (asking || Date.now() - refusedAt < pause) return reply(res, 429, {});
+      asking = true;
+      const yes = await o.ask(number).catch((e: Error) => void console.error(e.message)).finally(() => (asking = false));
+      if (yes === undefined) return reply(res, 500, {});
+      if (!yes) refusedAt = Date.now();
+      return yes ? reply(res, 200, { token: o.token }) : reply(res, 403, {});
+    }
+    return sendPage(req, res, o.web);
+  }
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024, handleProtocols: () => 'acc' });
+  const port = () => (server.address() as AddressInfo).port;
+  const localHost = (req: IncomingMessage) => [`127.0.0.1:${port()}`, `localhost:${port()}`].includes(req.headers.host ?? '');
+  const sameOrigin = (req: IncomingMessage) => [`http://127.0.0.1:${port()}`, `http://localhost:${port()}`].includes(req.headers.origin ?? '');
+  const expected = Buffer.from(o.token);
+  /** The user, or an agent with the key that it got. */
+  const who = (req: IncomingMessage): 'user' | Promise<Control | Helper> | null => {
+    if (!localHost(req) || (req.headers.origin && !sameOrigin(req))) return null;
+    // Browsers cannot set headers on a WebSocket, so theirs comes as a second protocol name.
+    const token = req.headers.authorization?.replace(/^Bearer /, '') ?? req.headers['sec-websocket-protocol']?.split(/, ?/)[1] ?? '', given = Buffer.from(token);
+    return given.length === expected.length && timingSafeEqual(given, expected) ? 'user' : hub.control(token);
+  };
+
+  let ready!: () => void;
+  const whenReady = new Promise<void>((r) => (ready = r));
+  const common = methods(hub);
+  const network = () => net;
+  const api: Record<string, Method> = {
+    ...common,
+    // Who comes in from the network is decided at this Mac alone.
+    network: async (p) => {
+      if (typeof p.on !== 'boolean') throw new BadRequest('"on" must be true or false.');
+      await (p.on ? network().open() : network().close());
+      hub.set({ network: p.on });
+    },
+    invite: () => network().invite(),
+    remove_device: (p) => hub.removeDevice(text(p, 'id')),
+    login_link: () => {
+      const code = randomBytes(24).toString('base64url');
+      codes.set(code, Date.now() + 60_000);
+      return { url: `http://127.0.0.1:${port()}/#login=${code}` };
+    },
+  };
+
+  server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {});
+    if (req.url !== '/ws') return refuse(socket);
+    // Accept only once ready: a message sent before anyone listens would be lost.
+    void whenReady.then(() => {
+      const from = who(req);
+      if (!from) return refuse(socket);
+      wss.handleUpgrade(req, socket, head, from === 'user' ? (ws) => (ws.on('error', () => ws.terminate()), talk(ws, hub, api, plain)) : (ws) => agent(ws, from));
+    });
+  });
+  const refuse = (socket: Duplex) => void socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+
+  /** Only answers calls: it is not told what happens elsewhere. */
+  function agent(ws: WebSocket, control: Promise<Control | Helper>) {
+    const gone = new AbortController();
+    ws.on('close', () => gone.abort());
+    ws.on('error', () => ws.terminate());
+    ws.on('message', async (data) => {
+      let id: unknown = null;
+      const send = (m: object) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m));
+      try {
+        const m = JSON.parse(data.toString()), c = await control, all = c instanceof Control ? controls(c, gone.signal) : helps(c);
+        id = m.id ?? null;
+        if (!Object.hasOwn(all, m.method)) throw new BadRequest(`Not available to an agent: ${m.method}`);
+        send({ id, result: (await all[m.method]!(m.params ?? {})) ?? null });
+      } catch (e) {
+        send({ id, error: { code: (e as { code?: string }).code ?? 'failed', message: (e as Error).message } });
+      }
+    });
+  }
+
+  await new Promise<void>((res, rej) => server.once('error', rej).listen(o.port, '127.0.0.1', res));
+  const net = new Network(hub, { api: common, ...(o.web ? { web: o.web } : {}), ...o.network, port: o.network?.port ?? port() });
+  return {
+    port: port(),
+    ready: () => {
+      ready();
+      // The app is more important than its door to the network.
+      if (hub.settings.network) void net.open().catch((e: Error) => console.error(e.message));
+    },
+    network: net,
+    close: async () => {
+      await net.close();
+      for (const c of wss.clients) c.terminate();
+      await new Promise<void>((r) => server.close(() => r()));
+    },
+  };
+}

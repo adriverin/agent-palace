@@ -1,0 +1,297 @@
+import fs from 'node:fs';
+import { defaults, type Brief, type Settings } from './briefs.ts';
+import type { TaskRef } from './kanvas.ts';
+import { DatabaseSync } from 'node:sqlite';
+import { newSession, type Answer, type InboxItem, type Session } from '@acc/core';
+
+// Metadata only. Conversations stay with the provider; what is kept of them is
+// one line of recent activity and the last open question.
+export const migrations = [
+  `CREATE TABLE sessions (
+     key TEXT PRIMARY KEY, adapter_id TEXT NOT NULL, native_id TEXT NOT NULL, origin TEXT NOT NULL,
+     name TEXT NOT NULL, renamed INTEGER NOT NULL, project TEXT NOT NULL, cwd TEXT NOT NULL, branch TEXT NOT NULL,
+     task TEXT NOT NULL, task_state TEXT NOT NULL, model TEXT NOT NULL, approvals TEXT NOT NULL,
+     activity TEXT NOT NULL, last_turn TEXT NOT NULL, question TEXT NOT NULL,
+     attached INTEGER NOT NULL, busy INTEGER NOT NULL, created_at INTEGER NOT NULL, last_event_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE TABLE inbox_items (
+     key TEXT PRIMARY KEY, session_key TEXT NOT NULL REFERENCES sessions(key) ON DELETE CASCADE, kind TEXT NOT NULL,
+     title TEXT NOT NULL, detail TEXT NOT NULL, opened_at INTEGER NOT NULL, closed_at INTEGER, closed_reason TEXT
+   ) STRICT;
+   CREATE INDEX open_items ON inbox_items(session_key) WHERE closed_at IS NULL;
+   CREATE TABLE decisions (
+     id INTEGER PRIMARY KEY, at INTEGER NOT NULL, session_key TEXT NOT NULL, request_id TEXT NOT NULL,
+     title TEXT NOT NULL, detail TEXT NOT NULL, answer TEXT NOT NULL
+   ) STRICT;`,
+  `CREATE TABLE layout (session_key TEXT PRIMARY KEY REFERENCES sessions(key) ON DELETE CASCADE, x REAL NOT NULL, y REAL NOT NULL) STRICT;
+   CREATE TABLE links (
+     from_key TEXT NOT NULL REFERENCES sessions(key) ON DELETE CASCADE, to_key TEXT NOT NULL REFERENCES sessions(key) ON DELETE CASCADE,
+     kind TEXT NOT NULL, PRIMARY KEY (from_key, to_key)
+   ) STRICT;`,
+  // The Kanvas task a session works on (empty: none), and the one its own commands named last.
+  `CREATE TABLE board_tasks (
+     session_key TEXT PRIMARY KEY REFERENCES sessions(key) ON DELETE CASCADE,
+     board TEXT NOT NULL, task_id TEXT NOT NULL, named TEXT NOT NULL
+   ) STRICT;`,
+  // Cards became larger, so everything on the canvas moves apart by as much.
+  `ALTER TABLE sessions ADD COLUMN prompt TEXT NOT NULL DEFAULT '';
+   ALTER TABLE sessions ADD COLUMN said TEXT NOT NULL DEFAULT '';
+   ALTER TABLE sessions ADD COLUMN plan TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE decisions ADD COLUMN decided_by TEXT NOT NULL DEFAULT '';
+   CREATE TABLE orchestrators (session_key TEXT PRIMARY KEY REFERENCES sessions(key) ON DELETE CASCADE, directs TEXT NOT NULL, ticket TEXT NOT NULL) STRICT;
+   CREATE TABLE briefs (subject TEXT PRIMARY KEY, body TEXT NOT NULL, made_at INTEGER NOT NULL, made_by TEXT NOT NULL) STRICT;
+   CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+   UPDATE layout SET x = round(x * 304 / 272 / 16) * 16, y = round(y * 208 / 160 / 16) * 16;`,
+  // The task of a session becomes the name of a task of its project, which several can share.
+  // Until now Claude was started without a mode and asked about everything, which nobody had chosen.
+  `CREATE TABLE tasks (project TEXT NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL, x REAL, y REAL, PRIMARY KEY (project, name)) STRICT;
+   INSERT INTO tasks (project, name, created_at) SELECT project, task, min(created_at) FROM sessions WHERE task != '' AND key NOT IN (SELECT session_key FROM orchestrators) GROUP BY project, task;
+   CREATE TABLE devices (id TEXT PRIMARY KEY, key TEXT NOT NULL, name TEXT NOT NULL, added_at INTEGER NOT NULL, seen_at INTEGER NOT NULL) STRICT;
+   UPDATE sessions SET approvals = 'unknown' WHERE approvals = 'user' AND adapter_id LIKE 'claude%';`,
+  // Agents can be planned, and a link can start one. Places and links therefore also belong to
+  // things that are not sessions. Cards move apart, so that a line between two can be seen.
+  `CREATE TABLE places (key TEXT PRIMARY KEY, x REAL NOT NULL, y REAL NOT NULL) STRICT;
+   INSERT INTO places SELECT session_key, round(x * 336 / 304 / 16) * 16, y FROM layout;
+   DROP TABLE layout;
+   ALTER TABLE places RENAME TO layout;
+   UPDATE tasks SET x = round(x * 336 / 304 / 16) * 16;
+   CREATE TABLE lines (
+     from_key TEXT NOT NULL, to_key TEXT NOT NULL, kind TEXT NOT NULL, since INTEGER NOT NULL DEFAULT 0, done_at INTEGER NOT NULL DEFAULT 0,
+     prompt TEXT NOT NULL DEFAULT '', pass_on INTEGER NOT NULL DEFAULT 0, released INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',
+     PRIMARY KEY (from_key, to_key)
+   ) STRICT;
+   INSERT INTO lines (from_key, to_key, kind) SELECT from_key, to_key, kind FROM links;
+   DROP TABLE links;
+   ALTER TABLE lines RENAME TO links;
+   CREATE TABLE planned (key TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT;
+   CREATE TABLE tickets (session_key TEXT PRIMARY KEY REFERENCES sessions(key) ON DELETE CASCADE, ticket TEXT NOT NULL) STRICT;
+   ALTER TABLE sessions ADD COLUMN started_by TEXT NOT NULL DEFAULT '';`,
+  // A task can say what it is about. Cards became higher, to hold two short sentences.
+  `ALTER TABLE tasks ADD COLUMN about TEXT NOT NULL DEFAULT '';
+   UPDATE layout SET y = round(y * 240 / 208 / 16) * 16;
+   UPDATE tasks SET y = round(y * 240 / 208 / 16) * 16;`,
+  // A conversation can go on with another agent. Its key stays, so the key no longer says who has it.
+  `ALTER TABLE sessions ADD COLUMN earlier TEXT NOT NULL DEFAULT '[]';`,
+];
+
+/** Something to get done in a project. Sessions belong to it by its name. */
+export interface Task {
+  project: string;
+  name: string;
+  /** What it is about, in the words of the user. Can be empty. */
+  about: string;
+  createdAt: number;
+  /** Where it is on the canvas while no agent works on it. */
+  x?: number;
+  y?: number;
+}
+/** A phone or another computer that may connect over the network. */
+export interface Device {
+  id: string;
+  name: string;
+  addedAt: number;
+  seenAt: number;
+}
+
+/** Where the user put a card on the canvas. */
+export interface Position {
+  key: string;
+  x: number;
+  y: number;
+}
+/**
+ * `copy`: the second session continues from a copy of the first. `lead`: the first one
+ * is an orchestrator that directed the second. `link`: drawn by the user before links
+ * did anything. `then`: when the first has finished, the second gets its prompt.
+ */
+export interface Link {
+  /** A session, a planned agent or, for `then`, a whole task. */
+  from: string;
+  /** A session or a planned agent. */
+  to: string;
+  kind: 'copy' | 'link' | 'lead' | 'then';
+  /** The rest is for `then`. What finished before this does not count. */
+  since?: number;
+  /** When it took effect. That happens once. */
+  doneAt?: number;
+  /** What an agent that runs already is told. A planned one has its own prompt. */
+  prompt?: string;
+  /** Tell it what the first one said last. */
+  passOn?: boolean;
+  /** The first agent itself gave the word, so a question in its last answer does not hold up the next. */
+  released?: boolean;
+  /** What the first agent wants the second one to know. */
+  note?: string;
+  /** Why it did not take effect, though it was time. */
+  error?: string;
+}
+
+/** An agent that has not been started. There is no process and no conversation yet. */
+export interface Planned {
+  key: string;
+  adapterId: string;
+  cwd: string;
+  project: string;
+  task: string;
+  name: string;
+  prompt: string;
+  model: string;
+  approvals: 'native' | 'ask' | 'automatic';
+  /** When those before it have finished: by itself, after the user agreed, or if the agent before it says so. */
+  starts: 'itself' | 'ok' | 'agent';
+  /** Tell it what those before it said last. */
+  passOn: boolean;
+  createdAt: number;
+  /** The agent that planned it of its own accord. Empty for the user. */
+  by: string;
+  /**
+   * `waiting`: for others. `ready`: for the user. `deciding`: the agent before it was
+   * asked. `declined`: that one did not start it. `failed`: see `error`.
+   */
+  state: 'waiting' | 'ready' | 'deciding' | 'declined' | 'starting' | 'failed';
+  error: string;
+  /** For `deciding`: who was asked, and when. */
+  asked?: { key: string; at: number };
+}
+
+const isBusy = (s: Session) => s.connection === 'live' && s.attached && (s.execution === 'working' || s.requests.length > 0);
+
+function toRow(s: Session) {
+  return {
+    key: s.key, adapter_id: s.adapterId, native_id: s.nativeId, origin: s.origin, name: s.name, renamed: Number(s.renamed), project: s.project, cwd: s.cwd,
+    branch: s.branch, task: s.task, task_state: s.taskState, model: s.model, approvals: s.approvals, activity: s.activity, prompt: s.prompt, said: s.said, plan: JSON.stringify(s.plan),
+    last_turn: JSON.stringify(s.lastTurn), question: JSON.stringify(s.question), attached: Number(s.attached), busy: Number(isBusy(s)),
+    created_at: s.createdAt, last_event_at: s.lastEventAt, started_by: s.startedBy, earlier: JSON.stringify(s.earlier),
+  };
+}
+
+/** Nothing is known about the state of a session until an adapter reports it. */
+function fromRow(r: any): Session {
+  return {
+    ...newSession(r.adapter_id, r.native_id, r.origin, r.created_at), key: r.key, earlier: JSON.parse(r.earlier),
+    name: r.name, renamed: !!r.renamed, project: r.project, cwd: r.cwd, branch: r.branch, task: r.task, taskState: r.task_state, model: r.model,
+    approvals: r.approvals, activity: r.activity, prompt: r.prompt, said: r.said, plan: JSON.parse(r.plan), lastTurn: JSON.parse(r.last_turn), question: JSON.parse(r.question), since: r.last_event_at, lastEventAt: r.last_event_at, startedBy: r.started_by,
+  };
+}
+
+export class Store {
+  private db: DatabaseSync;
+  /** Last saved row per session, to skip writes that change nothing. */
+  private saved = new Map<string, string>();
+
+  constructor(file: string) {
+    this.db = new DatabaseSync(file);
+    if (file !== ':memory:') fs.chmodSync(file, 0o600);
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+    const version = (this.db.prepare('PRAGMA user_version').get() as any).user_version as number;
+    if (version > migrations.length) throw new Error(`${file} was written by a newer version of this app.`);
+    for (let v = version; v < migrations.length; v++) this.db.exec(`BEGIN; ${migrations[v]} PRAGMA user_version = ${v + 1}; COMMIT;`);
+  }
+
+  load() {
+    const rows = this.db.prepare('SELECT * FROM sessions').all() as any[];
+    const items = this.db.prepare('SELECT * FROM inbox_items WHERE closed_at IS NULL ORDER BY opened_at').all() as any[];
+    return {
+      sessions: rows.map(fromRow),
+      /** Sessions that were being followed, and those that were mid-task. */
+      attached: rows.filter((r) => r.attached).map((r) => r.key as string),
+      busy: rows.filter((r) => r.busy).map((r) => r.key as string),
+      layout: this.db.prepare('SELECT * FROM layout').all().map((r: any): Position => ({ key: r.key, x: r.x, y: r.y })),
+      links: this.db.prepare('SELECT * FROM links').all().map((r: any): Link => ({ from: r.from_key, to: r.to_key, kind: r.kind, ...(r.kind === 'then' ? { since: r.since, passOn: !!r.pass_on, ...(r.done_at ? { doneAt: r.done_at } : {}), ...(r.prompt ? { prompt: r.prompt } : {}), ...(r.released ? { released: true } : {}), ...(r.note ? { note: r.note } : {}), ...(r.error ? { error: r.error } : {}) } : {}) })),
+      planned: this.db.prepare('SELECT * FROM planned').all().map((r: any): Planned => ({ ...JSON.parse(r.body), key: r.key })),
+      tickets: this.db.prepare('SELECT * FROM tickets').all().map((r: any) => ({ key: r.session_key as string, ticket: r.ticket as string })),
+      boardTasks: this.db.prepare('SELECT * FROM board_tasks ORDER BY rowid').all().map((r: any) => ({ key: r.session_key as string, task: r.task_id ? { board: r.board, id: r.task_id } as TaskRef : null, named: r.named as string })),
+      orchestrators: this.db.prepare('SELECT * FROM orchestrators').all().map((r: any) => ({ key: r.session_key as string, directs: r.directs as string, ticket: r.ticket as string })),
+      briefs: this.db.prepare('SELECT * FROM briefs').all().map((r: any) => ({ subject: r.subject as string, brief: { body: JSON.parse(r.body), madeAt: r.made_at, by: r.made_by } as Brief })),
+      tasks: this.db.prepare('SELECT * FROM tasks').all().map((r: any): Task => ({ project: r.project, name: r.name, about: r.about, createdAt: r.created_at, ...(r.x === null || r.y === null ? {} : { x: r.x, y: r.y }) })),
+      devices: this.db.prepare('SELECT * FROM devices ORDER BY added_at').all().map((r: any): Device & { key: string } => ({ id: r.id, key: r.key, name: r.name, addedAt: r.added_at, seenAt: r.seen_at })),
+      settings: { ...defaults, ...Object.fromEntries(this.db.prepare('SELECT * FROM settings').all().map((r: any) => [r.name, JSON.parse(r.value)])) } as Settings,
+      inbox: items.map((r): InboxItem => ({ key: r.key, sessionKey: r.session_key, kind: r.kind, title: r.title, detail: r.detail, openedAt: r.opened_at })),
+    };
+  }
+
+  saveSession(s: Session) {
+    const row = toRow(s);
+    const { last_event_at: _, ...matters } = row;
+    const now = JSON.stringify(matters);
+    if (this.saved.get(s.key) === now) return;
+    const cols = Object.keys(row);
+    this.db.prepare(`INSERT INTO sessions (${cols}) VALUES (${cols.map((c) => ':' + c)}) ON CONFLICT(key) DO UPDATE SET ${cols.map((c) => `${c} = excluded.${c}`)}`).run(row);
+    this.saved.set(s.key, now);
+  }
+  openItem(i: InboxItem) {
+    this.db.prepare(`INSERT INTO inbox_items VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)
+      ON CONFLICT(key) DO UPDATE SET title = excluded.title, detail = excluded.detail, opened_at = excluded.opened_at, closed_at = NULL, closed_reason = NULL`)
+      .run(i.key, i.sessionKey, i.kind, i.title, i.detail, i.openedAt);
+  }
+  closeItem(key: string, reason: string) {
+    this.db.prepare('UPDATE inbox_items SET closed_at = ?, closed_reason = ? WHERE key = ?').run(Date.now(), reason, key);
+  }
+  logDecision(sessionKey: string, requestId: string, title: string, detail: string, answer: Answer, by = '') {
+    this.db.prepare('INSERT INTO decisions (at, session_key, request_id, title, detail, answer, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?)').run(Date.now(), sessionKey, requestId, title, detail, JSON.stringify(answer), by);
+  }
+  decisions(limit = 50) {
+    return this.db.prepare('SELECT * FROM decisions ORDER BY id DESC LIMIT ?').all(limit) as any[];
+  }
+  place(all: Position[]) {
+    const save = this.db.prepare('INSERT INTO layout VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET x = excluded.x, y = excluded.y');
+    this.db.exec('BEGIN');
+    for (const p of all) save.run(p.key, p.x, p.y);
+    this.db.exec('COMMIT');
+  }
+  unplace(key: string) {
+    this.db.prepare('DELETE FROM layout WHERE key = ?').run(key);
+  }
+  link(l: Link) {
+    this.db.prepare('INSERT OR REPLACE INTO links (from_key, to_key, kind, since, done_at, prompt, pass_on, released, note, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(l.from, l.to, l.kind, l.since ?? 0, l.doneAt ?? 0, l.prompt ?? '', Number(l.passOn ?? false), Number(l.released ?? false), l.note ?? '', l.error ?? '');
+  }
+  unlink(from: string, to: string) {
+    this.db.prepare('DELETE FROM links WHERE from_key = ? AND to_key = ?').run(from, to);
+  }
+  setBoardTask(key: string, t: TaskRef | null, named: string) {
+    this.db.prepare('DELETE FROM board_tasks WHERE session_key = ?').run(key);
+    if (t || named) this.db.prepare('INSERT INTO board_tasks VALUES (?, ?, ?, ?)').run(key, t?.board ?? '', t?.id ?? '', named);
+  }
+  setOrchestrator(key: string, directs: string, ticket: string) {
+    this.db.prepare('INSERT INTO orchestrators VALUES (?, ?, ?)').run(key, directs, ticket);
+  }
+  savePlanned({ key, ...body }: Planned) {
+    this.db.prepare('INSERT INTO planned VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET body = excluded.body').run(key, JSON.stringify(body));
+  }
+  removePlanned(key: string) {
+    this.db.prepare('DELETE FROM planned WHERE key = ?').run(key);
+    this.unplace(key);
+  }
+  setTicket(key: string, ticket: string) {
+    this.db.prepare('INSERT INTO tickets VALUES (?, ?) ON CONFLICT(session_key) DO UPDATE SET ticket = excluded.ticket').run(key, ticket);
+  }
+  saveTask(t: Task) {
+    this.db.prepare('INSERT INTO tasks (project, name, about, created_at, x, y) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(project, name) DO UPDATE SET about = excluded.about, x = excluded.x, y = excluded.y').run(t.project, t.name, t.about, t.createdAt, t.x ?? null, t.y ?? null);
+  }
+  removeTask(t: Task) {
+    this.db.prepare('DELETE FROM tasks WHERE project = ? AND name = ?').run(t.project, t.name);
+  }
+  saveDevice(d: Device & { key: string }) {
+    this.db.prepare('INSERT INTO devices VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen_at = excluded.seen_at').run(d.id, d.key, d.name, d.addedAt, d.seenAt);
+  }
+  removeDevice(id: string) {
+    this.db.prepare('DELETE FROM devices WHERE id = ?').run(id);
+  }
+  setBrief(subject: string, b: Brief) {
+    this.db.prepare('INSERT INTO briefs VALUES (?, ?, ?, ?) ON CONFLICT(subject) DO UPDATE SET body = excluded.body, made_at = excluded.made_at, made_by = excluded.made_by').run(subject, JSON.stringify(b.body), b.madeAt, b.by);
+  }
+  saveSettings(s: Settings) {
+    for (const [name, value] of Object.entries(s)) this.db.prepare('INSERT INTO settings VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value').run(name, JSON.stringify(value));
+  }
+  forget(key: string) {
+    this.db.prepare('DELETE FROM briefs WHERE subject = ?').run(key);
+    this.db.prepare('DELETE FROM sessions WHERE key = ?').run(key);
+    this.db.prepare('DELETE FROM links WHERE from_key = ? OR to_key = ?').run(key, key);
+    this.unplace(key);
+    this.saved.delete(key);
+  }
+  close() {
+    this.db.close();
+  }
+}

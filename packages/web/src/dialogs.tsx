@@ -1,0 +1,221 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import type { Settings } from '@acc/daemon/hub';
+import { IconButton, Problem, useActs, useAction, useNow, useStore } from './bits.tsx';
+import { connection, here } from './connection.ts';
+import { Avatar, Hub, icons, Kind } from './icons.tsx';
+import { shortly } from './limits.tsx';
+import { agentName, busy as atWork, duration, projectFolders, visible } from './model.ts';
+
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => ref.current?.showModal(), []);
+  return (
+    <dialog ref={ref} onClose={onClose} aria-label={title} onClick={(e) => e.target === ref.current && ref.current.close()}>
+      <div className="body">
+        <div className="row"><h2>{title}</h2><span className="spring" /><IconButton label="Close" onClick={() => ref.current?.close()}>{icons.close}</IconButton></div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+export function AgentChoice({ value, onChange, only }: { value: string; onChange: (id: string) => void; only?: string[] }) {
+  const { adapters } = useStore(), now = useNow(), id = useId();
+  return (
+    <fieldset className="kinds">
+      <legend>Agent</legend>
+      {adapters.filter((a) => !only || only.includes(a.id)).map((a) => {
+        const plan = a.health.ok ? shortly(a.usage, now) : '';
+        return (
+          <label key={a.id} title={a.health.ok ? '' : a.health.note}>
+            <input type="radio" name="agent" checked={value === a.id} disabled={!a.health.ok} onChange={() => onChange(a.id)} aria-label={agentName(a.id)} {...(plan ? { 'aria-describedby': `${id}-${a.id}` } : {})} />
+            <Kind id={a.id} /><span>{agentName(a.id)}{plan && <small id={`${id}-${a.id}`}>{plan.charAt(0).toUpperCase() + plan.slice(1)}</small>}</span>
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}
+
+/** The one used last, if it is available. */
+export function useAgent() {
+  const { adapters } = useStore();
+  const last = localStorage.getItem('acc-agent');
+  const [id, set] = useState(() => (adapters.find((a) => a.id === last && a.health.ok) ?? adapters.find((a) => a.health.ok))?.id ?? '');
+  return [id, (v: string) => { localStorage.setItem('acc-agent', v); set(v); }] as const;
+}
+
+interface Past {
+  key: string;
+  name?: string;
+  cwd?: string;
+  updatedAt?: number;
+}
+
+export function PastConversations({ onClose }: { onClose: () => void }) {
+  const { open } = useActs();
+  const [agent, setAgent] = useAgent();
+  const [list, setList] = useState<Past[] | null>(null);
+  const [query, setQuery] = useState('');
+  const [problem, setProblem] = useState('');
+  const { run, busy, error } = useAction();
+  const now = useNow();
+  useEffect(() => {
+    let current = true;
+    setList(null);
+    setProblem('');
+    connection.call('stored', { adapter: agent, limit: 300 }).then((l) => current && setList(l), (e: Error) => current && setProblem(e.message));
+    return () => void (current = false);
+  }, [agent]);
+  const words = query.toLowerCase().split(/\s+/);
+  const shown = list?.filter((p) => words.every((w) => `${p.name} ${p.cwd}`.toLowerCase().includes(w))) ?? [];
+  return (
+    <Dialog title="Past conversations" onClose={onClose}>
+      <AgentChoice value={agent} onChange={setAgent} />
+      <input type="search" autoFocus placeholder="Search by title or folder" aria-label="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <Problem>{problem || error}</Problem>
+      <ul className="past">
+        {!list && !problem && <li className="empty">Loading.</li>}
+        {list && !shown.length && <li className="empty">Nothing found.</li>}
+        {shown.slice(0, 100).map((p) => (
+          <li key={p.key}>
+            <button disabled={busy} onClick={() => void run(async () => { await connection.call('track', { key: p.key }); onClose(); open(p.key); })}>
+              <strong>{p.name || 'Untitled'}</strong><span>{p.cwd}{p.updatedAt ? `, ${duration(now - p.updatedAt)} ago` : ''}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="why">Opening one shows its messages. It only starts running when you send a prompt.</p>
+    </Dialog>
+  );
+}
+
+/** Makes a task or changes one: its name, and who works on it. On a phone this is the way to move agents. */
+export function TaskSheet({ project, name: was, onClose }: { project: string; /** Empty for a new one. */ name: string; onClose: () => void }) {
+  const { sessions, tasks } = useStore();
+  const [name, setName] = useState(was), [about, setAbout] = useState(() => tasks.find((t) => t.project === project && t.name === was)?.about ?? '');
+  const { run, busy, error } = useAction();
+  const agents = [...sessions.values()].map((i) => i.session).filter((s) => s.directs === null && s.project === project && (visible(s, 'open', '') || (was && s.task === was && s.taskState !== 'done'))).sort((a, b) => Number(!!a.task) - Number(!!b.task) || a.name.localeCompare(b.name));
+  /** Only what the user changed, so that nothing else is undone that happens meanwhile. */
+  const [changed, setChanged] = useState<Record<string, boolean>>({});
+  const on = agents.filter((s) => was && s.task === was);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const { name: now } = await (!was ? connection.call('add_task', { project, name, about }) : connection.call('rename_task', { project, name: was, to: name, about }));
+      for (const [key, joins] of Object.entries(changed)) if (joins !== on.some((s) => s.key === key)) await connection.call('edit', { key, task: joins ? now : '' });
+      onClose();
+    });
+  };
+  const finish = () => void run(async () => { for (const s of on) await connection.call('edit', { key: s.key, taskState: 'done' }); onClose(); });
+  return (
+    <Dialog title={was ? 'Task' : 'New task'} onClose={onClose}>
+      <form onSubmit={submit}>
+        <label className="big">What is to be done?<input type="text" required autoFocus={!was} placeholder="For example: release 2.4" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label><span>Description <small>optional</small></span><textarea rows={4} placeholder="What matters, and when it is done. It stands on the card of the task." value={about} onChange={(e) => setAbout(e.target.value)} /></label>
+        {agents.length > 0 && (
+          <fieldset className="members">
+            <legend>Who works on it?</legend>
+            <ul>{agents.map((s) => (
+              <li key={s.key}><label><Avatar session={s} size={26} /><span>{s.name || 'Untitled'}{s.task && s.task !== was && <small>now on {s.task}</small>}</span><input type="checkbox" checked={changed[s.key] ?? (!!was && s.task === was)} onChange={(e) => setChanged({ ...changed, [s.key]: e.target.checked })} /></label></li>
+            ))}</ul>
+          </fieldset>
+        )}
+        {on.some(atWork) && <p className="why">{on.filter(atWork).map((s) => s.name || 'Untitled').join(', ')} still at work. Marked as done, the task stays until that has stopped.</p>}
+        <Problem>{error}</Problem>
+        <div className="buttons end">
+          {was && <button type="button" disabled={busy} title="Its agents stay in the project" onClick={() => void run(async () => { await connection.call('remove_task', { project, name: was }); onClose(); })}>Remove task</button>}
+          {on.length > 0 && <button type="button" disabled={busy} title="Marks its agents as done, which takes it off the canvas" onClick={finish}>Mark as done</button>}
+          <span className="spring" />
+          <button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy}>{was ? 'Save' : 'Create'}</button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Starts an agent that directs the others. */
+export function LeadSheet({ directs: first, prompt: begun, onClose }: { directs: string; prompt: string; onClose: () => void }) {
+  const { sessions } = useStore(), { open } = useActs();
+  const [agent, setAgent] = useAgent();
+  const [directs, setDirects] = useState(first);
+  const [prompt, setPrompt] = useState(begun);
+  const { run, busy, error } = useAction();
+  const projects = [...new Set([...projectFolders([...sessions.values()].filter((i) => visible(i.session, 'open', ''))).map((r) => r.project), first])].filter(Boolean);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const { key } = await connection.call('launch', { adapter: agent, cwd: '', directs, ...(prompt.trim() ? { prompt } : {}) });
+      onClose();
+      open(key);
+    });
+  };
+  return (
+    <Dialog title="Start an orchestrator" onClose={onClose}>
+      <form onSubmit={submit}>
+        <div className="intro">
+          <Hub size={52} />
+          <ul>
+            <li>{icons.check}It follows your agents, gives them work, answers their questions and can start more of them.</li>
+            <li>{icons.check}It keeps the project summary up to date and tells you when it needs a decision.</li>
+            <li>{icons.close}It can never give a permission. Those requests still come to you.</li>
+          </ul>
+        </div>
+        <AgentChoice value={agent} onChange={setAgent} />
+        <fieldset className="chips">
+          <legend>Directs</legend>
+          {['', ...projects].map((p) => <button key={p} type="button" aria-pressed={directs === p} onClick={() => setDirects(p)}>{p || 'All projects'}</button>)}
+        </fieldset>
+        <label className="big">What do you want done?<textarea rows={4} autoFocus placeholder="For example: finish the release. Split the work between the agents and check the result." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
+        <p className="why">It is an agent of its own, so it uses your plan like the others.</p>
+        <Problem>{error}</Problem>
+        <div className="buttons end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !agent}>{busy ? 'Starting' : 'Start'}</button></div>
+      </form>
+    </Dialog>
+  );
+}
+
+const noticeKey = 'acc-notify';
+/** Browsers show none for pages that came without HTTPS, except on the Mac itself. */
+const canNotify = () => isSecureContext && 'Notification' in window;
+export const wantsNotice = () => canNotify() && localStorage.getItem(noticeKey) === 'on' && Notification.permission === 'granted';
+
+export const Switch = ({ label, note, on, busy, onChange }: { label: string; note?: string; on: boolean; busy?: boolean; onChange: (on: boolean) => void }) => (
+  <label className="switch"><span>{label}{note && <small>{note}</small>}</span><input type="checkbox" role="switch" checked={on} disabled={busy} onChange={(e) => onChange(e.target.checked)} /></label>
+);
+
+export function SettingsSheet({ onClose }: { onClose: () => void }) {
+  const { settings, adapters, cardProblem } = useStore();
+  const [notice, setNotice] = useState(wantsNotice);
+  const { run, busy, error, setError } = useAction();
+  /** Shown at once, and taken back if it could not be saved. */
+  const [wanted, setWanted] = useState<Partial<Settings>>({});
+  const now = { ...settings, ...wanted };
+  const set = (change: Partial<Settings>) => { setWanted(change); void run(() => connection.call('settings', change)).then(() => setWanted({})); };
+  const writers = adapters.filter((a) => a.summaries);
+  const toggle = async (on: boolean) => {
+    const allowed = on && (await Notification.requestPermission()) === 'granted';
+    localStorage.setItem(noticeKey, allowed ? 'on' : 'off');
+    setNotice(allowed);
+    setError(on && !allowed ? 'The browser does not allow notifications for this page. Allow them in its site settings.' : '');
+  };
+  return (
+    <Dialog title="Settings" onClose={onClose}>
+      <div className="settings">
+        {canNotify() && <Switch label="Notify me" note="When an agent needs you and this page is in the background." on={notice} onChange={(on) => void toggle(on)} />}
+        <Switch label="Short summaries on cards" note="One sentence on what you asked and one on what came of it, instead of the start of both texts. A small model writes them when you send a prompt, when the agent stops, and now and then in between. Each one uses a little of your plan." on={now.cardSummaries} busy={busy} onChange={(cardSummaries) => set({ cardSummaries })} />
+        {now.cardSummaries && cardProblem && <p className="why careful">The last one could not be written: {cardProblem} It is tried again after ten minutes.</p>}
+        <Switch label="Keep project summaries up to date" note="Writes them again when agents finish, for each project at most every 3 minutes. Each one uses a little of your plan." on={now.autoSummaries} busy={busy} onChange={(autoSummaries) => set({ autoSummaries })} />
+        <Switch label="Agents can start the next one" note="An agent can start the one that you planned after it, and one of its own if you ask it to. It never gets more rights than it has." on={now.handOver} busy={busy} onChange={(handOver) => set({ handOver })} />
+        <label className="switch"><span>Summaries are written by<small>Always a small model, which is sent the latest messages of the agent. With “Its own provider”, Claude writes about Claude and Codex about Codex.</small></span>
+          <select value={now.summariesBy} disabled={busy} onChange={(e) => set({ summariesBy: e.target.value })}>
+            <option value="">Its own provider</option>
+            {writers.map((a) => <option key={a.id} value={a.id}>{agentName(a.id)}{a.summaries !== agentName(a.id) ? `: ${a.summaries}` : ''}</option>)}
+          </select>
+        </label>
+        {!here && <div className="switch"><span>This device<small>It can come back with a new code from your Mac.</small></span><button type="button" onClick={() => void connection.leave()}>Disconnect</button></div>}
+      </div>
+      <Problem>{error}</Problem>
+    </Dialog>
+  );
+}

@@ -1,0 +1,97 @@
+// What the checks in Chrome share: scripted agents, a signed-in page and names for its parts.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { chromium, devices, type Locator, type Page } from 'playwright-core';
+import type { ProviderAdapter } from '@acc/core';
+import { Store, type ServerOptions } from '@acc/daemon';
+import { fill, startDemo } from './demo.ts';
+
+const at = process.argv.indexOf('--shots');
+const shots = at < 0 ? undefined : process.argv[at + 1];
+
+export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOptions['ask'] } = {}) {
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'acc-ui-')));
+  const file = path.join(folder, 'metadata.db');
+  const demo = await startDemo({ folder, store: new Store(file), settle: 150, ...o });
+  const keys = await fill(demo, folder);
+  const { port } = demo.server;
+  // A phone finds the Mac by its name on the network.
+  const browser = await chromium.launch({ channel: 'chrome', args: ['--host-resolver-rules=MAP my-mac.local 127.0.0.1'] });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+  context.setDefaultTimeout(4000);
+  const page = await context.newPage();
+  const problems: string[] = [], outside: string[] = [];
+  const listen = (p: Page) => {
+    p.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+    p.on('pageerror', (e) => problems.push(e.message));
+    p.on('request', (r) => { if (!['127.0.0.1', 'my-mac.local'].includes(new URL(r.url()).hostname)) outside.push(r.url()); });
+  };
+  listen(page);
+  const inbox = page.getByRole('region', { name: 'Inbox' }), agents = page.getByRole('region', { name: 'Agents' });
+  const projects = page.getByRole('navigation', { name: 'Projects' });
+  let failed = 0;
+  const all = {
+    folder, file, demo, keys, port, browser, page, listen, inbox, agents, panel: page.getByRole('complementary'),
+    entry: (text: string) => inbox.getByRole('listitem').filter({ hasText: text }),
+    card: (text: string) => agents.getByRole('button').filter({ hasText: text }),
+    seen: (l: Locator) => l.first().waitFor(),
+    gone: (l: Locator) => l.first().waitFor({ state: 'hidden' }),
+    shot: async (name: string) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); },
+    projects,
+    /** Goes to a project, or to all of them: in the list at the side, or in the one that drops down. */
+    async show(project = 'All projects', p = page) {
+      const list = p.getByRole('navigation', { name: 'Projects' });
+      if (!(await list.isVisible())) await p.getByRole('button', { name: /^Project: / }).click();
+      await list.getByRole('button', { name: new RegExp(`^${project}(,|$)`) }).click();
+    },
+    /** Canvas or list, for a project. */
+    view: async (v: 'Canvas' | 'List') => page.getByRole('group', { name: 'View' }).getByRole('button', { name: v }).click(),
+    filter: (name: string) => agents.getByRole('group', { name: 'Show' }).getByRole('button', { name: new RegExp(`^${name}`) }).click(),
+    dock: page.getByRole('form', { name: 'Message agents' }),
+    signIn: async () => page.goto((await (await demo.client()).call('login_link')).url),
+    /** A link that lets a phone in. */
+    async invite(): Promise<string> {
+      const mac = await demo.client();
+      if (!demo.hub.settings.network) await mac.call('network', { on: true });
+      return (await mac.call('invite')).links[0];
+    },
+    /** A phone that opened such a link. */
+    async phone(colorScheme: 'light' | 'dark' = 'light'): Promise<Page> {
+      const { defaultBrowserType: _, ...iphone } = devices['iPhone 14'];
+      const p = await (await browser.newContext({ ...iphone, colorScheme })).newPage();
+      p.setDefaultTimeout(4000);
+      listen(p);
+      await p.goto(await all.invite());
+      await p.getByRole('button', { name: /^Project: / }).waitFor();
+      return p;
+    },
+    async check(what: string, f: () => Promise<unknown>) {
+      try {
+        if ((await f()) === false) throw new Error('not as expected');
+        console.log(`ok   ${what}`);
+      } catch (e) {
+        failed++;
+        console.log(`FAIL ${what}\n       ${(e as Error).message.split('\n').slice(0, 14).join('\n       ')}`);
+      }
+    },
+    /** `expected`: errors in the console that a check causes on purpose. */
+    async quiet(expected?: RegExp) {
+      await all.check('no outside address was contacted', async () => { if (outside.length) throw new Error(outside.join()); });
+      await all.check('no errors in the browser console', async () => {
+        const real = problems.filter((p) => !expected?.test(p));
+        if (real.length) throw new Error(real.join('\n'));
+      });
+    },
+    async end(running = demo) {
+      await browser.close();
+      await running.hub.stop();
+      await running.server.close();
+      fs.rmSync(folder, { recursive: true, force: true });
+      console.log(failed ? `${failed} failed` : 'All passed');
+      process.exitCode = failed ? 1 : 0;
+      setTimeout(() => process.exit(), 1000).unref();
+    },
+  };
+  return all;
+}

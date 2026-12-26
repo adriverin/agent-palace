@@ -1,0 +1,73 @@
+import type { InboxItem } from '@acc/core';
+import { IconButton, Problem, useActs, useAction, useNow, useStore } from './bits.tsx';
+import { connection } from './connection.ts';
+import { Avatar, icons } from './icons.tsx';
+import { ago, agentName, compose, goOn, handing, onBoard, sortInbox, successors } from './model.ts';
+import { KanvasLink } from './board.tsx';
+import { NextButtons } from './next.tsx';
+import { Questions, Request } from './request.tsx';
+
+/** What waits for the user, and below it what has been finished. Not shown when there is neither. */
+export function Inbox() {
+  const { inbox } = useStore();
+  const { blocking, results } = sortInbox([...inbox.values()]);
+  const { run, busy } = useAction();
+  return (
+    <section className="inbox" aria-label="Inbox">
+      {blocking.length > 0 && <h2>Needs you <span className="count">{blocking.length}</span></h2>}
+      <ul aria-live="polite">{blocking.map((i) => <Entry key={i.key} item={i} />)}</ul>
+      {results.length > 0 && (
+        <>
+          <h2>Finished <span className="count quiet">{results.length}</span><button className="link" disabled={busy} onClick={() => void run(() => Promise.all(results.map((i) => connection.call('dismiss', { item: i.key }))))}>Clear all</button></h2>
+          <ul>{results.map((i) => <Entry key={i.key} item={i} />)}</ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Entry({ item: i }: { item: InboxItem }) {
+  const { sessions, boards, boardTasks, adapters } = useStore(), { open } = useActs();
+  const agent = sessions.get(i.sessionKey), session = agent?.session;
+  const on = i.key.endsWith('#board') ? onBoard(i.sessionKey, boards, boardTasks) : null;
+  const { run, busy, error } = useAction();
+  const now = useNow();
+  if (!session) return null;
+  const question = i.kind === 'question' && !i.request ? session.question : null;
+  // Asked in plain text, so the answer is a prompt, and not every agent takes prompts from here.
+  const answerable = compose(agent!).mode === 'send';
+  const asking = question ?? (i.request?.kind === 'question' ? i.request : null);
+  // Often the plan of this account is used up, and another one could go on at once.
+  const others = i.kind === 'failed' && session.cwd ? successors(session, adapters, now).filter((o) => !o.spent && handing(session, o).ok).slice(0, 3) : [];
+  return (
+    <li className={`entry ${i.kind}`}>
+      <div className="row">
+        <button className="from" onClick={() => open(i.sessionKey)} title="Open the conversation">
+          <Avatar session={session} size={32} />
+          <span className="who"><strong>{session.name || 'Untitled'}</strong><span>{[session.project, session.task, agentName(session.adapterId), ago(now - i.openedAt)].filter(Boolean).join(' · ')}</span></span>
+        </button>
+        {!i.request && <IconButton label="Dismiss" disabled={busy} onClick={() => void run(() => connection.call('dismiss', { item: i.key }))}>{icons.close}</IconButton>}
+      </div>
+      {!asking && i.kind !== 'finished' && <p className="what">{i.title}</p>}
+      {i.request ? <Request sessionKey={i.sessionKey} request={i.request} />
+        : question && !answerable ? <><p className="detail">{question.text}</p><p className="why">Answer it in its terminal, or open the conversation to continue here.</p></>
+        : question ? <Questions questions={[question]} busy={busy} error={error} onAnswer={(a) => run(() => connection.call('send', { key: i.sessionKey, text: a[question.id]!.join(', ') }))} />
+        : i.detail && <p className="detail">{i.detail}</p>}
+      {i.kind === 'next' && <NextButtons target={i.key.slice(i.key.indexOf('#next ') + 6)} from={i.sessionKey} />}
+      {others.length > 0 && (
+        <div className="buttons small">
+          {others.map((o) => <button key={o.id} disabled={busy} title={handing(session, o).note} onClick={() => void run(() => connection.call('continue_with', { key: i.sessionKey, adapter: o.id, text: goOn }))}>Continue with {o.name}</button>)}
+        </div>
+      )}
+      {on && <p className="why">Answer it on the board, or in the conversation.</p>}
+      {(i.kind === 'finished' || on) && (
+        <div className="buttons small">
+          {i.kind === 'finished' && <button disabled={busy} onClick={() => void run(() => connection.call('edit', { key: i.sessionKey, taskState: 'done' }))}>Mark as done</button>}
+          {i.kind === 'finished' && <button onClick={() => open(i.sessionKey, 'changes')}>See changes</button>}
+          {on && <KanvasLink on={on} />}
+        </div>
+      )}
+      {!question && <Problem>{error}</Problem>}
+    </li>
+  );
+}
