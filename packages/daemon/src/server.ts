@@ -181,7 +181,7 @@ export interface ServerOptions {
   ask?: (number: string) => Promise<boolean>;
   /** Lets the person at this Mac choose a folder in a window of the system. Null if they chose none. */
   choose?: (start: string, gone: AbortSignal) => Promise<string | null>;
-  network?: Pick<NetworkOptions, 'listen' | 'names'> & { port?: number };
+  network?: Pick<NetworkOptions, 'listen' | 'names' | 'awake'> & { port?: number };
 }
 /** After a refusal. Nobody should be asked until they give in. */
 const pause = 20_000;

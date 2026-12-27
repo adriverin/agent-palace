@@ -16,8 +16,8 @@ export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOption
   const demo = await startDemo({ folder, store: new Store(file), settle: 150, ...o });
   const keys = await fill(demo, folder);
   const { port } = demo.server;
-  // A phone finds the Mac by its name on the network.
-  const browser = await chromium.launch({ channel: 'chrome', args: ['--host-resolver-rules=MAP my-mac.local 127.0.0.1'] });
+  // A phone finds the Mac by its name on the network, or by the one that it has in Tailscale.
+  const browser = await chromium.launch({ channel: 'chrome', args: ['--host-resolver-rules=MAP my-mac.local 127.0.0.1, MAP my-mac.tailnet.example 127.0.0.1'] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
   context.setDefaultTimeout(4000);
   const page = await context.newPage();
@@ -25,7 +25,7 @@ export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOption
   const listen = (p: Page) => {
     p.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
     p.on('pageerror', (e) => problems.push(e.message));
-    p.on('request', (r) => { if (!['127.0.0.1', 'my-mac.local'].includes(new URL(r.url()).hostname)) outside.push(r.url()); });
+    p.on('request', (r) => { if (!['127.0.0.1', 'my-mac.local', 'my-mac.tailnet.example'].includes(new URL(r.url()).hostname)) outside.push(r.url()); });
   };
   listen(page);
   const inbox = page.getByRole('region', { name: 'Notifications' }), agents = page.getByRole('region', { name: 'Agents' });

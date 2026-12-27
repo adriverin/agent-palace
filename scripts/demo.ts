@@ -81,7 +81,7 @@ export async function startDemo(o: { port?: number; store?: Store; folder: strin
   free.close();
   const server = await serve(hub, { port: o.port ?? 0, token, web: process.env.ACC_WEB ?? path.resolve(import.meta.dirname, '../packages/web/dist'),
     // Only this Mac can reach it, also when it acts as if it was on a network.
-    network: o.network ?? { port, listen: '127.0.0.1', names: async () => ['my-mac.local', '127.0.0.1'] }, ...(o.ask ? { ask: o.ask } : {}), ...(o.choose ? { choose: o.choose } : {}) });
+    network: o.network ?? { port, listen: '127.0.0.1', names: async () => ({ near: ['my-mac.local', '127.0.0.1'], tailscale: ['my-mac.tailnet.example'] }) }, ...(o.ask ? { ask: o.ask } : {}), ...(o.choose ? { choose: o.choose } : {}) });
   await hub.start();
   if (!o.cards) hub.set({ cardSummaries: false });
   server.ready();

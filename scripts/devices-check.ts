@@ -75,7 +75,25 @@ try {
       const [code] = await new (window as unknown as { BarcodeDetector: new (o: object) => { detect(i: ImageBitmap): Promise<{ rawValue: string }[]> } }).BarcodeDetector({ formats: ['qr_code'] }).detect(image);
       return code?.rawValue ?? '';
     }, picture);
-    if (!/^http:\/\/my-mac\.local:\d+\/#pair=[\w-]+\.[\w-]+$/.test(link)) throw new Error(`the code says “${link}”`);
+    if (!/^http:\/\/my-mac\.tailnet\.example:\d+\/#pair=[\w-]+\.[\w-]+$/.test(link)) throw new Error(`the code says “${link}”`);
+    await sheet.getByRole('button', { name: 'On the same Wi-Fi' }).click();
+    await seen(sheet.getByText(/^http:\/\/my-mac\.local:\d+\/$/));
+    await shot(page, 'devices-3-wifi');
+    await sheet.getByRole('button', { name: 'Anywhere, with Tailscale' }).click();
+    await seen(sheet.getByText(/^http:\/\/my-mac\.tailnet\.example:\d+\/$/));
+  });
+  await check('phone: through Tailscale it gets in from elsewhere', async () => {
+    const q = await (await browser.newContext()).newPage();
+    d.listen(q);
+    await q.goto(link);
+    await seen(q.getByText('Release the shop package'));
+    await q.reload();
+    await seen(q.getByText('Release the shop package'));
+    await demo.hub.removeDevice([...demo.hub.devices.keys()][0]!);
+    await seen(q.getByText('This device is not connected yet.'));
+    // As after switching it off and on: the codes above are used or replaced.
+    await seen(sheet.getByRole('img', { name: 'Code to scan' }));
+    await q.close();
   });
   const p = await d.phone().catch((e: Error) => { throw new Error(`the phone did not get in: ${e.message}`); });
   const sent: string[] = [];

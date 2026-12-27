@@ -8,6 +8,7 @@ import WebSocket from 'ws';
 import { introduce, type Code } from '@acc/core/channel';
 import { FakeAdapter } from '@acc/core/testing';
 import { Client, Hub, serve, Store, type ServerOptions } from '../src/index.ts';
+import { isFor, namesIn } from '../src/network.ts';
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'acc-net-')));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -15,11 +16,12 @@ for (const [f, text] of [['index.html', '<html>'], ['app.js', '1'], ['app.css', 
 const closing: (() => unknown)[] = [];
 afterEach(async () => { for (const f of closing.splice(0).reverse()) await f(); });
 
+const network = { port: 0, listen: '127.0.0.1', names: async () => ({ near: ['mac.local', '127.0.0.1'], tailscale: ['mac.tailnet.example', '100.101.102.103'] }) };
 async function app(o: Partial<ServerOptions> = {}, file = ':memory:') {
   const store = new Store(file), hub = new Hub(store, [new FakeAdapter('fake')]);
   await hub.start();
   // Never on a real network: the tests must not be reachable from it.
-  const server = await serve(hub, { port: 0, token: 'secret', web: dir, network: { port: 0, listen: '127.0.0.1', names: async () => ['mac.local', '127.0.0.1'] }, ...o });
+  const server = await serve(hub, { port: 0, token: 'secret', web: dir, network, ...o });
   server.ready();
   const mac = await Client.connect({ port: server.port, token: 'secret' });
   const stop = async () => { mac.close(); await hub.stop(); await server.close(); };
@@ -62,6 +64,46 @@ test('the network is closed until the user opens it, and only this Mac can', asy
   await mac.call('network', { on: false });
   await assert.rejects(fetch(`http://${host}/`));
   assert.equal(hub.settings.network, false);
+});
+
+test('Tailscale: its names lead here too, and only addresses that it calls its own', async () => {
+  const { mac, server } = await app();
+  await mac.call('network', { on: true });
+  const { links, tailscale } = await mac.call('invite'), code = links[0].split('#')[1];
+  assert.deepEqual(tailscale, ['mac.tailnet.example', '100.101.102.103'].map((n) => `http://${n}:${server.network.port}/#${code}`), 'one code, whichever way the phone takes');
+  const { host } = parts(links[1]), as = await new Promise<number>((r) => http.get(`http://${host}/`, { headers: { host: `Mac.Tailnet.example:${server.network.port}` } }, (res) => (res.resume(), r(res.statusCode!))));
+  assert.equal(as, 200);
+
+  const names = { near: ['mac.local', '192.168.1.5'], tailscale: ['mac.tailnet.example', '100.101.102.103'] }, off = { ...names, tailscale: [] };
+  assert.equal(isFor('mac.tailnet.example:7420', '100.101.102.103', names, 7420), true);
+  assert.equal(isFor('100.101.102.103:7420', '::ffff:100.101.102.103', names, 7420), true);
+  assert.equal(isFor('evil.example:7420', '100.101.102.103', names, 7420), false);
+  assert.equal(isFor('mac.tailnet.example:80', '100.101.102.103', names, 7420), false);
+  // The same kind of address, but from an internet provider: strangers are behind it.
+  assert.equal(isFor('mac.local:7420', '100.70.1.2', names, 7420), false);
+  assert.equal(isFor('mac.local:7420', '100.101.102.103', off, 7420), false);
+  assert.equal(isFor('mac.local:7420', '192.168.1.5', off, 7420), true);
+});
+
+test('Tailscale: what it says about this Mac is read, whatever state it is in', () => {
+  const status = (o: object = {}) => JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'Mac.tailnet.example.', TailscaleIPs: ['100.101.102.103', 'fd7a:115c:a1e0::1234'] }, CurrentTailnet: { MagicDNSEnabled: true }, ...o });
+  assert.deepEqual(namesIn(status()), ['mac.tailnet.example', '100.101.102.103']);
+  assert.deepEqual(namesIn(status({ CurrentTailnet: { MagicDNSEnabled: false } })), ['100.101.102.103'], 'a name that nobody can look up is of no use');
+  for (const none of [status({ BackendState: 'Stopped' }), status({ BackendState: 'NeedsLogin', Self: null }), status({ Self: { TailscaleIPs: null } }), '', 'The Tailscale GUI failed to start']) assert.deepEqual(namesIn(none), []);
+});
+
+test('the Mac stays awake just as long as the door is open', async () => {
+  const told: string[] = [], { mac, stop } = await app({ network: { ...network, awake: () => (told.push('awake'), () => told.push('may sleep')) } });
+  assert.deepEqual(told, []);
+  await mac.call('network', { on: true });
+  await mac.call('network', { on: true });
+  assert.deepEqual(told, ['awake']);
+  await mac.call('network', { on: false });
+  assert.deepEqual(told, ['awake', 'may sleep']);
+  await mac.call('network', { on: true });
+  await stop();
+  closing.pop();
+  assert.deepEqual(told, ['awake', 'may sleep', 'awake', 'may sleep']);
 });
 
 test('a phone is let in by a code that works once, and everything it says and hears is sealed', async () => {

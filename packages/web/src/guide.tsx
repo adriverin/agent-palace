@@ -32,7 +32,7 @@ export function Guide({ onClose }: { onClose: () => void }) {
             <Point icon={icons.past} title="Change the agent.">Is the limit of one account reached? Choose under the prompt who goes on with the conversation.</Point>
             <Point icon={icons.sparkle} title="Catch up.">Each card says in a sentence what you asked and what came of it. In a project, the line {here ? 'in the bar at the top' : 'above the agents'} opens its summary, how it got here, and what was done and committed day by day. A small model writes the summaries.</Point>
             <Point icon={<Hub size={18} />} title="Delegate.">An orchestrator directs the others for you. It can never give a permission.</Point>
-            {here && <Point icon={icons.phone} title="Use your phone.">Press the dots at the top, then “Open on a phone”, and scan the code.</Point>}
+            {here && <Point icon={icons.phone} title="Use your phone.">Press the dots at the top, then “Open on a phone”, and scan the code. With Tailscale it works from anywhere.</Point>}
           </ul>
         </section>
         <p className="why">Agents ask only what they would ask in their own app. You can change that for each one: open it, then Details, then Permissions.</p>
