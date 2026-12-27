@@ -10,6 +10,7 @@ let chosen: string | null = null;
 const asked: string[] = [];
 const { folder, demo, keys, page, panel, agents, projects, card, seen, gone, shot, signIn, show, dock, check, quiet, phone, end } = await openDemo({ choose: async (start) => (asked.push(start), chosen) });
 const { hub } = demo, dialog = page.getByRole('dialog'), at = (...p: string[]) => path.join(folder, ...p), add = page.getByRole('button', { name: 'New project' });
+const where = dialog.getByLabel('Folder', { exact: true }), confirm = dialog.getByRole('button', { name: 'Add project' });
 const current = () => projects.locator('[aria-current=page] .of').textContent();
 
 try {
@@ -19,13 +20,16 @@ try {
   // --- adding one ---
   await check('new project: a folder is made for it, beside the others, and it opens there', async () => {
     await add.click();
-    const name = dialog.getByLabel('Name'), where = dialog.getByLabel('Where', { exact: true });
-    if (await where.inputValue() !== folder) throw new Error(`it proposes ${await where.inputValue()}`);
-    await name.fill('newsletter');
-    await seen(dialog.getByText(`Makes the folder ${at('newsletter')}`));
+    if (await where.inputValue() !== `${folder}/`) throw new Error(`it proposes ${await where.inputValue()}`);
+    if (await confirm.isEnabled()) throw new Error('the folder with all projects could be added by mistake');
     await page.waitForTimeout(350);
+    await shot('projects-1-begin');
+    if (!(await page.evaluate(() => document.activeElement?.textContent === 'Choose…'))) throw new Error('the window of macOS is not one key away');
+    await where.fill(at('newsletter'));
+    await seen(dialog.getByText(`Makes the folder ${at('newsletter')}`));
+    await seen(dialog.getByRole('switch', { name: 'Set up Git in it' }));
     await shot('projects-1-create');
-    await dialog.getByRole('button', { name: 'Create project' }).click();
+    await confirm.click();
     await gone(dialog);
     await seen(agents.getByRole('heading', { name: 'Nothing open here' }));
     await seen(agents.getByText(at('newsletter')));
@@ -45,33 +49,48 @@ try {
   });
   await check('new project: a folder that is there is chosen in the window of macOS', async () => {
     fs.mkdirSync(at('elsewhere', 'handbook'), { recursive: true });
+    fs.writeFileSync(at('elsewhere', 'handbook', 'index.md'), '# Handbook');
     await add.click();
-    await dialog.getByRole('button', { name: 'Use a folder' }).click();
     chosen = null;
     await dialog.getByRole('button', { name: 'Choose…' }).click();
-    if (await dialog.getByLabel('Folder', { exact: true }).inputValue()) throw new Error('nothing was chosen');
+    await seen(dialog.getByRole('button', { name: 'Choose…' }));
+    if (await where.inputValue() !== `${folder}/`) throw new Error('nothing was chosen');
     chosen = at('elsewhere', 'handbook');
     await dialog.getByRole('button', { name: 'Choose…' }).click();
-    await seen(dialog.getByText('The project is called “handbook”', { exact: false }));
+    await seen(dialog.getByText('Nothing in the folder is changed.', { exact: false }));
+    if (await dialog.getByRole('switch').count()) throw new Error('it offers to change a folder that is in use');
     await shot('projects-3-use');
-    await dialog.getByRole('button', { name: 'Add project' }).click();
+    await confirm.click();
     await gone(dialog);
-    return (await current()) === 'handbook' && !fs.existsSync(at('elsewhere', 'handbook', '.git')) && asked.length === 2;
+    return (await current()) === 'handbook' && !fs.existsSync(at('elsewhere', 'handbook', '.git')) && asked.join() === [folder, folder].join();
+  });
+  await check('new project: one that was just made in that window gets Git, like any new one', async () => {
+    fs.mkdirSync(chosen = at('elsewhere', 'recipes'));
+    await add.click();
+    await dialog.getByRole('button', { name: 'Choose…' }).click();
+    await seen(dialog.getByText('The project is called “recipes”', { exact: false }));
+    await seen(dialog.getByRole('switch', { name: 'Set up Git in it' }));
+    await confirm.click();
+    await gone(dialog);
+    return (await current()) === 'recipes' && fs.existsSync(at('elsewhere', 'recipes', '.git'));
   });
   await check('new project: what cannot be is said in the dialog, which stays open', async () => {
     fs.mkdirSync(at('elsewhere', 'shop'));
     await add.click();
-    await dialog.getByRole('button', { name: 'Use a folder' }).click();
-    await dialog.getByLabel('Folder', { exact: true }).fill(at('elsewhere', 'shop'));
-    await dialog.getByRole('button', { name: 'Add project' }).click();
+    await where.fill(at('elsewhere', 'shop'));
+    await confirm.click();
     await seen(dialog.getByRole('alert').getByText('There is a project “shop” already', { exact: false }));
+    await where.fill(at('nowhere', 'x'));
+    await seen(dialog.getByText('There is no such folder, and none to make it in.'));
     await page.keyboard.press('Escape');
     await gone(dialog);
   });
   await check('new project: the search offers to make what it did not find', async () => {
     await page.getByLabel('Search projects').fill('podcast');
     await projects.getByRole('button', { name: 'Create “podcast”' }).click();
-    if (await dialog.getByLabel('Name').inputValue() !== 'podcast') return false;
+    if (await where.inputValue() !== at('podcast')) return false;
+    await page.keyboard.type('s');
+    await seen(dialog.getByText(`Makes the folder ${at('podcasts')}`));
     await page.keyboard.press('Escape');
     await gone(dialog);
   });
@@ -86,12 +105,13 @@ try {
     const p = await phone(), sheet = p.getByRole('dialog');
     await p.getByRole('button', { name: /^Project: / }).tap();
     await p.getByRole('button', { name: 'New project' }).tap();
-    await sheet.getByLabel('Name').fill('from-the-phone');
+    await p.keyboard.type('from-the-phone');
+    await seen(sheet.getByText('Makes the folder', { exact: false }));
     await p.waitForTimeout(350);
     await shot('projects-4-phone', p);
     if (await sheet.getByRole('button', { name: 'Choose…' }).count()) throw new Error('there is a button that opens a window elsewhere');
     if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error('too wide');
-    await sheet.getByRole('button', { name: 'Create project' }).tap();
+    await sheet.getByRole('button', { name: 'Add project' }).tap();
     await seen(p.getByRole('heading', { name: 'Nothing open here' }));
   });
 
@@ -169,7 +189,7 @@ try {
     await past.getByRole('button', { name: 'Show earlier' }).click();
     await seen(past.getByText('Step 1', { exact: true }));
     await gone(past.getByRole('button', { name: 'Show earlier' }));
-    await agents.click({ position: { x: 5, y: 200 } });
+    await agents.click({ position: { x: 302, y: 200 } }); // beside the column
     await gone(story);
   });
   await check('the story: in a list it is the same line, and a narrow window keeps a sign for it', async () => {

@@ -21,13 +21,15 @@ async function boot(file = ':memory:') {
 
 test('a project can be a folder that is there or a new one, and stays on the list without agents', async () => {
   const file = at('p.db'), one = await boot(file), there = make('work', 'shop');
-  assert.equal(await one.hub.addProject({ folder: `${there}/` }), 'shop');
-  assert.equal(await one.hub.addProject({ parent: at('work'), name: ' Side project ' }), 'Side project');
+  fs.writeFileSync(at('work', 'shop', 'index.html'), 'x');
+  assert.equal(await one.hub.addProject(`${there}/`), 'shop');
+  assert.deepEqual(fs.readdirSync(there), ['index.html'], 'one with something in it is not touched');
+  assert.equal(await one.hub.addProject(` ${at('work', 'Side project')} `), 'Side project');
   assert.ok(fs.existsSync(at('work', 'Side project', '.git')), 'with Git, unless it is not wanted');
-  assert.equal(await one.hub.addProject({ parent: at('work'), name: 'notes', git: false }), 'notes');
+  assert.equal(await one.hub.addProject(at('work', 'notes'), false), 'notes');
   assert.deepEqual(fs.readdirSync(at('work', 'notes')), []);
   assert.deepEqual(one.told.at(-1), { type: 'projects', projects: one.hub.snapshot().projects });
-  assert.equal(await one.hub.addProject({ folder: there }), 'shop', 'adding it again changes nothing');
+  assert.equal(await one.hub.addProject(there), 'shop', 'adding it again changes nothing');
   await one.stop();
   const { hub, names, stop } = await boot(file);
   assert.deepEqual(names(), ['shop', 'Side project', 'notes']);
@@ -37,27 +39,38 @@ test('a project can be a folder that is there or a new one, and stays on the lis
   await stop();
 });
 
+test('a folder that was just made in the window of macOS is as good as a new one', async () => {
+  const { hub, stop } = await boot(), made = make('finder', 'made');
+  fs.writeFileSync(path.join(made, '.DS_Store'), '');
+  assert.deepEqual(['made', 'other', 'x/y'].map((f) => hub.folderState(at('finder', f))), ['empty', 'new', 'none']);
+  assert.equal(await hub.addProject(made), 'made');
+  assert.ok(fs.existsSync(path.join(made, '.git')));
+  assert.equal(hub.folderState(made), 'used', 'Git in it is something');
+  assert.equal(hub.folderState('made'), 'none', 'not without the whole path');
+  assert.equal(hub.folderState('~/'), 'used');
+  await stop();
+});
+
 test('what would make a mess is refused: names that lead elsewhere, folders in use, and two projects of one name', async () => {
   const { hub, names, stop } = await boot();
   make('a', 'site');
   make('b', 'site');
   fs.writeFileSync(at('a', 'site', 'index.html'), 'x');
-  for (const name of ['', '../b', 'x/y', '.hidden', 'a:b']) await assert.rejects(hub.addProject({ parent: at('a'), name }), name ? /cannot contain|begins with a dot/ : /needs a name/);
-  await assert.rejects(hub.addProject({ parent: at('a'), name: 'site' }), /already/);
-  await assert.rejects(hub.addProject({ parent: at('nowhere'), name: 'x' }), /Not a folder/);
-  await assert.rejects(hub.addProject({ folder: '/' }), /not the disk itself/);
-  assert.deepEqual([names(), fs.existsSync(at('b', 'x'))], [[], false]);
+  for (const name of ['.hidden', 'a:b', 'a\\b']) await assert.rejects(hub.addProject(at('a', name)), /cannot contain|begins with a dot/);
+  for (const f of [at('nowhere', 'x'), at('a', 'site', 'index.html'), 'site', '']) await assert.rejects(hub.addProject(f), /Not a folder/);
+  await assert.rejects(hub.addProject('/'), /not the disk itself/);
+  assert.deepEqual([names(), fs.readdirSync(at('a')), fs.existsSync(at('nowhere'))], [[], ['site'], false]);
   await hub.launch('fake', { cwd: at('a', 'site'), prompt: 'say x' });
-  await assert.rejects(hub.addProject({ folder: at('b', 'site') }), /project “site” already, in .*\/a\/site/);
+  await assert.rejects(hub.addProject(at('b', 'site')), /project “site” already, in .*\/a\/site/);
   fs.symlinkSync(at('a', 'site'), make('links') + '/site');
-  assert.equal(await hub.addProject({ folder: at('links', 'site') }), 'site', 'the same folder by another path');
+  assert.equal(await hub.addProject(at('links', 'site')), 'site', 'the same folder by another path');
   assert.equal(badName('x'.repeat(300)), 'This name is too long.');
   await stop();
 });
 
 test('one can talk about a project without agents, and an orchestrator can start the first one there', async () => {
   const { hub, stop } = await boot(), folder = make('fresh');
-  await hub.addProject({ folder });
+  await hub.addProject(folder);
   const chat = await hub.ask('fresh', 'say hello', 'fake');
   assert.deepEqual([hub.sessions.get(chat)!.cwd, hub.sessions.get(chat)!.chat], [folder, true]);
   assert.equal(hub.folderOf('fresh'), folder);
@@ -76,9 +89,14 @@ test('the window to choose a folder opens only for a page on this Mac, and one a
   assert.deepEqual(await first, { folder: null });
   done[1]!(dir);
   assert.deepEqual([await second, asked], [{ folder: dir }, [dir, '']]);
+  const third = c.call('choose_folder', { start: at('not-yet') });
+  while (!done[2]) await new Promise((r) => setTimeout(r, 5));
+  done[2](null);
+  assert.deepEqual([await third, asked[2]], [{ folder: null }, dir], 'where the new one will stand');
   await assert.rejects(other.call('choose_folder', {}), /Type its path/);
-  assert.deepEqual(await c.call('add_project', { parent: dir, name: 'by-call', git: false }), { name: 'by-call' });
-  assert.ok(fs.existsSync(at('by-call')));
+  assert.deepEqual(await c.call('add_project', { folder: at('by-call'), git: false }), { name: 'by-call' });
+  assert.deepEqual(fs.readdirSync(at('by-call')), []);
+  assert.deepEqual(await c.call('folder_state', { folder: at('by-call') }), { state: 'empty' });
   for (const x of [c, other]) x.close();
   await Promise.all([server.close(), without.close()]);
   await stop();

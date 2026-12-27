@@ -17,11 +17,11 @@ import { atWork, Chain, taskKey, type Plan } from './chain.ts';
 import { Helper } from './helper.ts';
 import { Limits, type Ages } from './limits.ts';
 import { retell } from './retell.ts';
-import { isFolder, makeFolder, sameFolder, type Project } from './projects.ts';
+import { folderState, isFolder, prepareFolder, sameFolder, type FolderState, type Project } from './projects.ts';
 import type { Device, Link, Planned, Position, Store, Subtask, Task } from './store.ts';
 
 export type { AgentBrief, Board, BoardTask, Brief, ProjectBrief, Settings };
-export type { ChangedFile, Changes, Device, FileDiff, Link, Past, Plan, Planned, Position, Project, Scope, Step, Subtask, Task, TaskDetail, TaskRef };
+export type { ChangedFile, Changes, Device, FileDiff, FolderState, Link, Past, Plan, Planned, Position, Project, Scope, Step, Subtask, Task, TaskDetail, TaskRef };
 /** `byAgent`: this agent edited the file with its own tools. Other changes may come from a command it ran, another agent or the user. */
 export type ReviewFile = ChangedFile & { byAgent: boolean };
 
@@ -1129,14 +1129,22 @@ export class Hub {
 
   // --- projects ---------------------------------------------------------
 
-  /** A folder that is there, or a new one in `parent`. It stays on the list until the user takes it off, also without agents. */
-  async addProject(o: { folder: string } | { parent: string; name: string; git?: boolean }): Promise<string> {
-    const isNew = 'parent' in o, folder = path.resolve(isNew ? path.join(this.folder(o.parent), o.name.trim()) : this.folder(o.folder)), name = path.basename(folder);
+  folderState(typed: string): FolderState {
+    const folder = untilde(typed.trim());
+    return path.isAbsolute(folder) ? folderState(path.resolve(folder)) : 'none';
+  }
+  /**
+   * A folder that is there, or a new one, which is made. It stays on the list until the user takes it off, also
+   * without agents. `git`: set that up, if there is nothing in the folder yet.
+   */
+  async addProject(typed: string, git = true): Promise<string> {
+    const full = untilde(typed.trim()), folder = path.resolve(full), name = path.basename(folder);
+    if (!path.isAbsolute(full)) throw new NotPossible(`Not a folder: ${typed}`);
     if (!name) throw new NotPossible('Choose a folder on this disk, not the disk itself.');
     // Sessions belong to a project by the name of their folder, so two of the same name could not be told apart.
     const others = [this.projects.get(name)?.folder, ...[...this.sessions.values()].filter((s) => s.directs === null && s.project === name).map((s) => s.cwd)].filter((f): f is string => !!f && isFolder(f));
     if (others.length && !others.some((f) => sameFolder(f, folder))) throw new NotPossible(`There is a project “${name}” already, in ${others[0]}. Projects are told apart by the names of their folders, so this one needs another name.`);
-    if (isNew) await makeFolder(path.dirname(folder), o.name.trim(), o.git ?? true);
+    await prepareFolder(folder, git);
     const p = { name, folder, createdAt: this.projects.get(name)?.createdAt ?? Date.now() };
     this.projects.set(name, p);
     this.store.saveProject(p);

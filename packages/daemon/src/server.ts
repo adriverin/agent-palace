@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import path from 'node:path';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Answer, TaskState } from '@acc/core';
@@ -114,8 +115,9 @@ const methods = (hub: Hub): Record<string, Method> => ({
   }) }),
   remove_subtask: (p) => hub.removeSubtask(text(p, 'project'), text(p, 'name'), text(p, 'key')),
   remove_task: (p) => hub.removeTask(text(p, 'project'), text(p, 'name')),
-  /** With `parent` and `name`, its folder is made. */
-  add_project: async (p) => ({ name: await hub.addProject(p.parent === undefined ? { folder: text(p, 'folder') } : { parent: text(p, 'parent'), name: text(p, 'name'), ...flag(p, 'git') }) }),
+  /** What adding this folder would do. */
+  folder_state: (p) => ({ state: hub.folderState(text(p, 'folder')) }),
+  add_project: async (p) => ({ name: await hub.addProject(text(p, 'folder'), flag(p, 'git').git) }),
   remove_project: (p) => hub.removeProject(text(p, 'name')),
   plan: (p) => ({ key: hub.chain.plan({ ...planned(p), adapter: text(p, 'adapter'), prompt: text(p, 'prompt'), cwd: text(p, 'cwd') }) }),
   replan: (p) => hub.chain.replan(text(p, 'key'), planned(p)),
@@ -263,8 +265,8 @@ export async function serve(hub: Hub, o: ServerOptions): Promise<Server> {
       if (!o.choose) throw new BadRequest('There is no window to choose a folder in on this system. Type its path.');
       choosing?.abort(); // only one at a time, and the last one counts
       const mine = (choosing = new AbortController()), { start = '' } = optional(p, 'start');
-      let at = '';
-      try { at = hub.folder(start); } catch { /* then the window opens where it was last */ }
+      // One that is not there yet will stand in the folder above it. Without either, the window opens where it was last.
+      const at = [start, path.dirname(start)].map((f) => { try { return hub.folder(f); } catch { return ''; } }).find(Boolean) ?? '';
       return { folder: await o.choose(at, mine.signal) };
     },
     remove_device: (p) => hub.removeDevice(text(p, 'id')),
