@@ -24,5 +24,10 @@ export function canvas(page: Page) {
   };
   /** All cards in view, and standing still. */
   const fit = async () => { await board.getByRole('button', { name: /fit/i }).click(); await page.waitForTimeout(350); };
-  return { board, node, plan, boxes, plans, frames, drag, fit };
+  /** What can be seen of it: the column with the projects lies over its left edge. */
+  const space = async () => {
+    const { x, y, width, height } = (await board.boundingBox())!, side = page.locator('.side'), over = (await side.count()) ? (await side.boundingBox())! : null, left = over ? Math.max(x, over.x + over.width) : x;
+    return { x: left, y, width: x + width - left, height };
+  };
+  return { board, node, plan, boxes, plans, frames, drag, fit, space };
 }

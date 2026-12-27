@@ -50,10 +50,13 @@ try {
   });
   await check('projects: the column closes, stays closed after a reload, and the list drops down instead', async () => {
     await show('shop');
-    const before = (await agents.boundingBox())!.width;
+    const width = async () => (await agents.boundingBox())!.width;
+    await page.getByRole('button', { name: 'List', exact: true }).click();
+    const before = await width();
     await page.getByRole('button', { name: 'Hide projects and notifications' }).click();
     await gone(projects);
-    if ((await agents.boundingBox())!.width < before + 290) throw new Error('no room was won');
+    if (await width() < before + 290) throw new Error('a list did not win room');
+    await page.getByRole('button', { name: 'Canvas', exact: true }).click();
     await page.reload();
     const menu = page.getByRole('button', { name: 'Project: shop' });
     await menu.click();

@@ -41,7 +41,7 @@ try {
   });
 
   // --- canvas ---
-  const { board, node, boxes, frames, drag, fit } = canvas(page);
+  const { board, node, boxes, frames, drag, fit, space: open } = canvas(page);
   const openIn = (project: string) => [...demo.hub.sessions.values()].filter((s) => s.project === project && s.taskState !== 'done');
   await check('canvas: each project has its own, with a card for every open agent, without overlap', async () => {
     for (const project of ['shop', 'payments-api', 'website']) {
@@ -56,7 +56,7 @@ try {
     return demo.hub.layout.size === demo.hub.sessions.size;
   });
   await check('canvas: a dragged card stays where it was put, also after a reload', async () => {
-    const before = await boxes(), at = middle(before['Update dependencies']!), space = (await board.boundingBox())!;
+    const before = await boxes(), at = middle(before['Update dependencies']!), space = await open();
     await drag(middle(before['Compress images']!), { x: at.x, y: space.y + space.height - 60 });
     const after = await boxes();
     if (after['Compress images']![1]! <= before['Update dependencies']![1]! + 50) throw new Error('it did not move');
@@ -113,7 +113,7 @@ try {
     await entry('Compress images').getByTitle('Open the conversation').click();
     await panel.waitFor();
     await page.waitForTimeout(500);
-    const b = (await boxes())['Compress images']!, space = (await board.boundingBox())!;
+    const b = (await boxes())['Compress images']!, space = await open();
     if (!inside(b, [space.x, space.y, space.width, space.height])) throw new Error('not in view');
     await page.keyboard.press('Escape');
     await gone(panel);
@@ -131,7 +131,7 @@ try {
   });
   await check('canvas: scrolling never ends where nothing can be seen, also after a reload', async () => {
     const inView = async () => {
-      const space = (await board.boundingBox())!;
+      const space = await open();
       return Object.values(await boxes()).filter((b) => b[0]! < space.x + space.width && b[0]! + b[2]! > space.x && b[1]! < space.y + space.height && b[1]! + b[3]! > space.y).length;
     };
     for (const [x, y] of [[0, 900], [0, -900], [900, 0], [-900, 0], [900, 900]] as const) {
@@ -155,7 +155,7 @@ try {
     const place = async () => (await boxes())['All alone']!;
     for (const [x, y] of [[450, 0], [-450, 0], [0, 250], [0, -250]] as const) {
       await fit();
-      const from = await place(), space = (await board.boundingBox())!;
+      const from = await place(), space = await open();
       const a = { x: space.x + (x < 0 ? space.width - 40 : 40), y: space.y + (y < 0 ? space.height - 110 : 70) };
       await page.mouse.move(a.x, a.y);
       await page.mouse.down();
@@ -167,7 +167,7 @@ try {
       for (const now of [held, left]) if (Math.abs(now[0]! - from[0]! - x) > 2 || Math.abs(now[1]! - from[1]! - y) > 2) throw new Error(`dragged by ${x}, ${y}, but it moved by ${now[0]! - from[0]!}, ${now[1]! - from[1]!}`);
     }
     await fit();
-    const from = demo.hub.layout.get(openIn('solo')[0]!.key)!.x, at = middle(await place()), space = (await board.boundingBox())!;
+    const from = demo.hub.layout.get(openIn('solo')[0]!.key)!.x, at = middle(await place()), space = await open();
     await page.mouse.move(at.x, at.y);
     await page.mouse.down();
     await page.mouse.move(space.x + space.width - 12, at.y, { steps: 12 });
@@ -182,7 +182,7 @@ try {
     /** How far the view can be moved from one end to the other, on the scale of the cards. */
     const range = async () => {
       const place = () => board.locator('.react-flow__viewport').evaluate((v) => { const m = new DOMMatrix(getComputedStyle(v).transform); return { x: m.e, y: m.f, zoom: m.a }; });
-      const far = async (x: number, y: number) => { await board.hover({ position: { x: 5, y: 200 } }); for (let i = 0; i < 6; i++) await page.mouse.wheel(x, y); await page.waitForTimeout(350); return place(); };
+      const far = async (x: number, y: number) => { const { x: left, y: top } = await open(); await page.mouse.move(left + 5, top + 200); for (let i = 0; i < 6; i++) await page.mouse.wheel(x, y); await page.waitForTimeout(350); return place(); };
       const left = await far(9000, 0), right = await far(-9000, 0), up = await far(0, 9000), down = await far(0, -9000);
       return [(right.x - left.x) / left.zoom, (down.y - up.y) / up.zoom] as const;
     };
@@ -202,7 +202,7 @@ try {
     await page.reload();
     await seen(node('Third'));
     await page.waitForTimeout(500);
-    const space = (await board.boundingBox())!, all = Object.entries(await boxes()), out = all.filter(([, b]) => !inside(b, [space.x, space.y, space.width, space.height]));
+    const space = await open(), all = Object.entries(await boxes()), out = all.filter(([, b]) => !inside(b, [space.x, space.y, space.width, space.height]));
     if (all.length !== 3 || out.length) throw new Error(`not in view: ${out.map(([n]) => n).join()} of ${all.length}`);
     await show('shop');
   });
@@ -232,13 +232,35 @@ try {
     await board.getByRole('button', { name: 'Tidy up', exact: true }).waitFor();
     return unchanged();
   });
+  await check('canvas: the column lies over it, so that nothing moves when it closes or opens, also beside an agent', async () => {
+    const turn = async (name: RegExp) => { await page.getByRole('button', { name }).click(); await page.waitForTimeout(500); };
+    const all = async () => ({ ...await boxes(), panel: (await panel.count()) ? Object.values((await panel.boundingBox())!) : [0], itself: Object.values((await board.boundingBox())!) });
+    for (const beside of [false, true]) {
+      if (beside) await node('Run the full test suite').locator('.card').click();
+      await page.waitForTimeout(500);
+      const before = await all(), view = await open();
+      if (beside) await shot('canvas-5-column-beside');
+      await turn(/^Hide projects/);
+      same(before, await all());
+      if ((await open()).width !== view.width + 296) throw new Error('nothing more of it can be seen');
+      if (beside) await shot('canvas-5-no-column-beside');
+      await turn(/^Show projects/);
+      same(before, await all());
+    }
+    await page.keyboard.press('Escape');
+    await gone(panel);
+    // Everything is still clear of it when the user asks to see everything.
+    await fit();
+    const view = await open(), hidden = Object.entries(await boxes()).filter(([, b]) => !inside(b, [view.x, view.y, view.width, view.height]));
+    if (hidden.length) throw new Error(`under the column: ${hidden.map(([n]) => n)}`);
+  });
   await check('canvas: with a conversation or changes open, the controls stay reachable', async () => {
     await node('Run the full test suite').locator('.card').click();
     for (const tab of ['Changes', 'Conversation']) {
       await panel.getByRole('button', { name: tab, exact: true }).click();
       await page.waitForTimeout(400);
       if (tab === 'Changes') await shot('canvas-5-beside-changes');
-      const space = (await agents.boundingBox())!;
+      const space = await open();
       for (const b of ['All', 'Canvas', 'List', 'New task']) await page.locator('.topbar').getByRole('button', { name: new RegExp(`^${b}`) }).click({ trial: true });
       for (const b of [board.getByRole('button', { name: 'Tidy up' }), node('Run the full test suite')]) {
         const at = (await b.boundingBox())!;

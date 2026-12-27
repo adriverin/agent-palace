@@ -31,7 +31,7 @@ function Fresh({ project }: { project: string }) {
 }
 
 /** All projects as a list, or one project as a canvas, a subtask board or a list. */
-export function Stage({ project, view, onView, selected, bar }: { project: string | null; view: View; /** Left out where there is no room for a canvas. */ onView?: (v: View) => void; selected: string | null; /** Where the filters and tools go in the bar at the top; null until it is there. Left out where they stand above the agents. */ bar?: HTMLElement | null }) {
+export function Stage({ project, view, onView, selected, covered, bar }: { project: string | null; view: View; /** The column at the side is open, and so lies over a canvas. */ covered: boolean; /** Left out where there is no room for a canvas. */ onView?: (v: View) => void; selected: string | null; /** Where the filters and tools go in the bar at the top; null until it is there. Left out where they stand above the agents. */ bar?: HTMLElement | null }) {
   const { sessions, adapters, inbox, tasks, links, planned, supportsSubtasks, supportsProjects } = useStore(), { task, project: add } = useActs();
   const open = useOpenAgents(project ?? '');
   const kanban = project !== null && view === 'kanban' && !!onView && !!supportsSubtasks;
@@ -96,7 +96,7 @@ export function Stage({ project, view, onView, selected, bar }: { project: strin
           : <><h2 className="hero">No agents yet</h2><p>Start one with “New agent”, or open Claude Code or Codex in a terminal and it appears here.</p>{supportsProjects && <div className="buttons"><button onClick={() => add()}>{icons.plus}New project</button></div>}</>}</div>
       )}
       {!empty && (project === null ? <Overview taskProjects={overviewTasks} query={query} items={items} plans={plans} plain={plain} selected={selected} />
-        : canvas ? <Canvas key={project} project={project} groups={groups} leads={leads} complete={plain} selected={selected} />
+        : canvas ? <Canvas key={project} project={project} groups={groups} leads={leads} complete={plain} selected={selected} covered={covered} />
         : <div className="projects">
             {!kanban && leads.map((i) => <Lead key={i.session.key} session={i.session} selected={i.session.key === selected} />)}
             <Tasks kanban={kanban} project={project} groups={groups} selected={selected} />

@@ -129,11 +129,13 @@ export function App() {
   const choose = (v: View) => { localStorage.setItem('acc-view', v); setView(v); };
   // On a phone, what needs the user is on the first page, and each project has its own.
   const inbox = small && project === null && waiting + results.length > 0, side = !small && !shut;
+  // The column lies over a canvas, which has room to spare, but stands beside a list.
+  const over = !small && project !== null && view === 'canvas' && !(narrow && item);
   const planned = sheet?.kind === 'plan' ? state.planned.get(sheet.key) : undefined;
   return (
     <Clock>
       <ActsContext value={acts}>
-        <div ref={app} className={`app ${item ? 'with-panel' : ''} ${side ? '' : 'wide'} ${width.set ? 'sized' : ''}`}>
+        <div ref={app} className={`app ${item ? 'with-panel' : ''} ${side && !over ? '' : 'wide'} ${over ? 'over' : ''} ${width.set ? 'sized' : ''}`}>
           <header className="topbar">
             {!small && <IconButton className={shut && waiting ? 'waits' : ''} label={shut ? `Show projects and notifications${waiting ? `, ${waiting} waiting for you` : ''}` : 'Hide projects and notifications'} title={`${shut ? 'Show' : 'Hide'} projects and notifications (⌘B)`} aria-expanded={!shut} onClick={() => setShut(!shut)}>{icons.side}{shut && waiting > 0 && <span className="badge-count">{waiting}</span>}</IconButton>}
             <h1 title="Control Centre"><Hub size={24} /><span className="hidden">Control Centre</span></h1>
@@ -147,7 +149,7 @@ export function App() {
             ]} />
             <button className="primary" aria-label="New agent" disabled={away} onClick={() => acts.launch()}>{icons.plus}<span>New agent</span></button>
           </header>
-          {state.link === 'offline' && <p className="banner" role="alert">{here ? <>Not connected to the background process. What you see may be out of date. Trying again; if it was stopped, run <code>npm start</code>.</> : 'Not connected to your Mac. Trying again. It has to be awake and on the same network.'}</p>}
+          {state.link === 'offline' && <p className="banner" role="alert">{here ? <>Not connected to the background process. What you see may be out of date. Trying again; if it was stopped, run <code>npm start</code>.</> : 'Not connected to your Mac. Trying again. It has to be awake, and this device on the same network or, like the Mac, connected to Tailscale.'}</p>}
           {state.supportsSubtasks === false && !state.older && !away && <p className="banner calm" role="status">Restart Control Centre with <code>npm start</code> to enable subtasks.</p>}
           {state.older && !away && <p className="banner calm" role="status">There is a new version. Agents can be planned once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>. Everything else works as before.</p>}
           <main inert={state.link === 'offline'}>
@@ -165,7 +167,7 @@ export function App() {
             {small && project === null && !item && <Limits />}
             {!(narrow && item) && (
               <div className="middle">
-                <Stage project={project} view={view} {...(small ? {} : { onView: choose, bar })} selected={selected} />
+                <Stage project={project} view={view} {...(small ? {} : { onView: choose, bar })} covered={side} selected={selected} />
                 {state.sessions.size + state.projects.length > 0 && <Dock to={receivers.length ? receivers : usual} onTo={setTo} focus={focus} scope={scope} talk={talk} onTalk={setTalk} aside={selected} />}
               </div>
             )}

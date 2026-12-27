@@ -241,16 +241,25 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side)
 /* Code needs room. */
 .with-panel main:has(.changes) { grid-template-columns: var(--side) minmax(280px, 1fr) minmax(440px, 52%); }
 .with-panel.wide main:has(.changes) { grid-template-columns: minmax(300px, 1fr) minmax(440px, 60%); }
+/* The column lies over a canvas. The right panel is as wide with it as without it, so that nothing moves when it opens or closes. */
+.over main { position: relative; }
+.over .side { position: absolute; inset: 0 auto 0 0; width: var(--side); z-index: 6; background: var(--bg); box-shadow: var(--floating); }
+.over .side ~ .middle { --cover: var(--side); }
+.over .side ~ .middle .stage > :not(.board) { margin-left: calc(var(--side) + 20px); }
+.with-panel.over main { grid-template-columns: minmax(596px, 1fr) minmax(440px, 42%); }
+.with-panel.over main:has(.changes) { grid-template-columns: minmax(596px, 1fr) minmax(440px, 52%); }
 /* As wide as the user dragged it, as long as the rest keeps some room. */
 .sized.with-panel main, .sized.with-panel main:has(.changes) { grid-template-columns: var(--side) minmax(300px, 1fr) clamp(360px, var(--panel), calc(100% - 596px)); }
 .sized.with-panel.wide main, .sized.with-panel.wide main:has(.changes) { grid-template-columns: minmax(300px, 1fr) clamp(360px, var(--panel), calc(100% - 300px)); }
+.sized.with-panel.over main:has(> .side) { grid-template-columns: minmax(596px, 1fr) clamp(360px, var(--panel), calc(100% - 596px)); }
 main[inert] { opacity: .5; }
 main > * { min-height: 0; overflow: auto; position: relative; }
-.middle { position: relative; overflow: hidden; display: flex; container-type: inline-size; }
-@container (max-width: 560px) { .dock kbd { display: none; } }
-@container (max-width: 480px) { .engine-now .of, .engine-now > svg:last-child { display: none; } }
+/* `--cover`: how much of it the column hides. */
+.middle { position: relative; overflow: hidden; display: flex; --cover: 0px; }
+@container (max-width: 528px) { .dock kbd { display: none; } }
+@container (max-width: 448px) { .engine-now .of, .engine-now > svg:last-child { display: none; } }
 /* The list says which project it is, and the sign which agent. */
-@container (max-width: 380px) { .to-name { display: none; } }
+@container (max-width: 348px) { .to-name { display: none; } }
 
 /* --- what needs the user --- */
 .inbox { flex: 1 1 0; min-height: 0; overflow: auto; padding: 4px 12px 24px; }
@@ -496,7 +505,8 @@ main > * { min-height: 0; overflow: auto; position: relative; }
 }
 
 /* --- the message bar --- */
-.dock-area { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(680px, calc(100% - 32px)); z-index: 20; display: grid; gap: 10px; }
+/* In the middle, unless the column is in the way there. */
+.dock-area { --wide: min(680px, calc(100% - var(--cover) - 32px)); position: absolute; left: max(50%, calc(var(--cover) + 16px + var(--wide) / 2)); bottom: 18px; transform: translateX(-50%); width: var(--wide); z-index: 20; display: grid; gap: 10px; container-type: inline-size; }
 /* What was said about the project stands above it, as a part of the bar and not of the canvas. */
 .talk { display: flex; flex-direction: column; min-height: 0; max-height: min(58vh, 560px); overflow: hidden; background: var(--surface); border-radius: 22px; box-shadow: var(--floating); animation: arrive .22s var(--ease); }
 .talk > header { flex: none; display: flex; align-items: center; gap: 4px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--line); }
@@ -566,7 +576,7 @@ dialog .commands { position: static; margin-top: -8px; max-height: 220px; backgr
 .stage.as-canvas { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 .as-canvas > .problem { margin: 12px 20px; }
 .board { flex: 1; min-height: 0; position: relative; }
-.board-tools { position: absolute; top: 15px; left: 112px; display: flex; gap: 10px; align-items: center; z-index: 5; }
+.board-tools { position: absolute; top: 15px; left: calc(112px + var(--cover)); display: flex; gap: 10px; align-items: center; z-index: 5; }
 .board-tools > button { background: var(--surface); box-shadow: var(--card); font-size: 13px; padding: 4px 13px; }
 .react-flow {
   --xy-background-color: transparent; --xy-background-pattern-color: light-dark(#d2d2d8, #35353a); --xy-edge-stroke: var(--idle); --xy-edge-stroke-selected: var(--accent); --xy-edge-stroke-width: 1.75;
@@ -575,6 +585,7 @@ dialog .commands { position: static; margin-top: -8px; max-height: 220px; backgr
   --xy-attribution-background-color: transparent; font: inherit;
 }
 .react-flow__attribution a { color: var(--muted); }
+.board .react-flow__panel.left { left: var(--cover); }
 .board .react-flow__controls { background: var(--surface); border-radius: 99px; overflow: hidden; }
 .board .react-flow__controls-button { border-radius: 0; padding: 0; width: 28px; height: 28px; }
 .react-flow__node { cursor: default; }
@@ -909,7 +920,7 @@ dialog h3 { font-size: 14px; font-weight: 650; margin-bottom: 8px; }
 
   main, .wide main { display: block; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   main > *, .middle, .stage { overflow: visible; }
-  .middle { display: block; position: static; container-type: normal; }
+  .middle { display: block; position: static; }
   .stage { padding: 16px 16px calc(96px + env(safe-area-inset-bottom)); }
   .hero { font-size: 24px; margin-bottom: 12px; }
   .inbox { padding: 14px 16px 0; overflow: visible; }
@@ -946,7 +957,7 @@ dialog h3 { font-size: 14px; font-weight: 650; margin-bottom: 8px; }
   .project > header .split { order: 3; flex-basis: 100%; }
   .bar-tools .summarise { width: 40px; height: 40px; }
 
-  .dock-area { position: fixed; bottom: calc(10px + env(safe-area-inset-bottom)); width: calc(100% - 20px); }
+  .dock-area { position: fixed; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); width: calc(100% - 20px); container-type: normal; }
   .talk { max-height: calc(var(--screen, 100dvh) - 150px); }
   /* There is no room for both, and its state matters more. */
   .talk .by { display: none; }

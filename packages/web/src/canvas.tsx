@@ -105,8 +105,8 @@ const viewports = (): Record<string, Viewport> => {
     return {};
   }
 };
-/** Below, the message bar lies over the canvas. */
-const whole = { maxZoom: 1, padding: { top: '60px', x: '24px', bottom: '92px' } } as const, bar = 84;
+/** What lies over the canvas: the message bar at the bottom and, while it is open, the column at the left, as wide as `--side` in style.css. */
+const bar = 84, column = 296;
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const snap = (p: Point): Point => ({ x: Math.round(p.x / grid) * grid, y: Math.round(p.y / grid) * grid });
 const frameId = (task: string) => `task ${task}`;
@@ -121,15 +121,19 @@ interface Props {
   /** All open agents are shown, so this is the moment to give new ones a lasting place. */
   complete: boolean;
   selected: string | null;
+  /** The column lies over the left edge. Opening and closing it moves nothing; only what moves anyway keeps clear of it. */
+  covered: boolean;
 }
 
 export const Canvas = (props: Props) => <ReactFlowProvider><Board {...props} /></ReactFlowProvider>;
 
-function Board({ project, groups, leads, complete, selected }: Props) {
+function Board({ project, groups, leads, complete, selected, covered }: Props) {
   const { layout, links, sessions, planned, boards, boardTasks, tasks } = useStore(), { launch, then } = useActs();
   const { run, error } = useAction();
   const flow = useReactFlow<AnyNode, LinkEdge>();
   const start = useRef(viewports()[project]).current;
+  const cover = covered ? column : 0;
+  const whole = useMemo(() => ({ maxZoom: 1, padding: { top: '60px', right: '24px', bottom: '92px', left: `${cover + 24}px` } }) as const, [cover]);
   const dragged = useRef<string | null>(null);
   /** The task that would take the card which is being dragged. */
   const [over, setOver] = useState<string | null>(null);
@@ -264,9 +268,10 @@ function Board({ project, groups, leads, complete, selected }: Props) {
     const v = flow.getViewport();
     if (!width) return;
     const x = p.x * v.zoom + v.x, y = p.y * v.zoom + v.y;
-    if (x >= 0 && y >= 0 && x + cardSize.w * v.zoom <= width && y + cardSize.h * v.zoom <= height - (height > 400 ? bar : 0)) return;
+    if (x >= cover && y >= 0 && x + cardSize.w * v.zoom <= width && y + cardSize.h * v.zoom <= height - (height > 400 ? bar : 0)) return;
     if (returns) before.current ??= v;
-    void flow.setCenter(p.x + cardSize.w / 2, p.y + cardSize.h / 2, { zoom: Math.max(v.zoom, 0.7), duration: still() ? 0 : 250 });
+    const zoom = Math.max(v.zoom, 0.7);
+    void flow.setCenter(p.x + cardSize.w / 2 - cover / 2 / zoom, p.y + cardSize.h / 2, { zoom, duration: still() ? 0 : 250 });
   }
   useEffect(() => {
     if (selected) return reveal(selected);
@@ -298,14 +303,14 @@ function Board({ project, groups, leads, complete, selected }: Props) {
   // --- never an empty canvas ---
   const foot = height > 400 ? bar : 0;
   const extent = useMemo((): CoordinateExtent | null => (width && at.size ? roam([...at.values()], zoom, { width, height, foot }) : null), [at, width, height, zoom]);
-  const least = useMemo(() => (width && at.size ? smallest([...at.values()], { width, height, padding: { x: 48, y: 152 } }) : 0.2), [at, width, height]);
+  const least = useMemo(() => (width && at.size ? smallest([...at.values()], { width, height, padding: { x: 48 + column, y: 152 } }) : 0.2), [at, width, height]);
   /** Between cards that are far apart there can still be nothing to see. Then it moves just as far as the nearest card. */
   const settle = () => {
-    const v = flow.getViewport(), near = width ? nearestCard(all, v, { width, height: height - foot }) : null, p = near && at.get(near);
+    const v = flow.getViewport(), near = width ? nearestCard(all, { ...v, x: v.x - cover }, { width: width - cover, height: height - foot }) : null, p = near && at.get(near);
     if (!p) return;
-    const into = (from: number, size: number, room: number) => Math.max(24, Math.min(from, room - size - 24)) - from;
+    const into = (from: number, size: number, room: number, first = 0) => Math.max(first + 24, Math.min(from, room - size - 24)) - from;
     void flow.setViewport({
-      x: v.x + into(p.x * v.zoom + v.x, cardSize.w * v.zoom, width),
+      x: v.x + into(p.x * v.zoom + v.x, cardSize.w * v.zoom, width, cover),
       y: v.y + into(p.y * v.zoom + v.y, cardSize.h * v.zoom, height - foot), zoom: v.zoom,
     }, { duration: still() ? 0 : 250 });
   };
