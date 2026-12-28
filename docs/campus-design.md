@@ -37,7 +37,7 @@ Why the daemon decides and not the page: a Mac and a phone can be open at once, 
 - **A building:** one room with desks. Its size follows from the number of open agents.
 - **Only what is open is there.** An agent that is marked as done leaves its desk. A task whose agents are all done has no building any more, and a project that the dashboard does not list has no town. When it is opened again, it comes back to the same place with the same looks. A new task without agents is open, so it has a building.
 - **Adding by a click:** a free desk adds an agent to that task, and it then sits at that very desk. The vacant site in a town adds a task, which is then built there. The vacant site on the map adds a project.
-- **Hiding:** a town can be taken off the campus and brought back to the same place. The dashboard does not change. If somebody in a hidden town needs the user, the counter at the top and its key still count and open them.
+- **Hiding:** a town or the building of a task can be taken off the campus and brought back to the same place. The dashboard does not change. If somebody in a hidden town needs the user, the counter at the top and its key still count and open them.
 
 ## Parts and owners
 
@@ -86,7 +86,7 @@ The first time, the old config becomes a new one: the seed; for each project the
 7. The vacant site is on the plot that the next new task, or project, really gets. A test adds one and compares.
 8. An agent that starts from a planned card keeps the desk (`became`). One that moves to another task moves to a desk there. A renamed task keeps its building.
 9. Every desk's `stand`, every door, the vacant site, every exit and every gate can be reached on foot from `spawn`. Test this with a flood fill over many random configs. Doors and ways are at least two tiles wide.
-10. A hidden town keeps its record and its plot, and its agents keep their desks. It is in no world.
+10. A hidden town or task keeps its record and its plot, and its agents keep their desks. It is in no world.
 
 ### Looks
 
@@ -158,7 +158,7 @@ Documented in `docs/campus-format.md`, with a version and a rule for later versi
 - **Which world:** the page decides, makes it with `generate(config, place)` and gives it to the engine. The place is part of what is remembered and of the address, as the chosen project is now. Choosing a project in the column at the side goes into its town, “All projects” to the map, and the other way round: coming into a town chooses the project. The back button does what one expects. When a town is closed or hidden while the user is in it, the map appears, with a sentence that says why.
 - **Search, “next one that needs you” and the breadcrumbs reach everything**, also in another town: first the right world, then the jump. For somebody in a hidden town, or without a desk, only the panel opens.
 - **Adding:** a click or `E` on a free desk opens the existing dialog for a new agent, with the project and the task filled in; when it was made, started or not, `seat` puts it at that desk (if that desk was taken meanwhile, any other is fine, without an error). The vacant site opens the existing dialog for a new task, and on the map the one for a new project. The hint says it in words: “E Add an agent to Checkout”, “E Add a task”. In the sheet of a building, “Add an agent” comes first, and in that of a town, “New task”.
-- **Hide** in the sheet of a town: “Hide from the campus”, with undo. The settings list the hidden ones with “Show”. If the user chooses a hidden project in the column, say that it is hidden, with a button to show it.
+- **Hide from campus** is one list in the settings, with a check box for each project and below it for each of its tasks. What is checked is hidden. The sheets of towns and buildings lead there. If the user chooses a hidden project in the column, say that it is hidden, with a button to show it.
 - **Scene:** nobody who is done; `progress` still counts them, as on the dashboard. `places` has every town and every building of all towns, because the map shows how a town is doing. `standing` counts open agents without a desk. What needs the user in a hidden town still counts at the top.
 - **The list as an alternative for screen readers** has the same three steps: towns, buildings, agents.
 - **Checks:** all that the user said above, each as a step in `scripts/campus-check.ts`.

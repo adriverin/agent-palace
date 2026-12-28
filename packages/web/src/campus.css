@@ -102,9 +102,6 @@
 .campus-gone { padding: 8px 12px; border-radius: 10px; background: var(--need-tint); color: var(--need-text); font-size: 13px; }
 
 /* --- settings --- */
-.campus-hidden { display: grid; gap: 6px; }
-.campus-hidden h3 { font-size: 13px; }
-.campus-hidden li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
 .campus-pages button { flex: 1; }
 .campus-change .row label { flex: 1; min-width: 0; }
 .campus-change .colours { gap: 4px; }
@@ -132,3 +129,17 @@
 @media (min-width: 1000px) and (max-width: 1240px) {
   .app.on-campus.with-panel main, .app.on-campus.with-panel main:has(.changes) { grid-template-columns: minmax(0, 1fr) clamp(360px, var(--panel, 42%), calc(100% - 596px)); }
 }
+
+/* --- what is not to be seen --- */
+.campus-hide { display: grid; gap: 12px; }
+.campus-hide > ul { max-height: min(46vh, 430px); overflow: auto; overscroll-behavior: contain; margin-inline: -10px; }
+.campus-hide > ul > li + li { margin-top: 6px; }
+.campus-hide li ul { margin-left: 26px; }
+.campus-hide label { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; cursor: pointer; font-weight: 400; }
+.campus-hide > ul > li > label { font-weight: 600; }
+.campus-hide label:hover { background: var(--fill); }
+.campus-hide label[data-first] { background: var(--work-tint); }
+.campus-hide label input { margin: 0; }
+.campus-hide label span { min-width: 0; overflow-wrap: anywhere; }
+.campus-hide label small { margin-left: auto; flex: none; }
+.campus-hide label.gone { color: var(--muted); cursor: default; }

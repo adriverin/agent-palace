@@ -10,7 +10,7 @@ import { Ground, theMap, type Building, type Desk, type Point, type Prop, type R
 const inside = (r: Rect, x: number, y: number) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 const grown = (r: Rect, by: number): Rect => ({ x: r.x - by, y: r.y - by, w: r.w + 2 * by, h: r.h + 2 * by });
 const byId = (a: { id: string }, b: { id: string }) => byText(a.id, b.id);
-const visible = (t: TownPlace) => !t.hidden && !t.closed;
+const visible = (p: TownPlace | BuildingPlace) => !p.hidden && !p.closed;
 const margin = 10;
 
 let last: { key: string; world: World } | undefined;
@@ -18,9 +18,9 @@ export function generate(config: CampusConfig, place = theMap): World {
   const town = config.towns.find((t) => t.id === place && visible(t));
   place = town?.id ?? theMap;
   const seed = town ? townSeed(town.dice) : config.seed;
-  const buildings = config.buildings.filter((b) => !b.closed && b.town === place).sort(byId);
+  const buildings = config.buildings.filter((b) => visible(b) && b.town === place).sort(byId);
   const towns = town ? [] : config.towns.filter(visible).sort(byId);
-  const tasks = town ? new Map<string, BuildingPlace[]>() : Map.groupBy(config.buildings.filter((b) => !b.closed && b.prefix).sort(byId), (b) => b.town);
+  const tasks = town ? new Map<string, BuildingPlace[]>() : Map.groupBy(config.buildings.filter((b) => visible(b) && b.prefix).sort(byId), (b) => b.town);
   const miniatures = towns.map((t) => miniature(seed, t, tasks.get(t.id) ?? []));
   const vacant = freePlots(config, place).find((f) => !f.kept)!;
   // An imported building can have its fields in a different order.

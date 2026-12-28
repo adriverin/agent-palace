@@ -5,10 +5,11 @@ import { createPortal } from 'react-dom';
 import { ahead } from '@acc/campus/engine/reach';
 import type { Engine, Level, Target, Viewpoint, Where } from '@acc/campus/engine/types';
 import type { Scene } from '@acc/campus/scene';
-import { castle, theMap, townId, type Rect, type TownPlace, type World } from '@acc/campus/world';
+import { castle, theMap, townId, type Rect, type World } from '@acc/campus/world';
 import { IconButton, Problem, useAction, useActs, useMedia } from './bits.tsx';
 import { details, directory, find, isOpen, nearestTown, nextOf, projectIn, type Result } from './campus-lookup.ts';
-import { hideTown, Settings } from './campus-settings.tsx';
+import { hide } from './campus-hidden.tsx';
+import { Settings, type Page } from './campus-settings.tsx';
 import { Sheet } from './campus-sheets.tsx';
 import { Dialog } from './dialogs.tsx';
 import { icons } from './icons.tsx';
@@ -124,15 +125,18 @@ interface Props {
   addTask: (project: string) => void;
   addAgent: (building: string, desk?: string) => void;
 }
+/** Where the settings begin: with this place, on this page, and maybe only to give this agent another desk. */
+export interface Change { id: string | null; page: Page; mover: string | null }
+const unchanged: Change = { id: null, page: 'Customise', mover: null };
 /** Who was visited last with the key for the next one, so that it goes on from there also after a hidden one. */
 let visited: string | null = null;
 
 export function Controls({ bar, engine, world, frame, view, near, where, project, place, show, reach, leave, addTask, addAgent, focus }: Props) {
   const acts = useActs(), { scene, state } = frame, config = state.campus!, touch = useMedia('(hover: none)'), onMap = world.place === theMap;
-  const [box, setBox] = useState<'search' | 'needs' | 'help' | 'settings' | null>(null), [change, setChange] = useState<{ id: string | null; mover: string | null }>({ id: null, mover: null });
-  const [gate, setGate] = useState<string | null>(null), [taken, setTaken] = useState<string | null>(null), hiding = useAction();
+  const [box, setBox] = useState<'search' | 'needs' | 'help' | 'settings' | null>(null), [change, setChange] = useState<Change>(unchanged);
+  const [gate, setGate] = useState<string | null>(null), hiding = useAction();
   const needs = useMemo(() => [...scene.agents.values()].filter((a) => a.needs).sort((a, b) => urgency(a) - urgency(b)), [scene]);
-  const close = () => { show(null); setBox(null); setChange({ id: null, mover: null }); focus(); };
+  const close = () => { show(null); setBox(null); setChange(unchanged); focus(); };
   const talk = (key: string) => { close(); acts.open(key, 'conversation', true); };
   const go = (...to: Parameters<Reach>) => {
     close();
@@ -208,16 +212,15 @@ export function Controls({ bar, engine, world, frame, view, near, where, project
   const stood = useRef({ place: world.place, id: here?.id, name: '' }), [closed, setClosed] = useState('');
   useEffect(() => {
     const was = stood.current;
-    if (was.place === world.place && was.id && !world.buildings.some((b) => b.id === was.id)) setClosed(was.name);
+    if (was.place === world.place && was.id && !world.buildings.some((b) => b.id === was.id)) setClosed(config.buildings.some((b) => b.id === was.id && b.hidden) ? '' : was.name);
     else if (was.place !== world.place || here) setClosed('');
     stood.current = { place: world.place, id: here?.id, name: here ? names(here.id) || here.name : '' };
   }, [world, here?.id]);
-  const hide = (t: TownPlace, off: boolean) => void hiding.run(async () => { await hideTown(t, off); setTaken(off ? t.id : null); });
-  const gone = asked?.hidden && !asked.closed ? asked : config.towns.find((t) => t.id === taken && t.hidden && !t.closed);
-  const notice: { says: string; does?: string; run?: () => void } | null = gone ? { says: `${projectOf(gone)} is hidden from the campus.`, does: 'Show it again', run: () => hide(gone, false) }
+  const gone = asked?.hidden && !asked.closed ? asked : undefined;
+  const notice: { says: string; does?: string; run?: () => void } | null = gone ? { says: `${projectOf(gone)} is hidden from the campus.`, does: 'Show it again', run: () => void hiding.run(() => hide([gone.id], false)) }
     : late !== null && late === absent ? { says: `Nothing is open in ${absent}, so it has no town at the moment.`, does: 'Add a task', run: () => addTask(storedProject(absent)) }
     : closed ? { says: `Everybody in “${closed}” is done, so its building has closed. It comes back when the task goes on.` } : null;
-  const dismiss = () => { setTaken(null); setClosed(''); if (absent !== null) leave(null, true); focus(); };
+  const dismiss = () => { setClosed(''); if (absent !== null) leave(null, true); focus(); };
 
   return <>
     <div className="campus-hud">
@@ -264,8 +267,8 @@ export function Controls({ bar, engine, world, frame, view, near, where, project
       </ul>
       <p className="why">Or click: on a town to go in, on an agent to talk to it, on a free desk to add an agent there, and on the fenced site to add a task, or on the map a project. Drag to look around, and scroll or pinch to zoom.</p>
     </Dialog>}
-    {box === 'settings' && <Settings config={config} agents={scene.agents} mover={change.mover} first={change.id ?? about} close={close} onHidden={setTaken} />}
-    {!box && place && <Sheet id={place} frame={frame} here={{ place: world.place, building: here?.id ?? null }} go={go} look={look} open={talk} close={close} hide={hide} addTask={addTask} addAgent={addAgent}
-      customise={(id, mover) => { setChange({ id, mover: mover ?? null }); setBox('settings'); }} />}
+    {box === 'settings' && <Settings config={config} agents={scene.agents} begin={change.page} mover={change.mover} first={change.id ?? about} close={close} />}
+    {!box && place && <Sheet id={place} frame={frame} here={{ place: world.place, building: here?.id ?? null }} go={go} look={look} open={talk} close={close} addTask={addTask} addAgent={addAgent}
+      change={(id, how) => { setChange({ ...unchanged, id, ...how }); setBox('settings'); }} />}
   </>;
 }

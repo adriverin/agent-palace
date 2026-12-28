@@ -4,7 +4,7 @@
 //
 // There is one world for the map, where each project is a town, and one for each town, where each task is a
 // building. Only one of them is shown at a time. A world has only what is open: a task that is done or a
-// project that is hidden is not in it, although the config remembers its place.
+// project or task that is hidden is not in it, although the config remembers its place.
 
 export interface Point {
   x: number;

@@ -4,7 +4,7 @@ import { newSession, type Session } from '@acc/core';
 import { ahead, isWith } from '@acc/campus/engine/reach';
 import { allocate, buildingId, castle, deskId, edit, emptyConfig, generate, sizes, theMap, townHallId, townId, type CampusConfig } from '@acc/campus/world';
 import type { Abilities } from '@acc/daemon/hub';
-import { directory, find, freeDesk, nearestTown, nextOf, placeOf, projectIn, tally, worldOf } from '../src/campus-lookup.ts';
+import { directory, find, freeDesk, hideable, nearestTown, nextOf, placeOf, projectIn, tally, worldOf } from '../src/campus-lookup.ts';
 import { sample } from '../src/scene.ts';
 
 const shop = townId('shop'), site = townId('site'), orders = buildingId('shop', 'OR');
@@ -66,6 +66,21 @@ test('the search finds towns, buildings and agents of all worlds, and first who 
   assert.equal(hero.away, true);
   assert.match(town.path, /^Hidden/);
   assert.equal(less.some((r) => r.name === 'Landing page'), false);
+});
+
+test('a hidden task is in no world, and is found to be opened only', () => {
+  const c = edit(config, [{ type: 'hide', id: orders }]), all = directory(frame(c)), of = (name: string) => all.find((r) => r.name === name)!;
+  assert.deepEqual([placeOf(c, { kind: 'building', id: orders }), placeOf(c, { kind: 'agent', key: 'a' }), placeOf(c, { kind: 'agent', key: 'boss' })], [null, null, shop]);
+  assert.deepEqual([of('Orders').away, of('Orders').path, all.find((r) => r.who?.key === 'a')!.away], [true, 'Hidden · shop · OR · 1 working', true]);
+  assert.equal(all.find((r) => r.who?.key === 'boss')!.away, undefined);
+});
+
+test('the list of what can be hidden has each project with its tasks, and a search keeps the project above what it finds', () => {
+  const c = edit(config, [{ type: 'hide', id: orders }, { type: 'rename', id: site, name: 'Web' }]), names = (q?: string) => hideable(c, q).map((t) => [t.name, ...t.tasks.map((b) => b.name)]);
+  assert.deepEqual(names(), [['No project'], ['shop', 'Orders'], ['Web', 'Landing page']]);
+  assert.deepEqual([names('orders'), names('site'), names('lp'), names('nobody')], [[['shop', 'Orders']], [['Web', 'Landing page']], [['Web', 'Landing page']], []]);
+  assert.deepEqual(hideable(c).flatMap((t) => [t, ...t.tasks]).filter((p) => p.hidden).map((p) => p.id), [orders]);
+  assert.deepEqual(hideable(gone).map((t) => t.name), ['shop']);
 });
 
 test('the key for the next one goes through all that wait, and on from who was visited last', () => {

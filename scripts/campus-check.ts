@@ -504,13 +504,15 @@ try {
     await close();
   });
 
-  const hidden = notice.getByText('website is hidden');
+  const hidden = notice.getByText('website is hidden'), tick = (name: string) => dialog.getByRole('checkbox', { name: new RegExp(`^${name}`) });
   const hide = async () => {
     await show('website');
     await crumb('About website').click();
-    await button('Hide from the campus').click();
+    await button('Hide from campus').click();
+    await tick('website').check();
     await seen(hidden);
     await there(theMap);
+    await close();
   };
   await check('hiding a town leaves its project and its requests alone, and N still opens them', async () => {
     const count = () => page.locator('.campus-actions .urgent').innerText(), before = await count();
@@ -520,6 +522,7 @@ try {
     assert.equal(await count(), before);
     await shot('campus-hidden');
     await button('Close this message').click();
+    await gone(hidden);
     await show('website');
     await seen(hidden);
     await button('Show it again').click();
@@ -547,16 +550,51 @@ try {
       if (crossed && sawPanel) break;
     }
     assert(crossed && sawPanel, 'N must reach both the other town and the hidden one');
+    // The place where it was hidden also brings it back.
     await button('Campus settings').click();
-    await button('Show website').click();
-    await gone(button('Show website'));
+    await button('Hide from campus').click();
+    await tick('website').uncheck();
     await close();
     assert.deepEqual(town(), was);
-    await hide();
+    await show('website');
+    await there(townId('website'));
+  });
+
+  await check('one list hides projects and tasks, finds them, and shows all of them again', async () => {
+    const before = JSON.stringify(layout()), names = () => world('shop').buildings.map((b) => b.name);
+    await show('shop');
+    await there(townId('shop'));
     await button('Campus settings').click();
-    await button('Undo the change to website').click();
-    await gone(button('Show website'));
+    await button('Hide from campus').click();
+    const list = dialog.getByRole('region', { name: 'Hide from campus' }), task = names().find((n) => n.startsWith('Ship version'))!;
+    await tick(task).check();
+    await seen(list.getByText('1 hidden', { exact: true }));
+    assert(!names().includes(task));
+    await seen(list.getByText(/^1 of \d tasks hidden$/));
+    await tick('website').check();
+    await seen(list.getByText('2 hidden', { exact: true }));
+    // The tasks of a hidden project are hidden with it, and have nothing of their own to choose.
+    assert(await list.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: /^website/ }) }).getByRole('checkbox', { disabled: true }).first().isChecked());
+    await shot('campus-hide-list');
+    const find = list.getByLabel('Find a project or task');
+    await find.fill(task);
+    await seen(tick('shop'));
+    await gone(tick('website'));
+    await find.fill('');
+    await button('Show all').click();
+    await seen(list.getByText('Nothing is hidden', { exact: true }));
+    assert.equal(JSON.stringify(layout()), before);
+    assert.equal(await list.getByRole('checkbox', { checked: true }).count(), 0);
+    // A task alone: whoever is in it can still be opened, and its own sheet leads back to the list.
+    await tick(task).check();
     await close();
+    await jump(task);
+    await seen(dialog.getByText('Hidden from the campus'));
+    await button('Hide from campus').click();
+    await tick(task).uncheck();
+    await close();
+    assert.equal(JSON.stringify(layout()), before);
+    await show('website');
     await there(townId('website'));
   });
 
