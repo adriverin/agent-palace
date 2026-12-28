@@ -8,12 +8,15 @@ import {
   type AdapterHealth, type AgentEvent, type Answer, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Session, type TaskState, type Usage,
 } from '@acc/core';
 import { projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
+import type { CampusConfig, CampusExport, CampusExportOptions, CampusMap } from '@acc/campus/world';
+import { Campus } from './campus.ts';
+import { bringIn, check, exportCampus } from './campus-file.ts';
 import { Cards, of, rhythm, type Rhythm } from './cards.ts';
 import { chatInstructions, Control, instructions } from './control.ts';
 import { changes, fileDiff, log, type ChangedFile, type Changes, type FileDiff, type Scope } from './git.ts';
 import { merge, readme, type Past, type Step } from './past.ts';
 import { Boards, findBoard, readTask, taskAfter, type Board, type BoardTask, type TaskDetail, type TaskRef } from './kanvas.ts';
-import { atWork, Chain, taskKey, type Plan } from './chain.ts';
+import { atWork, Chain, Lines, taskKey, type Plan } from './chain.ts';
 import { Helper } from './helper.ts';
 import { Limits, type Ages } from './limits.ts';
 import { retell } from './retell.ts';
@@ -52,6 +55,8 @@ export type Change =
   | { type: 'card_problem'; problem: string }
   | { type: 'tasks'; tasks: Task[] }
   | { type: 'projects'; projects: Project[] }
+  /** Somebody or something has another place now. */
+  | { type: 'campus'; campus: CampusConfig }
   | { type: 'devices'; devices: Device[] }
   /** Several that are one step. In between them nothing would be true, so a page shows them all at once. Never holds an `event`. */
   | { type: 'together'; changes: Change[] }
@@ -94,7 +99,7 @@ export class Hub {
   readonly inbox = new Map<string, InboxItem>();
   readonly health = new Map<string, AdapterHealth>();
   readonly layout = new Map<string, Position>();
-  readonly links = new Map<string, Link>();
+  readonly links = new Lines();
   /** The Kanvas task of each session. The one that took a task last comes last. */
   readonly boardTasks = new Map<string, TaskRef>();
   /** The task that each session's own commands named last. The user may have corrected it since. */
@@ -109,6 +114,11 @@ export class Hub {
   readonly tasks = new Map<string, Task>();
   /** Those that the user added, by name. There are others: every folder where an agent works is one. */
   readonly projects = new Map<string, Project>();
+  /**
+   * Agents that began as a card from a campus file, by the key of the session, with the prompt that they got from it.
+   * Somebody else wrote that, so such an agent starts no others. The key stays when the card changes its agent.
+   */
+  readonly imported = new Map<string, string>();
   readonly devices = new Map<string, Device & { key: string }>();
   /** By the key that the tools of an agent use. The session is known once it has started. */
   private tickets = new Map<string, { directs: string | null; chat: boolean; key: Promise<string> }>();
@@ -116,6 +126,7 @@ export class Hub {
   private equipped = new Map<string, string>();
   private controls = new Map<string, Promise<Control | Helper>>();
   readonly chain: Chain;
+  readonly campus: Campus;
   private cards: Cards;
   private summarising = new Map<string, Promise<void>>();
   private due = new Map<string, NodeJS.Timeout>();
@@ -128,7 +139,7 @@ export class Hub {
   readonly clients = new Set<object>();
   readonly limits: Limits;
   private adapters: Map<string, ProviderAdapter>;
-  private store: Store;
+  readonly store: Store;
   private stopped = false;
   /** By what a provider calls a session, the card that has it or had it. Only for cards that changed their agent, because their key says who had it first. */
   private cardOf = new Map<string, string>();
@@ -146,6 +157,7 @@ export class Hub {
   constructor(store: Store, adapters: ProviderAdapter[], o: { info?: string; /** How long an agent has to rest before the next one starts. */ settle?: number; /** How often cards are summarised. */ cards?: Rhythm; /** How often plans are looked at. */ limits?: Partial<Ages> } = {}) {
     this.store = store;
     this.chain = new Chain(this, store, o.settle ?? 1500);
+    this.campus = new Campus(this, store);
     this.cards = new Cards(this, o.cards ?? rhythm);
     this.info = o.info;
     this.limits = new Limits(adapters, { tell: (adapterId, usage) => this.tell({ type: 'usage', adapterId, usage }), watched: () => this.clients.size > 0, ...(o.limits ? { ages: o.limits } : {}) });
@@ -155,10 +167,11 @@ export class Hub {
 
   async start() {
     turnSubtasksIntoAgents(this.store, [...this.adapters.keys()]);
-    const { sessions, attached, busy, inbox, layout, links, boardTasks, orchestrators, briefs, settings, tasks, projects, devices, planned, tickets } = this.store.load();
+    const { sessions, attached, busy, inbox, layout, links, boardTasks, orchestrators, briefs, settings, tasks, projects, devices, planned, tickets, imported } = this.store.load();
     this.settings = settings;
     for (const t of tasks) this.tasks.set(taskId(t.project, t.name), t);
     for (const p of projects) this.projects.set(p.name, p);
+    for (const [key, prompt] of imported) this.imported.set(key, prompt);
     for (const d of devices) this.devices.set(d.id, d);
     for (const { subject, brief } of briefs) this.briefs.set(subject, brief);
     const leads = new Map(orchestrators.map(({ key, directs, chat }) => [key, { directs, chat }]));
@@ -176,6 +189,7 @@ export class Hub {
     for (const p of layout) this.layout.set(p.key, p);
     for (const l of links) this.links.set(`${l.from} ${l.to}`, l);
     for (const s of sessions) this.sessions.set(s.key, { ...s, ...leads.get(s.key) });
+    this.campus.load(this.store.campus());
     this.sortOut();
     this.giveCodes();
     for (const key of this.sessions.keys()) this.nameAfter(key);
@@ -198,6 +212,7 @@ export class Hub {
       if (busy.includes(key)) this.open({ key: `${key}#stopped@${Date.now()}`, sessionKey: key, kind: 'attention', title: 'Was working when the app closed', detail: 'Send a prompt to continue.', openedAt: Date.now() });
       this.store.saveSession(s);
     }
+    this.campus.begin();
     this.chain.begin();
     this.limits.start();
     this.cards.lookAtAll();
@@ -207,6 +222,7 @@ export class Hub {
 
   async stop() {
     this.stopped = true;
+    this.campus.stop();
     this.chain.stop();
     this.limits.stop();
     this.cards.stop();
@@ -225,7 +241,7 @@ export class Hub {
   }
   private held: Change[] | null = null;
   /** Tells what `f` changes as one step. `f` must not wait for anything, or what others change meanwhile would be held too. */
-  private together(f: () => void) {
+  together(f: () => void) {
     if (this.held) return f();
     const changes: Change[] = (this.held = []);
     try {
@@ -234,6 +250,32 @@ export class Hub {
       this.held = null;
       if (changes.length) this.tell({ type: 'together', changes });
     }
+  }
+  /**
+   * All that `f` changes is there afterwards, or nothing of it: in the database, here, and on the pages, which hear of
+   * it last and at once. For tasks, projects, planned agents with their lines and places, and the campus. `f` must not
+   * wait for anything.
+   */
+  asOne(f: () => void) {
+    const maps = [this.tasks, this.projects, this.links, this.layout, this.chain.planned] as Map<string, unknown>[], were = maps.map((m) => [...m]), { config } = this.campus;
+    const outer = this.held, changes: Change[] = (this.held = []);
+    try {
+      this.store.atOnce(f);
+    } catch (e) {
+      for (const [i, m] of maps.entries()) {
+        m.clear();
+        for (const [k, v] of were[i]!) m.set(k, v);
+      }
+      this.campus.config = config;
+      throw e;
+    } finally {
+      this.held = outer;
+    }
+    if (!changes.length) return;
+    const all: Change = { type: 'together', changes };
+    if (outer) outer.push(all);
+    // It is done now, and a page that cannot be told does not make that untrue, for the caller or for the other pages.
+    else for (const l of this.listeners) try { l(all); } catch (e) { console.error(`Someone could not be told of a change: ${(e as Error).message}`); }
   }
   private setHealth(adapterId: string, h: AdapterHealth) {
     if (JSON.stringify(this.health.get(adapterId)) === JSON.stringify(h)) return;
@@ -636,9 +678,14 @@ export class Hub {
       tasks: [...this.tasks.values()],
       projects: [...this.projects.values()],
       devices: this.deviceList(),
+      campus: this.campus.config,
     };
   }
 
+  /** All that agents could work with, in the order in which they were set up. */
+  providers(): { id: string; provider: string; ok: boolean }[] {
+    return [...this.adapters.values()].map((a) => ({ id: a.id, provider: a.provider, ok: this.health.get(a.id)?.ok !== false }));
+  }
   private adapter(id: string): ProviderAdapter {
     const a = this.adapters.get(id);
     if (!a) throw new NotPossible(`There is no agent provider called "${id}".`);
@@ -665,11 +712,11 @@ export class Hub {
   /**
    * `directs` makes it an orchestrator, for one project or, if empty, for all, and with `chat` one that is only
    * there to talk to. It can do without a folder. `startedBy`: the agent that wanted it, if it was not the user.
-   * `number` and `standIn` come from the plan that it was.
+   * `number` and `standIn` come from the plan that it was. `imported`: its prompt, if that came with a campus file.
    */
-  async launch(adapterId: string, o: LaunchOptions & { task?: string; number?: number; standIn?: boolean; project?: string; boardTask?: string; directs?: string; chat?: boolean; startedBy?: string }): Promise<string> {
+  async launch(adapterId: string, o: LaunchOptions & { task?: string; number?: number; standIn?: boolean; project?: string; boardTask?: string; directs?: string; chat?: boolean; startedBy?: string; imported?: string }): Promise<string> {
     if (o.directs !== undefined && !this.info) throw new NotPossible('Orchestrators are not available here.');
-    const { task, number, standIn = false, directs = null, chat = false, project = directs === '' ? 'Orchestrator' : directs ?? undefined, name: given, boardTask, startedBy, ...options } = { ...o, cwd: this.folder(o.cwd || (o.directs === undefined ? '' : this.folderFor(o.directs))) };
+    const { task, number, standIn = false, directs = null, chat = false, project = directs === '' ? 'Orchestrator' : directs ?? undefined, name: given, boardTask, startedBy, imported, ...options } = { ...o, cwd: this.folder(o.cwd || (o.directs === undefined ? '' : this.folderFor(o.directs))) };
     // Before anything starts.
     if (boardTask) this.findTask(options.cwd, boardTask);
     const name = given ?? (directs === null ? undefined : chat ? directs || 'All projects' : 'Orchestrator');
@@ -706,7 +753,14 @@ export class Hub {
         if (original && this.sessions.has(original)) this.link(original, key, 'copy');
         const s = this.sessions.get(key)!;
         if (standIn) this.keep({ ...s, renamed: false, standIn });
-        else if (!s.name && o.prompt) this.keep({ ...s, name: o.prompt.trim().split('\n')[0]!.slice(0, 80), standIn: true });
+        // A copy knows what the first one was told.
+        const foreign = imported || (original && this.imported.get(original));
+        if (foreign) {
+          this.store.saveSession(s);
+          this.store.setImported(key, foreign);
+          this.imported.set(key, foreign);
+        }
+        if (!standIn && !s.name && o.prompt) this.keep({ ...s, name: o.prompt.trim().split('\n')[0]!.slice(0, 80), standIn: true });
       });
     } finally {
       release();
@@ -967,11 +1021,28 @@ export class Hub {
     this.tell({ type: 'unplaced', key });
   }
 
+  // --- the campus as a file ----------------------------------------------
+
+  exportCampus(o: CampusExportOptions): Promise<CampusExport> {
+    return exportCampus(this, o);
+  }
+  checkCampus(file: unknown) {
+    return check(this, file);
+  }
+  importCampus(file: unknown, map: CampusMap) {
+    return bringIn(this, file, map);
+  }
+
   // --- tasks ------------------------------------------------------------
 
-  private saveTask(t: Task) {
-    this.tasks.set(taskId(t.project, t.name), t);
-    this.store.saveTask(t);
+  saveTask(t: Task) {
+    this.saveTasks([t]);
+  }
+  /** Pages are told of the whole list each time, so several go together: one by one, a thousand would be a thousand lists. */
+  saveTasks(all: Task[]) {
+    if (!all.length) return;
+    this.store.atOnce(() => { for (const t of all) this.store.saveTask(t); });
+    for (const t of all) this.tasks.set(taskId(t.project, t.name), t);
     this.tell({ type: 'tasks', tasks: [...this.tasks.values()] });
   }
   /** Makes it if there is none yet. */
@@ -999,7 +1070,9 @@ export class Hub {
     if (name.toLowerCase() === defaultTask.toLowerCase() && !own.includes(defaultPrefix)) return defaultPrefix;
     // The codes on the Kanvas board of the project look the same.
     const boards = new Set([...this.boardTasks].filter(([key]) => this.sessions.get(key)?.project === project).map(([, t]) => t.board));
-    return suggestPrefix(name, [...own, ...[...boards].flatMap((b) => this.boards.get(b)?.tasks.map((t) => t.id.split('-')[0]!) ?? [])]);
+    const former = this.campus.former(project), again = former.get(name.toLowerCase());
+    if (again && !own.includes(again)) return again;
+    return suggestPrefix(name, [...own, ...former.values(), ...[...boards].flatMap((b) => this.boards.get(b)?.tasks.map((t) => t.id.split('-')[0]!) ?? [])]);
   }
   /** Never one that is taken. */
   nextNumber({ project, task }: Spot): number {
@@ -1060,7 +1133,7 @@ export class Hub {
   }
   /** Its agents and their places stay as they are. */
   editTask(project: string, from: string, to: string, about?: string): string {
-    const old = this.task(project, from), t = about === undefined ? old : { ...old, about: about.trim() }, name = to.replace(/\s+/g, ' ').trim(), same = this.taskNamed(project, name);
+    const old = this.task(project, from), t: Task = about === undefined || about.trim() === old.about ? old : { ...old, about: about.trim(), imported: undefined }, name = to.replace(/\s+/g, ' ').trim(), same = this.taskNamed(project, name);
     if (!name) throw new NotPossible('A task needs a name.');
     if (name === from) {
       if (t.about !== old.about) this.saveTask(t);
@@ -1119,6 +1192,14 @@ export class Hub {
     this.store.removeProject(name);
     this.projectsChanged();
   }
+  /** Puts projects on the list that come with a campus. Their folders are there. */
+  listProjects(all: Project[]) {
+    for (const p of all) {
+      this.projects.set(p.name, p);
+      this.store.saveProject(p);
+    }
+    this.projectsChanged();
+  }
   private projectsChanged() {
     this.tell({ type: 'projects', projects: [...this.projects.values()] });
   }
@@ -1152,7 +1233,7 @@ export class Hub {
 
   /** `tasks`: those without agents, which have no cards to go by. `fresh`: only for what has no place yet, because someone else may have given it one meanwhile. */
   place(positions: Position[], tasks: Pick<Task, 'project' | 'name' | 'x' | 'y'>[] = [], fresh = false) {
-    for (const { project, name, x, y } of tasks) { const t = this.tasks.get(taskId(project, name)); if (t) this.saveTask({ ...t, x: x!, y: y! }); }
+    this.saveTasks(tasks.flatMap(({ project, name, x, y }) => { const t = this.tasks.get(taskId(project, name)); return t ? [{ ...t, x: x!, y: y! }] : []; }));
     // Another page may still show a session that was just removed.
     const known = positions.filter((p) => (this.sessions.has(p.key) || this.chain.planned.has(p.key)) && !(fresh && this.layout.has(p.key)));
     for (const p of known) this.layout.set(p.key, p);
@@ -1218,6 +1299,7 @@ export class Hub {
     this.named.delete(key);
     this.asked.delete(key);
     this.briefs.delete(key);
+    this.imported.delete(key);
     const ticket = this.equipped.get(key);
     if (ticket) {
       this.tickets.delete(ticket);

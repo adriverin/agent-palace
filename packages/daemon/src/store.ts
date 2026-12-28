@@ -5,6 +5,7 @@ import type { TaskRef } from './kanvas.ts';
 import type { Result } from './past.ts';
 import type { Project } from './projects.ts';
 import { DatabaseSync } from 'node:sqlite';
+import type { CampusConfig, CampusRecord } from '@acc/campus/world';
 import { newSession, type Answer, type InboxItem, type Session } from '@acc/core';
 
 // Metadata only. Conversations stay with the provider; what is kept of them is
@@ -93,7 +94,18 @@ export const migrations = [
   `CREATE TABLE projects (name TEXT PRIMARY KEY, folder TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;`,
   // Not used. The database has it since 28 December 2026, and an app that did not know of it would refuse to open that.
   `ALTER TABLE sessions ADD COLUMN closed INTEGER NOT NULL DEFAULT 0;`,
+  // The campus: which place each project, task and agent was given. One row, because it is read and written as
+  // a whole, and says itself in which format it is. The records are what an imported snapshot says about an agent.
+  // What somebody else wrote stays known as that: of an agent, the prompt from a campus file with which it began, and
+  // of a task, whether its name and description are from one.
+  `CREATE TABLE campus (id INTEGER PRIMARY KEY CHECK (id = 1), config TEXT NOT NULL) STRICT;
+   CREATE TABLE campus_records (key TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT;
+   ALTER TABLE sessions ADD COLUMN imported TEXT NOT NULL DEFAULT '';
+   ALTER TABLE tasks ADD COLUMN imported INTEGER NOT NULL DEFAULT 0;`,
 ];
+
+/** Where the campus is in that list. An app from before it cannot open the database any more, so a copy is made first. */
+const campusStep = migrations.findIndex((m) => m.includes('CREATE TABLE campus '));
 
 /** What subtasks were until 28 December 2026: notes in a task that nothing could start. See from-subtasks.ts. */
 export interface OldSubtask {
@@ -120,6 +132,8 @@ export interface Task {
   /** Where an empty task is on the canvas. */
   x?: number;
   y?: number;
+  /** It came with a campus file, so somebody else wrote what it is about. Until the user does. */
+  imported?: true;
 }
 /** A phone or another computer that may connect over the network. */
 export interface Device {
@@ -189,6 +203,11 @@ export interface Planned {
   /** The agent that wrote it. Empty for the user. */
   by: string;
   /**
+   * It came with a campus from somewhere else, or an agent planned it that began as such a card. So only the user can
+   * start it, with its prompt before them, also where an orchestrator could start others.
+   */
+  imported?: true | undefined;
+  /**
    * `waiting`: for others. `ready`: for the user. `deciding`: the agent before it was
    * asked. `declined`: that one did not start it. `failed`: see `error`.
    */
@@ -227,11 +246,25 @@ export class Store {
   constructor(file: string) {
     this.file = file;
     this.db = new DatabaseSync(file);
-    if (file !== ':memory:') fs.chmodSync(file, 0o600);
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
-    const version = (this.db.prepare('PRAGMA user_version').get() as any).user_version as number;
-    if (version > migrations.length) throw new Error(`${file} was written by a newer version of this app.`);
-    for (let v = version; v < migrations.length; v++) this.db.exec(`BEGIN; ${migrations[v]} PRAGMA user_version = ${v + 1}; COMMIT;`);
+    try {
+      if (file !== ':memory:') fs.chmodSync(file, 0o600);
+      this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+      const version = (this.db.prepare('PRAGMA user_version').get() as any).user_version as number;
+      if (version > migrations.length) throw new Error(`${file} was written by a newer version of this app.`);
+      // Before the first step, so that the copy is what the app before this one can open. A new database has nothing to keep.
+      if (version > 0 && version <= campusStep) this.keepOld();
+      for (let v = version; v < migrations.length; v++) this.db.exec(`BEGIN; ${migrations[v]} PRAGMA user_version = ${v + 1}; COMMIT;`);
+    } catch (e) {
+      this.db.close(); // which also takes back a step that was not finished
+      throw e;
+    }
+  }
+  private keepOld() {
+    try {
+      this.backUp('before-campus');
+    } catch (e) {
+      throw new Error(`The app did not start, and your data was left as it is. It needs a new form for the campus, and the copy that is made first could not be written to ${path.join(path.dirname(this.file), 'backups')}: ${(e as Error).message}. Is the disk full, or is something in the way there?`);
+    }
   }
 
   load() {
@@ -242,6 +275,8 @@ export class Store {
       /** Sessions that were being followed, and those that were mid-task. */
       attached: rows.filter((r) => r.attached).map((r) => r.key as string),
       busy: rows.filter((r) => r.busy).map((r) => r.key as string),
+      /** By session: the prompt from a campus file with which it began. */
+      imported: new Map(rows.filter((r) => r.imported).map((r) => [r.key as string, r.imported as string])),
       layout: this.db.prepare('SELECT * FROM layout').all().map((r: any): Position => ({ key: r.key, x: r.x, y: r.y })),
       links: this.db.prepare('SELECT * FROM links').all().map((r: any): Link => ({ from: r.from_key, to: r.to_key, kind: r.kind, ...(r.kind === 'then' ? { since: r.since, passOn: !!r.pass_on, ...(r.done_at ? { doneAt: r.done_at } : {}), ...(r.prompt ? { prompt: r.prompt } : {}), ...(r.released ? { released: true } : {}), ...(r.note ? { note: r.note } : {}), ...(r.error ? { error: r.error } : {}) } : {}) })),
       planned: this.db.prepare('SELECT * FROM planned').all().map((r: any): Planned => ({ number: 0, ...JSON.parse(r.body), key: r.key })),
@@ -249,7 +284,7 @@ export class Store {
       boardTasks: this.db.prepare('SELECT * FROM board_tasks ORDER BY rowid').all().map((r: any) => ({ key: r.session_key as string, task: r.task_id ? { board: r.board, id: r.task_id } as TaskRef : null, named: r.named as string })),
       orchestrators: this.db.prepare('SELECT * FROM orchestrators').all().map((r: any) => ({ key: r.session_key as string, directs: r.directs as string, chat: !!r.chat, ticket: r.ticket as string })),
       briefs: this.db.prepare('SELECT * FROM briefs').all().map((r: any) => ({ subject: r.subject as string, brief: { body: JSON.parse(r.body), madeAt: r.made_at, by: r.made_by } as Brief })),
-      tasks: this.db.prepare('SELECT * FROM tasks').all().map((r: any): Task => ({ project: r.project, name: r.name, about: r.about, prefix: r.prefix, createdAt: r.created_at, ...(r.x === null || r.y === null ? {} : { x: r.x, y: r.y }) })),
+      tasks: this.db.prepare('SELECT * FROM tasks').all().map((r: any): Task => ({ project: r.project, name: r.name, about: r.about, prefix: r.prefix, createdAt: r.created_at, ...(r.x === null || r.y === null ? {} : { x: r.x, y: r.y }), ...(r.imported ? { imported: true as const } : {}) })),
       projects: this.db.prepare('SELECT * FROM projects ORDER BY created_at').all().map((r: any): Project => ({ name: r.name, folder: r.folder, createdAt: r.created_at })),
       devices: this.db.prepare('SELECT * FROM devices ORDER BY added_at').all().map((r: any): Device & { key: string } => ({ id: r.id, key: r.key, name: r.name, addedAt: r.added_at, seenAt: r.seen_at })),
       settings: { ...defaults, ...Object.fromEntries(this.db.prepare('SELECT * FROM settings').all().map((r: any) => [r.name, JSON.parse(r.value)])) } as Settings,
@@ -278,18 +313,36 @@ export class Store {
       f();
       this.db.exec('COMMIT');
     } catch (e) {
-      this.db.exec('ROLLBACK');
+      // With a full disk, for example, SQLite has done so itself already.
+      if (this.db.isTransaction) this.db.exec('ROLLBACK');
       throw e;
     }
   }
   /** A copy beside the database, as it is now. */
   backUp(name: string) {
     if (this.file === ':memory:') return;
-    const to = path.join(path.dirname(this.file), 'backups', `${name}.db`);
-    if (fs.existsSync(to)) return;
-    fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });
-    this.db.prepare('VACUUM INTO ?').run(to);
-    fs.chmodSync(to, 0o600);
+    const folder = path.join(path.dirname(this.file), 'backups'), part = path.join(folder, `${name}.part`);
+    fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+    // Under another name until it is whole: if the app is stopped meanwhile, half a copy must not pass for one. SQLite
+    // fills an empty file, so nobody else can read it at any moment, and it takes along what is still in the WAL.
+    fs.rmSync(part, { force: true });
+    fs.writeFileSync(part, '', { mode: 0o600, flag: 'wx' });
+    try {
+      this.db.prepare('VACUUM INTO ?').run(part);
+      const copy = fs.openSync(part, 'r+');
+      fs.fsyncSync(copy); // SQLite leaves that to us
+      fs.closeSync(copy);
+      // One that is there is never replaced: whoever went back to it and upgrades again gets a second one. Only the very
+      // same is not kept twice, or an upgrade that fails at each start would fill the disk.
+      let to = path.join(folder, `${name}.db`);
+      for (let n = 2; fs.existsSync(to); n++) {
+        if (fs.readFileSync(to).equals(fs.readFileSync(part))) return;
+        to = path.join(folder, `${name}-${n}.db`);
+      }
+      fs.renameSync(part, to);
+    } finally {
+      fs.rmSync(part, { force: true });
+    }
   }
 
   saveSession(s: Session) {
@@ -300,6 +353,10 @@ export class Store {
     const cols = Object.keys(row);
     this.db.prepare(`INSERT INTO sessions (${cols}) VALUES (${cols.map((c) => ':' + c)}) ON CONFLICT(key) DO UPDATE SET ${cols.map((c) => `${c} = excluded.${c}`)}`).run(row);
     this.saved.set(s.key, now);
+  }
+  /** The session is saved already. */
+  setImported(key: string, prompt: string) {
+    this.db.prepare('UPDATE sessions SET imported = ? WHERE key = ?').run(prompt, key);
   }
   openItem(i: InboxItem) {
     this.db.prepare(`INSERT INTO inbox_items VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)
@@ -355,7 +412,7 @@ export class Store {
     this.db.prepare('INSERT INTO tickets VALUES (?, ?) ON CONFLICT(session_key) DO UPDATE SET ticket = excluded.ticket').run(key, ticket);
   }
   saveTask(t: Task) {
-    this.db.prepare('INSERT INTO tasks (project, name, about, prefix, created_at, x, y) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project, name) DO UPDATE SET about = excluded.about, prefix = excluded.prefix, x = excluded.x, y = excluded.y').run(t.project, t.name, t.about, t.prefix, t.createdAt, t.x ?? null, t.y ?? null);
+    this.db.prepare('INSERT INTO tasks (project, name, about, prefix, created_at, x, y, imported) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project, name) DO UPDATE SET about = excluded.about, prefix = excluded.prefix, x = excluded.x, y = excluded.y, imported = excluded.imported').run(t.project, t.name, t.about, t.prefix, t.createdAt, t.x ?? null, t.y ?? null, Number(t.imported ?? false));
   }
   removeTask(t: Task) {
     this.db.prepare('DELETE FROM tasks WHERE project = ? AND name = ?').run(t.project, t.name);
@@ -371,6 +428,27 @@ export class Store {
   }
   removeDevice(id: string) {
     this.db.prepare('DELETE FROM devices WHERE id = ?').run(id);
+  }
+  campus(): CampusConfig | null {
+    const row = this.db.prepare('SELECT config FROM campus').get() as { config: string } | undefined;
+    return row ? JSON.parse(row.config) : null;
+  }
+  saveCampus(c: CampusConfig) {
+    this.db.prepare('INSERT INTO campus VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET config = excluded.config').run(JSON.stringify(c));
+  }
+  record(key: string): CampusRecord | null {
+    const row = this.db.prepare('SELECT body FROM campus_records WHERE key = ?').get(key) as { body: string } | undefined;
+    return row ? JSON.parse(row.body) : null;
+  }
+  saveRecord(key: string, r: CampusRecord) {
+    this.db.prepare('INSERT OR REPLACE INTO campus_records VALUES (?, ?)').run(key, JSON.stringify(r));
+  }
+  /** The planned agent has started, and is a session now. */
+  moveRecord(from: string, to: string) {
+    this.db.prepare('UPDATE OR REPLACE campus_records SET key = ? WHERE key = ?').run(to, from);
+  }
+  dropRecord(key: string) {
+    this.db.prepare('DELETE FROM campus_records WHERE key = ?').run(key);
   }
   setBrief(subject: string, b: Brief) {
     this.db.prepare('INSERT INTO briefs VALUES (?, ?, ?, ?) ON CONFLICT(subject) DO UPDATE SET body = excluded.body, made_at = excluded.made_at, made_by = excluded.made_by').run(subject, JSON.stringify(b.body), b.madeAt, b.by);

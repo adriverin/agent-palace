@@ -6,6 +6,8 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Answer, TaskState } from '@acc/core';
 import { plain } from '@acc/core/channel';
+import type { CampusLevel } from '@acc/campus/world';
+import { readEdits } from './campus.ts';
 import { Control } from './control.ts';
 import type { Helper } from './helper.ts';
 import type { Hub, Plan, Position, Scope, Task } from './hub.ts';
@@ -126,6 +128,12 @@ const methods = (hub: Hub): Record<string, Method> => ({
   /** What happened in it: the results of its agents and the commits. */
   project_history: (p) => hub.pastOf(text(p, 'project'), limit(p)),
   settings: (p) => hub.set({ ...optional(p, 'summariesBy'), ...flag(p, 'cardSummaries'), ...flag(p, 'autoSummaries'), ...flag(p, 'handOver'), ...flag(p, 'planTasks') }),
+  campus_edit: (p) => hub.campus.edit(readEdits(p.edits)),
+  /** What a snapshot said about this agent, to read. */
+  campus_record: (p) => hub.campus.record(text(p, 'key')),
+  campus_export: (p) => hub.exportCampus({ level: oneOf<CampusLevel>(p, 'level', ['blueprint', 'template', 'snapshot']), ...list(p, 'projects'), ...flag(p, 'keepNames') }),
+  campus_check: (p) => hub.checkCampus(p.file),
+  campus_import: (p) => hub.importCampus(p.file, p.map),
   dismiss: (p) => hub.dismiss(text(p, 'item')),
   forget: (p) => hub.forget(text(p, 'key')),
   /** A phone that wakes up asks whether its connection is still there. */

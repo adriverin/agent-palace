@@ -200,3 +200,16 @@ test('another browser on this Mac is let in by the person at it, one question at
   assert.deepEqual([await as('evil.example'), await as('My-Mac.local', '/app.js'), await as('evil.example.local')], [[403, undefined], [403, undefined], [403, undefined]]);
   assert.equal((await (await app()).mac.call('snapshot')).settings.network, false);
 });
+
+test('a phone sees the campus and can change it, as the page on the Mac can', async () => {
+  const { mac, hub } = await app();
+  await mac.call('network', { on: true });
+  await hub.launch('fake', { cwd: dir, prompt: 'say hi', task: 'Checkout' });
+  hub.campus.look();
+  const { host, id, key } = await paired(mac), phone = await device(host, id, key), { campus } = (await phone.call('snapshot')).result, building = campus.buildings.find((b: { id: string }) => b.id.startsWith('b:'));
+  assert.ok(building);
+  assert.equal((await phone.call('campus_edit', { edits: [{ type: 'rename', id: building.id, name: 'The mill' }] })).error, undefined);
+  assert.equal((await phone.next((m) => m.change?.type === 'campus')).change.campus.buildings.find((b: { id: string }) => b.id === building.id).label, 'The mill');
+  const { file } = (await phone.call('campus_export', { level: 'blueprint' })).result;
+  assert.deepEqual((await phone.call('campus_check', { file })).result.problems, []);
+});

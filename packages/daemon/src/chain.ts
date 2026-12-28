@@ -10,6 +10,7 @@ import path from 'node:path';
 import { excerpt, finishedAt, NotPossible, sign, signApp, withPassed, type Passed, type Session } from '@acc/core';
 import type { Hub } from './hub.ts';
 import type { Link, Planned, Store } from './store.ts';
+import { begin } from './unseen.ts';
 
 export const taskKey = (project: string, name: string) => `task:${project}\n${name}`;
 const readTask = (key: string) => { const m = /^task:([^\n]*)\n([\s\S]+)$/.exec(key); return m && { project: m[1]!, name: m[2]! }; };
@@ -38,24 +39,67 @@ export interface Plan {
 const cutOff = 'The app was closed while this was under way. It may or may not have happened, so look before you repeat it.';
 /** An agent can take this long to say that it works on a prompt. */
 const starting = 10_000;
-const firstLine = (prompt: string) => prompt.split('\n')[0]!.slice(0, 80);
+export const firstLine = (prompt: string) => begin(prompt.split('\n')[0]!, 80);
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max).trimEnd()}\n[shortened]` : s);
 /** Or held up in it. A question in its last words is not: it has stopped. */
 export const atWork = (s: Session) => s.connection === 'live' && (s.execution === 'working' || (s.execution.startsWith('waiting_') && s.evidence === 'observed'));
 
-/** Whether something would wait for itself. A task has finished when the agents that are planned on it have, too. */
-export function loops(planned: Pick<Planned, 'key' | 'project' | 'task'>[], links: Pick<Link, 'from' | 'to'>[]): boolean {
-  const known = new Set(planned.map((p) => p.key)), seen = new Map<string, 'open' | 'fine'>();
-  const before = (key: string) => (known.has(key) ? links.filter((l) => l.to === key).map((l) => l.from) : planned.filter((p) => p.task && taskKey(p.project, p.task) === key).map((p) => p.key));
-  const visit = (key: string): boolean => {
-    if (seen.has(key)) return seen.get(key) === 'open';
-    seen.set(key, 'open');
-    const loop = before(key).some(visit);
-    seen.set(key, 'fine');
-    return loop;
-  };
-  return planned.some((p) => visit(p.key));
+/**
+ * The links that close a circle: with one of them, something would wait for itself and never start. Without them,
+ * nothing does. A task has finished when the agents that are planned on it have, too.
+ *
+ * This walks from each card to what it waits for, and from there on (a depth-first search). What lies on the way from
+ * the start to here is `open`, so a link that leads to something open closes a circle. Each link is looked at once,
+ * however many there are. The way is a list and not a function that calls itself: in a line of some thousand cards
+ * that would be too deep for JavaScript.
+ */
+export function circles<L extends Pick<Link, 'from' | 'to'>>(planned: Pick<Planned, 'key' | 'project' | 'task'>[], links: L[]): L[] {
+  const cards = new Map(planned.map((p) => [p.key, p.task ? taskKey(p.project, p.task) : ''])), before = Map.groupBy(links, (l) => l.to), on = Map.groupBy(cards.keys(), (key) => cards.get(key)!);
+  const looked = new Map<string, number>(), open = new Set<string>(), busy = new Map<string, number>(), closing: L[] = [], way: string[] = [];
+  /** `busy`: how many of the agents on a task are open. */
+  const count = (key: string, by: number) => { const task = cards.get(key); if (task) busy.set(task, (busy.get(task) ?? 0) + by); };
+  const enter = (key: string) => { looked.set(key, 0); open.add(key); count(key, 1); way.push(key); };
+  for (const start of cards.keys()) {
+    if (!looked.has(start)) enter(start);
+    while (way.length) {
+      const key = way.at(-1)!, n = looked.get(key)!, link = cards.has(key) ? before.get(key)?.[n] : undefined, next = cards.has(key) ? link?.from : on.get(key)?.[n];
+      looked.set(key, n + 1);
+      if (next === undefined) {
+        way.pop();
+        open.delete(key);
+        count(key, -1);
+      } else if (link && (open.has(next) || busy.get(next))) closing.push(link);
+      else if (!looked.has(next)) enter(next);
+    }
+  }
+  return closing;
 }
+/** The lines between agents, by both of their ends. What leads to an agent is also found without going through all of them: a campus can have thousands. */
+export class Lines extends Map<string, Link> {
+  /** Made when somebody asks, and again after a change. */
+  private byEnd: Map<string, Link[]> | null = null;
+  override set(id: string, l: Link) {
+    this.byEnd = null;
+    return super.set(id, l);
+  }
+  override delete(id: string) {
+    this.byEnd = null;
+    return super.delete(id);
+  }
+  override clear() {
+    this.byEnd = null;
+    super.clear();
+  }
+  into(key: string): readonly Link[] {
+    this.byEnd ??= Map.groupBy(this.values(), (l) => l.to);
+    return this.byEnd.get(key) ?? [];
+  }
+}
+
+/** Whether something would wait for itself. */
+export const loops = (...given: Parameters<typeof circles>) => circles(...given).length > 0;
+
+const isOpen = (l: Link) => l.kind === 'then' && !l.doneAt;
 
 export class Chain {
   readonly planned = new Map<string, Planned>();
@@ -106,9 +150,9 @@ export class Chain {
   // --- what there is ----------------------------------------------------
 
   private open(): Link[] {
-    return [...this.hub.links.values()].filter((l) => l.kind === 'then' && !l.doneAt);
+    return [...this.hub.links.values()].filter(isOpen);
   }
-  before = (key: string) => this.open().filter((l) => l.to === key);
+  before = (key: string) => this.hub.links.into(key).filter(isOpen);
   after = (key: string) => this.open().filter((l) => l.from === key);
   private get(key: string): Planned {
     const p = this.planned.get(key);
@@ -247,17 +291,21 @@ export class Chain {
 
   /**
    * Starts a planned agent, whether or not those before it have finished. `sent`: the prompt as the user saw and
-   * sent it. It is theirs then, whoever wrote the card.
+   * sent it. It is theirs then, whoever wrote the card. For one from a campus file this is the only way.
    */
   async start(key: string, sent?: string): Promise<string> {
     const was = this.get(key), links = this.before(key);
     if (sent !== undefined && !sent.trim()) throw new NotPossible('The prompt is empty.');
+    if (sent === undefined && !was.prompt.trim()) throw new NotPossible('This card came without a prompt. Write one first.');
+    if (sent === undefined && was.imported) throw new NotPossible('This card came with a campus file, so somebody else may have written its prompt. Open the card, read the prompt, and send it from there.');
     const p = sent === undefined ? was : { ...was, prompt: sent.trim(), by: '', ...(was.standIn ? { name: firstLine(sent.trim()) } : {}) };
     this.set(p, { state: 'starting' });
     let session: string;
     try {
       session = await this.hub.launch(p.adapterId, {
         cwd: p.cwd, name: p.name, ...(p.project ? { project: p.project } : {}), approvals: p.approvals, startedBy: p.by, ...(p.model ? { model: p.model } : {}), ...(p.task ? { task: p.task } : {}), number: p.number, ...(p.standIn ? { standIn: true } : {}),
+        // In other words than those of the file, it is the user's.
+        ...(was.imported && p.prompt === was.prompt ? { imported: p.prompt } : {}),
       });
     } catch (e) {
       this.set(this.planned.get(key)!, { state: 'failed', error: (e as Error).message });
@@ -338,10 +386,11 @@ export class Chain {
     this.hub.allowed(o.adapter, o.approvals);
     const project = o.project ?? path.basename(cwd), key = `next/${randomUUID()}`, after = [...new Set(o.after ?? [])];
     for (const a of after) this.exists(a);
-    const task = this.hub.home(project, this.hub.taskNamed(project, o.task ?? '')), name = o.name?.trim();
+    // What an agent plans that began as a card from a campus file is treated like that card, or a file could start agents in two steps.
+    const task = this.hub.home(project, this.hub.taskNamed(project, o.task ?? '')), name = o.name?.trim(), foreign = this.hub.imported.has(by);
     const p: Planned = {
       key, adapterId: o.adapter, cwd, project, task, number: 0, name: name ?? firstLine(prompt), ...(name ? {} : { standIn: true }), prompt, model: o.model?.trim() ?? '', approvals: o.approvals ?? 'native',
-      starts: o.starts ?? 'itself', passOn: o.passOn ?? true, createdAt: Date.now(), by, state: 'waiting', error: '',
+      starts: foreign ? 'ok' : o.starts ?? 'itself', ...(foreign ? { imported: true } : {}), passOn: o.passOn ?? true, createdAt: Date.now(), by, state: 'waiting', error: '',
     };
     const links = after.map((from): Link => ({ from, to: key, kind: 'then', since: o.now ? 0 : Date.now() }));
     this.check([...this.planned.values(), p], [...this.open(), ...links]);
@@ -362,11 +411,14 @@ export class Chain {
       ...p, ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v])), adapterId: adapter ?? p.adapterId, project, task, number: moves ? 0 : p.number,
       ...(o.cwd !== undefined ? { cwd: this.hub.folder(o.cwd) } : {}),
     };
-    if (!next.prompt) throw new NotPossible('An agent that starts later needs its prompt now.');
+    // One from an imported blueprint has none yet, and can still be renamed or moved.
+    if (!next.prompt && (p.prompt || o.prompt !== undefined)) throw new NotPossible('An agent that starts later needs its prompt now.');
     // A name that was only how the prompt began follows the prompt.
     next.standIn = !next.name || (!!p.standIn && next.name === p.name);
-    if (next.standIn) next.name = firstLine(next.prompt);
+    if (next.standIn && next.prompt) next.name = firstLine(next.prompt);
     if (adapter !== undefined || o.approvals !== undefined) this.hub.allowed(next.adapterId, next.approvals);
+    // The user has said themselves what it is to do or when, so from now on it is theirs.
+    if (next.starts !== p.starts || next.prompt !== p.prompt) next.imported = undefined;
     const links = this.before(key), gone = after ? links.filter((l) => !after.includes(l.from)) : [], fresh = (after ?? []).filter((a, i) => after!.indexOf(a) === i && !links.some((l) => l.from === a));
     for (const a of fresh) this.exists(a);
     const added = fresh.map((from): Link => ({ from, to: key, kind: 'then', since: now ? 0 : Date.now() }));
@@ -378,6 +430,17 @@ export class Chain {
     if (moves && !at) this.hub.unplace(key);
     for (const l of gone) this.drop(l);
     for (const l of added) this.put(l);
+    this.look(0);
+  }
+  /** Cards from somewhere else, with what they wait for. Nothing of it starts: that they are asked first is up to the one who made them. */
+  arrive(cards: Planned[], links: Link[]) {
+    const waits = new Set(links.map((l) => l.to));
+    // What waits for nothing is for the user from the start, so that pages need not be told of each one again.
+    for (const p of cards.map((p): Planned => ({ ...p, state: waits.has(p.key) ? 'waiting' : 'ready' }))) {
+      this.keep(p);
+      this.hub.tell({ type: 'planned', planned: p });
+    }
+    for (const l of links) this.put(l);
     this.look(0);
   }
   unplan(key: string) {

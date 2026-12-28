@@ -8,7 +8,7 @@ import { Client as Mcp } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { readPassed, readSigned } from '@acc/core';
 import { FakeAdapter, FakeProvider } from '@acc/core/testing';
-import { loops, shortId, taskKey } from '../src/chain.ts';
+import { circles, loops, shortId, taskKey } from '../src/chain.ts';
 import type { Control } from '../src/control.ts';
 import { Helper } from '../src/helper.ts';
 import { Client, Hub, serve, Store, type Change } from '../src/index.ts';
@@ -497,6 +497,27 @@ test('loops are found through tasks, too', () => {
   assert.equal(loops([p('a', 'T'), p('b')], [l('task:p\nT', 'b'), l('b', 'a')]), true, 'the task waits for a, a for b, b for the task');
   assert.equal(loops([p('a', 'T')], [l('task:p\nT', 'a')]), true);
   assert.equal(loops([p('a'), p('b'), p('c'), p('d')], [l('a', 'b'), l('a', 'c'), l('b', 'd'), l('c', 'd')]), false, 'a diamond');
+});
+
+test('of links that go round in circles, those that close one are found, and no others', () => {
+  /** The same question asked the slow way: can one get from here back to here? */
+  const round = (planned: { key: string; task: string }[], links: { from: string; to: string }[]) => {
+    const to = (key: string) => (key.startsWith('task:') ? planned.filter((p) => key === `task:p\n${p.task}`).map((p) => p.key) : links.filter((l) => l.to === key).map((l) => l.from));
+    return planned.some(({ key }) => { const seen = new Set<string>(), next = to(key); for (let k = next.pop(); k; k = next.pop()) if (k === key) return true; else if (!seen.has(k)) { seen.add(k); next.push(...to(k)); } return false; });
+  };
+  let n = 1, some = 0;
+  const roll = (max: number) => (n = (n * 48271) % 2147483647) % max;
+  for (let i = 0; i < 400; i++) {
+    const planned = Array.from({ length: 2 + roll(9) }, (_, k) => ({ key: `k${k}`, project: 'p', task: ['', 'T', 'U'][roll(3)]! })), any = () => planned[roll(planned.length)]!.key;
+    const links = Array.from({ length: 1 + roll(14) }, () => ({ from: roll(4) ? any() : `task:p\n${roll(2) ? 'T' : 'U'}`, to: any() })), closing = circles(planned, links), rest = links.filter((l) => !closing.includes(l));
+    assert.equal(closing.length > 0, round(planned, links), JSON.stringify({ planned, links }));
+    assert.equal(round(planned, rest), false, 'without them there is none');
+    for (const l of closing) assert.ok(round(planned, [...rest, l]), 'and none of them is taken for nothing');
+    some += Number(closing.length > 0);
+  }
+  assert.ok(some > 100 && some < 390, `${some}`);
+  const line = Array.from({ length: 50_000 }, (_, k) => ({ key: `k${k}`, project: 'p', task: '' })), links = line.slice(1).map((p, k) => ({ from: `k${k}`, to: p.key }));
+  assert.deepEqual([circles(line, links), circles(line, [...links, { from: 'k49999', to: 'k0' }]).length], [[], 1], 'and a long line is no problem');
 });
 
 test('upgrade: links and places are kept', () => {

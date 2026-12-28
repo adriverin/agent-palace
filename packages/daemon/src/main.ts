@@ -37,7 +37,14 @@ if (fs.existsSync(info)) {
   }
 }
 
-const store = new Store(path.join(home, 'metadata.db'));
+const store = (() => {
+  try {
+    return new Store(path.join(home, 'metadata.db'));
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1);
+  }
+})();
 const hub = new Hub(store, [...config.claude.map((a) => new ClaudeAdapter({ ...a, socket: hookSocket(home, a.id) })), ...(config.codex ? [new CodexAdapter()] : []), ...(config.acp ?? []).map((a) => new AcpAdapter(a))], { info });
 const server = await serve(hub, { port: config.port, token, web: process.env.ACC_WEB ?? path.resolve(import.meta.dirname, '../../web/dist'), ...(process.platform === 'darwin' ? { ask: (number) => askOnMac(number), choose: chooseOnMac, network: { awake: stayAwake } } : {}) }).catch((e) => {
   console.error(e.code === 'EADDRINUSE' ? `Port ${config.port} is in use. Set another one in ${path.join(home, 'config.json')}.` : e.message);

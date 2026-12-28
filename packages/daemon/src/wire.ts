@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { WebSocket } from 'ws';
+import { readSigned } from '@acc/core/signature';
 import type { Code } from '@acc/core/channel';
 import type { Change, Hub } from './hub.ts';
 
@@ -20,6 +21,8 @@ export const reply = (res: ServerResponse, status: number, body: object) => void
 const files: Record<string, [file: string, type: string]> = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/campus.js': ['campus.js', 'text/javascript; charset=utf-8'],
+  '/campus.css': ['campus.css', 'text/css; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
   '/icon.png': ['icon.png', 'image/png'],
@@ -47,6 +50,15 @@ export function talk(ws: WebSocket, hub: Hub, api: Record<string, Method>, code:
   const send = (m: object) => { if (ws.readyState === ws.OPEN) ws.send(code.seal(JSON.stringify(m))); };
   const listener = (c: Change) => {
     if (c.type !== 'event') return send({ change: c });
+    // Session previews strip the signature. Pass just the pair of keys, never
+    // the message, so the map can show a second assignment on an existing line.
+    if (c.event.kind === 'message' && c.event.role === 'user') {
+      const { as, by } = readSigned(c.event.text);
+      if (as === 'orchestrator') {
+        const lead = [...hub.links.values()].find((l) => l.kind === 'lead' && l.to === c.key && (hub.sessions.get(l.from)?.name || 'Orchestrator') === by);
+        if (lead) send({ delegated: { from: lead.from, to: c.key } });
+      }
+    }
     if (!watching.has(c.key)) return;
     const { raw, ...event } = c.event;
     send({ change: { ...c, event: watching.get(c.key) ? { ...event, raw } : event } });
