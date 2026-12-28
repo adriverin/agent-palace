@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import type { AgentView, Scene } from '../src/scene/types.ts';
-import { allocate, emptyConfig } from '../src/world/allocate.ts';
+import type { AgentView, Mood, Scene } from '../src/scene/types.ts';
+import { allocate, emptyConfig, became } from '../src/world/allocate.ts';
 import { Ground, townId, type Point, type Building, type World } from '../src/world/types.ts';
 import { hues as count, landmarks, motifs, props, sceneries, styles } from '../src/world/catalogue.ts';
 import { fixture } from './engine-fixture.ts';
@@ -306,7 +306,10 @@ test('everything that a world can contain has a drawing of its own', () => {
   };
   for (const kind of Object.keys(props)) { assert(things[kind] || kind === 'rug', `${kind} would be a crate`); own(`${kind}.0`); }
   for (const l of landmarks) { assert(marks[l], `${l} is not drawn`); own(`mark-${l}`); }
-  for (const s of styles) { assert(walls[s], `${s} is not drawn`); own(`cottage-${s}`); own(`tiles-${s}`); own(`front-${s}`); own(`front-${s}-w`); own(`roof-${s}-s1`); own(`roof-${s}-e1`); assert(atlas.has(`lit-${s}`)); }
+  for (const s of styles) { assert(walls[s], `${s} is not drawn`); own(`cottage-${s}`); own(`tiles-${s}`); own(`low-${s}`); }
+  // From afar only this tells what an agent does.
+  const moods: Record<Mood, string> = { need: 'state-need', work: 'state-work0', waits: 'state-waits', limit: 'state-limit', good: 'state-good', idle: 'state-idle', fail: 'state-fail', off: 'state-off', planned: 'state-planned' };
+  for (const s of Object.values(moods)) own(s);
   for (const m of [...motifs, 'bureau']) assert(floorOf[m] && atlas.has(`floor-${floorOf[m]}0`), `${m} has no floor`);
   assert.equal(hues.length, count);
   assert.equal(building.hues, hues, 'the old way to them leads to the same list');
@@ -357,7 +360,7 @@ function seen(m: WorldMap) {
   const list = (b: Batch) => hashed(Buffer.from(b.f.buffer, 0, b.n * 32)), rows = (r: Rows) => [r.y0, list(r.batch), hashed(Buffer.from(JSON.stringify(r)))];
   return {
     ground: list(m.ground), pieces: m.pieces, outside: rows(m.outside), lamps: m.lamps, tall: m.tall, tiles: [hashed(Buffer.from(m.houseAt.buffer))],
-    houses: m.houses.map((h) => [h.place, h.index, h.box, h.rows, h.middle, rows(h.inside), rows(h.roof), rows(h.lights)]),
+    houses: m.houses.map((h) => [h.place, h.index, h.box, h.rows, rows(h.inside)]),
   };
 }
 const hashed = (b: Buffer) => createHash('sha1').update(b).digest('hex');
@@ -402,7 +405,7 @@ test('somebody who sits down changes nothing of the map but who sits there', () 
   // Also if the world came another way, with lists of its own.
   for (const w of [b, structuredClone(b)]) {
     const map = buildMap(w, atlas, was);
-    assert.ok(map.ground === was.ground && map.outside === was.outside && map.houses.every((h, i) => h.roof === was.houses[i]!.roof), 'something was made again');
+    assert.ok(map.ground === was.ground && map.outside === was.outside && map.houses.every((h, i) => h.inside === was.houses[i]!.inside), 'something was made again');
     crowd.setMap(map, { agents: new Map(), places: new Map() });
     assert.ok(crowd.byKey.has('claude/new') && !crowd.byKey.has(who!));
   }
@@ -429,4 +432,22 @@ test('a changed scene touches only those who changed', () => {
   const changed = crowd.setScene({ agents: new Map(agents).set(keys[3]!, agent(keys[3]!, { mood: 'need', needs: 'question' })), places: new Map() }, 7);
   assert.equal(changed.length, 1);
   assert.equal(crowd.byKey.get(keys[3]!)!.since, 7);
+});
+test('who starts comes alive at the desk where it sat, and looks the same as before', () => {
+  const c = allocate(emptyConfig('starts'), invented(3, 20)), who = c.desks.find((d) => d.agent)!.agent!, at = generate(c).buildings.flatMap((b) => b.desks).find((d) => d.agent === who)!.id, crowd = new Crowd(atlas), scene = (...all: AgentView[]): Scene => ({ agents: new Map(all.map((a) => [a.key, a])), places: new Map() });
+  const map = buildMap(generate(c), atlas), waits = agent(who, { mood: 'planned', code: 'API-7' });
+  crowd.setMap(map, scene(waits));
+  assert.equal(crowd.woken.length, 0);
+  const { look } = crowd.byKey.get(who)!;
+  // The same one, and one that took its place under a name of its own.
+  crowd.setScene(scene({ ...waits, mood: 'work' }), 5);
+  assert.deepEqual(crowd.woken.map((s) => s.key), [who]);
+  crowd.setMap(map, scene(waits));
+  crowd.setMap(buildMap(generate(became(c, who, 'claude/started')), atlas), scene(agent('claude/started', { code: 'API-7' })));
+  const now = crowd.byKey.get('claude/started')!;
+  assert.deepEqual([crowd.woken.map((s) => s.key), now.desk.id, now.look], [['claude/started'], at, look]);
+  // Somebody else who sits down later at a desk that was free did not start there.
+  crowd.woken = [];
+  crowd.setMap(map, scene(agent(who)));
+  assert.equal(crowd.woken.length, 0);
 });

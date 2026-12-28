@@ -77,7 +77,7 @@ export interface Building {
   size: number;
   /** The inside, without the walls. More than one if it is not a plain rectangle. */
   floors: Rect[];
-  /** What is under a roof, in pieces, each with its walls. */
+  /** The whole building from above, in pieces, each with its walls. It has no roof: the name is older than that. */
   roofs: Rect[];
   doors: Point[];
   desks: Desk[];

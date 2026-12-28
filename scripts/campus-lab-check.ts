@@ -244,7 +244,7 @@ async function looking() {
   await check('each level, and the page hears of it', async () => {
     for (const level of ['town', 'building', 'desk', 'building']) { await p.level(level); await wait(350); assert.equal((await p.heard('where')).at(-1).level, level); }
   });
-  await check('a click on a roof opens the building, a double click comes closer', async () => {
+  await check('a click on a building opens it, a double click comes closer', async () => {
     await p.go({ kind: 'point', at: start });
     await wait(300);
     await p.level('town');
@@ -292,7 +292,7 @@ async function reading() {
   await page.mouse.move(720,450);
   for (let i=0;i<9;i++) await page.mouse.wheel(0,90);
   await wait(1200);
-  await check('from afar every building has its card, and roofs and landmarks stay in sight', async () => {
+  await check('from afar every building has its card, and the buildings and landmarks stay in sight', async () => {
     const all = await cards(), z = (await p.view()).zoom, { mid, ids, rects, roofs, marks } = await p.run((l) => { const { bounds: b, buildings, landmark } = l.made.world; return { mid: { x: b.x + b.w / 2, y: b.y + b.h / 2 }, ids: buildings.map((b) => b.id), rects: buildings.map((b) => b.rect), roofs: buildings.map((b) => b.roofs ?? [b.rect]), marks: [landmark!.at] }; });
     assert.equal(all.length, roofs.length);
     const at = (r: Box) => ({ x: 720 + (r.x - mid.x) * 16 * z, y: 450 + (r.y - mid.y) * 16 * z, w: r.w * 16 * z, h: r.h * 16 * z }), hidden = (r: Box) => all.reduce((n, c) => n + meet(c, r), 0) / (r.w * r.h);

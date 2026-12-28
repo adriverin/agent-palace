@@ -182,7 +182,7 @@ export function sheet(a: AgentView, w: number, dark: boolean, near: boolean): Pa
   };
 }
 
-/** Over a room or on the roof of a building. */
+/** Over a room or a building. */
 // Reserve space at the end, even when the name has to be shortened.
 export function title(v: PlaceView, font: string, most: number): string {
   const extra = v.standing ? `  +${v.standing}` : '';
@@ -214,7 +214,7 @@ export function board(v: PlaceView, o: { most: number; size: number; dark: boole
   };
 }
 
-/** From afar, beside a roof: the name in one line, and how many wait. All else is on the card that opens. */
+/** From afar, beside a building: the name in one line, and how many wait. All else is on the card that opens. */
 export function plate(v: PlaceView, most: number, dark: boolean): Part {
   const d = dark ? 1 : 0, need = needsHelp(v), fail = v.counts.fail ?? 0, tone: Tone = need ? 'need' : fail ? 'fail' : 'rest', hot = tone !== 'rest', busy = !hot && (v.counts.work ?? 0) > 0;
   const size = 11.5, x = hot ? beaconWide : busy ? 20 : 7, many = hot && (need || fail) > 1 ? String(need || fail) : '', chip = many ? width(many, bold(10.5)) + 10 : 0;
