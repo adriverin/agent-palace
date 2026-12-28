@@ -1,5 +1,5 @@
 // Everybody but the user: who sits at which desk, how it looks, what it does and what is above its head.
-import type { AgentView, Counts, Mood, Scene } from '../scene/types.ts';
+import type { AgentView, Mood, Scene } from '../scene/types.ts';
 import type { Desk, Point } from '../world/types.ts';
 import { doings } from './art/props.ts';
 import { hashOf } from './art/pixels.ts';
@@ -12,9 +12,6 @@ export interface Seat {
   desk: Desk;
   key: string | null;
   house: House;
-  /** Its index in `rooms` of the map. */
-  room: number;
-  roomId: string;
   view: AgentView | undefined;
   /** The beginning of the names of its drawings. */
   kind: Kind;
@@ -28,7 +25,7 @@ export interface Seat {
 }
 
 /** The colours of the states, as light. */
-export const lights: Record<Mood, number> = { need: 0xf08a1d, work: 0x4a8bff, good: 0x25bf92, fail: 0xe0404a, idle: 0x9a9aa2, off: 0x55555c, planned: 0x9a7bff, done: 0x55555c };
+export const lights: Record<Mood, number> = { need: 0xf08a1d, work: 0x4a8bff, good: 0x25bf92, fail: 0xe0404a, idle: 0x9a9aa2, off: 0x55555c, planned: 0x9a7bff };
 /** From the harness, which can also be one that nobody knew when this was written. */
 export function kindOf(harness: string): Exclude<Kind, 'hero'> {
   const h = harness.toLowerCase();
@@ -57,21 +54,15 @@ export class Crowd {
     if (!s) this.known.set(name, (s = this.atlas.get(name)));
     return s;
   }
-  /** How many sit in one building or room, by mood. */
-  count(id: string): Counts {
-    const out: Counts = {};
-    for (const s of this.seats) if (s.view && (s.house.place.id === id || s.roomId === id)) out[s.view.mood] = (out[s.view.mood] ?? 0) + 1;
-    return out;
-  }
   setMap(map: WorldMap, scene: Scene) {
     const was = new Map(this.byKey);
     this.seats.length = this.byHouse.length = this.busy.length = 0;
     this.byKey.clear();
     this.rows = map.houses.map(() => new Map());
     for (const h of map.houses) this.byHouse[h.index] = [];
-    map.rooms.forEach(({ room, house }, i) => {
-      for (const desk of room.desks) {
-        const s: Seat = { desk, key: desk.agent, house, room: i, roomId: room.id, view: undefined, kind: 'other', dress: 'worker', look: 0, hash: hashOf(desk.agent ?? desk.id), since: (desk.agent && was.get(desk.agent)?.since) || -1e9, head: { x: desk.seat.x * T + 8, y: desk.facing === 'up' ? desk.seat.y * T - 1 : desk.seat.y * T + 3 } };
+    map.houses.forEach((house) => {
+      for (const desk of house.place.desks) {
+        const s: Seat = { desk, key: desk.agent, house, view: undefined, kind: 'other', dress: 'worker', look: 0, hash: hashOf(desk.agent ?? desk.id), since: (desk.agent && was.get(desk.agent)?.since) || -1e9, head: { x: desk.seat.x * T + 8, y: desk.facing === 'up' ? desk.seat.y * T - 1 : desk.seat.y * T + 3 } };
         this.seats.push(s);
         this.byHouse[house.index]!.push(s);
         if (desk.agent) this.byKey.set(desk.agent, s);
@@ -126,10 +117,9 @@ export class Crowd {
       }
     } else {
       to.stand(this.get('laptop'), col, foot - 12, clear, lit);
-      if (a && mood !== 'off' && mood !== 'done' && mood !== 'planned') to.rect(this.get('white'), col - 2, foot - 20, 4, 3, tint(lights[mood!]), 1);
+      if (a && mood !== 'off' && mood !== 'planned') to.rect(this.get('white'), col - 2, foot - 20, 4, 3, tint(lights[mood!]), 1);
     }
     if (mood === 'planned') to.stand(this.get('plan-card'), other, foot - 10, clear, 0.8);
-    else if (mood === 'done') to.stand(this.get('done-flag'), other - 4, foot - 10, clear, 0.8);
     else if (a) to.stand(this.get(`small${s.hash % 5}`), other + ((s.hash >> 4) % 5) - 2, foot - 11 + ((s.hash >> 7) % 3), clear, lit);
   }
 
@@ -150,7 +140,7 @@ export class Crowd {
     const a = s.view, { seat, facing } = s.desk, x = seat.x * T + 8, foot = (seat.y + 1) * T - 1 + (facing === 'down' ? 5 : 0);
     if (!s.key) { to.stand(this.get(facing === 'up' ? 'chair-up' : 'chair-down'), x, foot, clear, 0.6); return; }
     if (!a) return;
-    if (a.mood === 'planned' || a.mood === 'done' || o.away.has(s.key)) return void to.stand(this.get(facing === 'up' ? 'chair-up' : 'chair-down'), x, foot, clear, 0.6);
+    if (a.mood === 'planned' || o.away.has(s.key)) return void to.stand(this.get(facing === 'up' ? 'chair-up' : 'chair-down'), x, foot, clear, 0.6);
     // Who is spoken to gets up and turns around.
     if (o.near === s.key && a.mood !== 'off') {
       to.stand(this.get('shadow'), x - 3, foot - 1);

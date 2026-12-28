@@ -755,7 +755,7 @@ export class Hub {
           this.equipped.set(key, ticket);
         }
         known.resolve(key);
-        const edit = { ...(name ? { name } : {}), ...(task ? { task } : {}), ...(project ? { project } : {}), ...(boardTask ? { boardTask } : {}) };
+        const edit = { ...(name ? { name } : {}), ...(task ? { task } : {}), ...(project !== undefined ? { project } : {}), ...(boardTask ? { boardTask } : {}) };
         if (Object.keys(edit).length || number) this.edit(key, edit, number);
         const original = o.forkOf && this.keyOf(adapterId, o.forkOf);
         if (original && this.sessions.has(original)) this.link(original, key, 'copy');

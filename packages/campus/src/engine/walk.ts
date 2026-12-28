@@ -1,11 +1,10 @@
 // Where one can walk, how one slides along a wall, and how one gets from here to there.
-import type { Point, Room, World } from '../world/types.ts';
+import type { Point, Building, World } from '../world/types.ts';
 import { Ground } from '../world/types.ts';
+import { beside } from './reach.ts';
 
 /** Half of the space that the character takes on the ground, in tiles. Less than half a tile, so that it fits everywhere. */
 const halfW = 0.3, halfH = 0.22;
-/** Who stands less than this from the `stand` of a desk, in tiles, is beside whoever sits there. */
-export const beside = 1.45;
 
 export class Land {
   readonly w: number;
@@ -60,17 +59,44 @@ export class Land {
     }
     return best;
   }
+  /** A removed plot can become forest or fall outside the new bounds altogether.
+   * Flood from spawn so the nearest remaining patch of grass cannot strand the character. */
+  reachable(p: Point, spawn: Point): Point {
+    const { w, h, x, y } = this, seen = this.solid.slice(), queue = new Int32Array(w*h);
+    const start = (spawn.y-y)*w + spawn.x-x;
+    let tail = 0, best = start, least = Infinity;
+    const visit = (i: number) => {
+      if (seen[i]) return;
+      seen[i] = 1;
+      queue[tail++] = i;
+    };
+    visit(start);
+    for (let i = 0; i < tail; i++) {
+      const k = queue[i]!, col = k % w, row = Math.floor(k / w);
+      const d = (col+x+0.5-p.x)**2 + (row+y+0.5-p.y)**2;
+      if (d < least) { best = k; least = d; }
+      if (d === 0) break;
+      if (col) visit(k-1);
+      if (col+1 < w) visit(k+1);
+      if (row) visit(k-w);
+      if (row+1 < h) visit(k+w);
+    }
+    return { x: best % w + x + 0.5, y: Math.floor(best/w) + y + 0.5 };
+  }
+
   /**
    * Where one stands to be in a room: near its door, but not in it. Beside a desk only if there is no other place, or
    * E would open who sits there and not the room. That counts for free desks too, since somebody may sit down later.
    */
-  inside(room: Room): Point | null {
-    const from = room.doors[0] ?? room.parts[0]!;
+  inside(room: Building): Point | null {
+    const from = room.doors[0] ?? room.floors[0]!;
+    // Aim up the centre aisle in a large building, so its back wall and sign fit in the view too.
+    const middle = room.rect && room.rect.h > 10 ? room.rect.y + room.rect.h / 2 : from.y;
     let best: Point | null = null, least = Infinity;
-    for (const p of room.parts) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) {
+    for (const p of room.floors) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) {
       const d = Math.hypot(x - from.x, y - from.y);
       if (d < 1.5 || !this.free(x, y)) continue;
-      const worth = d + (room.desks.some((k) => Math.hypot(k.stand.x - x, k.stand.y - y) < beside) ? 1000 : 0);
+      const worth = Math.hypot(x - from.x, y - middle) + (room.desks.some((k) => Math.hypot(k.stand.x - x, k.stand.y - y) < beside) ? 1000 : 0);
       if (worth < least) { best = { x: x + 0.5, y: y + 0.5 }; least = worth; }
     }
     return best;

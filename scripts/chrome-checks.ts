@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 // The longest first, so that none of them is left to run alone at the end.
-const all = ['double-click-check', 'ui-check', 'canvas-check', 'devices-check', 'control-check', 'tasks-check', 'subtasks-check', 'next-check', 'projects-check', 'campus-check', 'commands-check', 'chat-check', 'board-check'];
+const all = ['campus-check', 'double-click-check', 'ui-check', 'canvas-check', 'devices-check', 'control-check', 'tasks-check', 'subtasks-check', 'next-check', 'projects-check', 'commands-check', 'chat-check', 'board-check'];
 const left = all.values(), codes: number[] = [];
 const run = (name: string) => new Promise<number>((done) => {
   const from = Date.now(), p = spawn(process.execPath, [path.join(import.meta.dirname, `${name}.ts`), ...process.argv.slice(2)]);
@@ -14,5 +14,8 @@ const run = (name: string) => new Promise<number>((done) => {
   for (const s of [p.stdout, p.stderr]) s.on('data', (d) => (out += d));
   p.on('close', (code) => (console.log(`${name} (${Math.round((Date.now() - from) / 1000)} s)\n${out}`), done(code ?? 1)));
 });
-await Promise.all(Array.from({ length: Math.max(2, Math.floor(os.availableParallelism() / 2)) }, async () => { for (const name of left) codes.push(await run(name)); }));
+// Leave room for other work, for example ACC_CHROME_JOBS=2 while timing the engine.
+const jobs = Number(process.env.ACC_CHROME_JOBS), usual = Math.max(2, Math.floor(os.availableParallelism() / 2));
+const length = Number.isInteger(jobs) && jobs > 0 ? Math.min(jobs, usual) : usual;
+await Promise.all(Array.from({ length }, async () => { for (const name of left) codes.push(await run(name)); }));
 process.exit(codes.some(Boolean) ? 1 : 0);

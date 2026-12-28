@@ -3,12 +3,21 @@
 import type { Scene } from '../scene/types.ts';
 import type { Point, World } from '../world/types.ts';
 
-/** How much is shown, from far away to close up. Follows from the zoom. */
-export type Level = 'campus' | 'building' | 'room' | 'desk';
-export type Target = { kind: 'building' | 'room'; id: string } | { kind: 'agent'; key: string } | { kind: 'point'; at: Point };
+/** How much is shown, from far away to close up. `map` is the world with all towns, the others follow from the zoom in a town or at the castle. */
+export type Level = 'map' | 'town' | 'building' | 'desk';
+export type Target =
+  | { kind: 'town' | 'building'; id: string }
+  | { kind: 'agent'; key: string }
+  /** A free one, by the id of the `Desk`. */
+  | { kind: 'desk'; id: string }
+  /** The site for the next task, or on the map for the next project. */
+  | { kind: 'vacant' }
+  | { kind: 'point'; at: Point };
 
 /** Where the user is. Kept by the page, so that it is the same after a reload. */
 export interface Viewpoint {
+  /** The `place` of the world that it belongs to. */
+  place: string;
   /** The character, in tiles, not always whole. */
   at: Point;
   zoom: number;
@@ -16,8 +25,10 @@ export interface Viewpoint {
   camera: Point | null;
 }
 export interface Where {
+  /** The `place` of the world. */
+  place: string;
+  /** The building that the character is in or that the view is about. */
   building: string | null;
-  room: string | null;
   level: Level;
 }
 
@@ -25,13 +36,15 @@ export interface Where {
 export type Signal =
   /** `from` gave `to` something to do. */
   | { kind: 'delegate'; from: string; to: string }
-  | { kind: 'finished' | 'failed' | 'asked' | 'arrived'; agent: string };
+  | { kind: 'finished' | 'failed' | 'asked' | 'arrived'; agent: string; /** Town id for a signal on the map. */ town?: string };
 
 export interface EngineEvents {
-  /** The character stands by this agent, or by none any more. The page shows the hint for the key. */
-  onNear(agent: string | null): void;
+  /** The character stands by this agent, free desk or vacant site, or by none any more. The page shows the hint for the key. */
+  onNear(near: Target | null): void;
   /** The user wants to see it: with the key next to it, or by a click. */
   onOpen(target: Target): void;
+  /** The character walked through a gate: into this town, or out to `theMap`. The page answers with `setWorld`. */
+  onTravel(place: string): void;
   /** The character or the camera came to another place. Not for every step. */
   onWhere(where: Where): void;
   /** It came to rest somewhere, so this is worth keeping. */
@@ -53,8 +66,13 @@ export interface EngineOptions {
 }
 
 export interface Engine {
-  /** The character and the camera stay where they are, unless something was built there. A walk goes on, by another way if it has to. Costs little if only desks changed. */
-  setWorld(world: World): void;
+  /**
+   * The same place: the character and the camera stay where they are, unless something was built there. A walk goes
+   * on, by another way if it has to. Costs little if only desks changed.
+   * Another place: a short fade, and the character stands at `at`, or else where one arrives: at the `stand` of the town
+   * that it came out of, or at the `spawn`. The scene for the new place comes with it, so that no wrong one is ever drawn.
+   */
+  setWorld(world: World, arrive?: { scene?: Scene; at?: Target }): void;
   setScene(scene: Scene): void;
   signal(s: Signal): void;
   setLook(look: { dark?: boolean; still?: boolean }): void;
@@ -62,9 +80,9 @@ export interface Engine {
   setKeys(on: boolean): void;
   /** Marks an agent, for example while its conversation is open. */
   select(agent: string | null): void;
-  /** Brings the character there. `walk`: along a path that it finds. `jump`: at once, with a short fade. False if there is no such place. */
+  /** Brings the character there. `walk`: along a path that it finds. `jump`: at once, with a short fade. False if there is no such place in this world: the page then sets the right world first. */
   goTo(target: Target, how: 'walk' | 'jump'): boolean;
-  /** Zooms to one level, around the character or where the camera is. */
+  /** Zooms to one level, around the character or where the camera is. For `map`, or away from it, the page changes the world. */
   setLevel(level: Level): void;
   /** Covered on the left and right by columns and panels, in CSS pixels, so that the character stays in the visible part. */
   setInsets(insets: { left: number; right: number; top: number; bottom: number }): void;

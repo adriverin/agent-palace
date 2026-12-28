@@ -1,7 +1,7 @@
 // The campus as the daemon keeps it: where each project, task and agent has its place. The daemon decides
 // that and not a page, because two pages can be open and would give the same desk away twice.
 import { randomUUID } from 'node:crypto';
-import { allocate, became, edit, emptyConfig, type CampusConfig, type CampusEdit, type CampusRecord, type Entities } from '@acc/campus/world';
+import { allocate, became, edit, emptyConfig, townId, type CampusConfig, type CampusEdit, type CampusRecord, type Entities } from '@acc/campus/world';
 import { isDefault, NotPossible, type Session } from '@acc/core';
 import { atWork } from './chain.ts';
 import type { Change, Hub } from './hub.ts';
@@ -12,6 +12,9 @@ const pause = 40;
 /** Has a card on the dashboard. A terminal that was closed elsewhere has none. */
 const present = (s: Session) => s.connection !== 'stored' || s.origin === 'app';
 const isDone = (s: Session) => s.taskState === 'done' && !atWork(s);
+
+const busy = (s: Session) => atWork(s) || !!s.requests.length || !!s.question || s.execution === 'failed';
+const ready = (p: Planned) => p.state === 'failed' || p.state === 'starting' || p.state === 'ready';
 
 export class Campus {
   config: CampusConfig = emptyConfig('');
@@ -54,8 +57,8 @@ export class Campus {
   private hear(c: Change): void {
     switch (c.type) {
       case 'together': return c.changes.forEach(this.heard);
-      case 'session': return this.changed(c.session.key, [c.session.project, c.session.task, c.session.directs, present(c.session), isDone(c.session), !!c.session.cwd]);
-      case 'planned': return this.changed(c.planned.key, [c.planned.project, c.planned.task, c.planned.state === 'starting']);
+      case 'session': return this.changed(c.session.key, [c.session.project, c.session.task, c.session.directs, present(c.session), isDone(c.session), busy(c.session), !!c.session.cwd]);
+      case 'planned': return this.changed(c.planned.key, [c.planned.project, c.planned.task, c.planned.state === 'starting', ready(c.planned)]);
       case 'became':
         this.store.moveRecord(c.from, c.to);
         this.set(became(this.config, c.from, c.to));
@@ -84,7 +87,7 @@ export class Campus {
     if (!this.stopped) this.set(allocate(this.config, this.entities()));
   }
   set(next: CampusConfig) {
-    if (next === this.config) return;
+    if (next === this.config || JSON.stringify(next) === JSON.stringify(this.config)) return;
     this.store.saveCampus(next);
     this.config = next;
     this.hub.tell({ type: 'campus', campus: next });
@@ -102,37 +105,41 @@ export class Campus {
       if (!s.cwd) continue; // nothing is known about it yet
       const done = isDone(s), here = present(s), { key, createdAt } = s;
       if (s.directs !== null) {
-        all.agents.push({ key, project: s.directs || null, prefix: '', createdAt, done, away: !here, role: s.chat ? 'guide' : 'manager' });
-        if (s.directs && here && !done) lists(s.directs, createdAt);
+        if (here && !done) all.agents.push({ key, project: s.directs || null, prefix: '', createdAt, busy: busy(s), role: s.chat ? 'guide' : 'manager' });
+        // A director alone does not put a project in the dashboard sidebar.
         continue;
       }
       // The planned agent that it was is still there for a moment, and has its desk.
       if (!prefix(s) || starting.has(spot(s))) continue;
-      all.agents.push({ key, project: s.project, prefix: prefix(s), createdAt, done, away: !here });
       if (!here) continue;
       on(s, !done);
-      if (!done) lists(s.project, createdAt);
+      if (!done) {
+        all.agents.push({ key, project: s.project, prefix: prefix(s), createdAt, busy: busy(s) });
+        lists(s.project, createdAt);
+      }
     }
     for (const p of chain.planned.values()) if (prefix(p)) {
-      all.agents.push({ key: p.key, project: p.project, prefix: prefix(p), createdAt: p.createdAt, done: false });
+      all.agents.push({ key: p.key, project: p.project, prefix: prefix(p), createdAt: p.createdAt, busy: ready(p) });
       on(p, true);
       lists(p.project, p.createdAt);
     }
     for (const t of tasks.values()) if (t.prefix) {
       const n = byTask.get(`${t.project}\n${t.name}`) ?? { here: 0, open: 0 };
       // Nobody made the default one on purpose, so without agents it is nothing to show.
-      if (isDefault(t) && !n.here) continue;
+      if (!n.open && (n.here || isDefault(t))) continue;
       all.tasks.push({ project: t.project, prefix: t.prefix, name: t.name, createdAt: t.createdAt });
-      if (!isDefault(t) && (!n.here || n.open)) lists(t.project, t.createdAt);
+      if (!isDefault(t)) lists(t.project, t.createdAt);
     }
     all.projects = [...open].map(([name, createdAt]) => ({ name, createdAt }));
+    all.agents = all.agents.filter((a) => a.project === null || open.has(a.project));
     return all;
   }
 
   /** All edits, or none. */
   edit(edits: CampusEdit[]) {
-    this.look();
-    this.set(allocate(edit(this.config, edits), this.entities()));
+    // A launch followed immediately by a click may beat the delayed update.
+    const all = this.entities(), current = allocate(this.config, all);
+    this.set(allocate(edit(current, edits), all));
   }
   /** What a snapshot brought along about this agent. To read: it is given to nobody. */
   record(key: string): CampusRecord | null {
@@ -140,10 +147,10 @@ export class Campus {
   }
   /**
    * Codes that people have seen, such as UTG-02, go on meaning the same: the prefix of a task that was removed is
-   * only given to one of the same name, which then also gets the old room.
+   * only given to one of the same name, which then also gets the old building.
    */
   former(project: string): Map<string, string> {
-    return new Map(this.config.rooms.filter((r) => r.archived && r.kind === 'task' && this.config.buildings.find((b) => b.id === r.building)?.project === project).map((r) => [r.name.toLowerCase(), r.prefix]));
+    return new Map(this.config.buildings.filter((r) => r.prefix && r.town === townId(project)).map((r) => [r.name.toLowerCase(), r.prefix]));
   }
 }
 
@@ -154,8 +161,8 @@ export function readEdits(all: unknown): CampusEdit[] {
     const has = (names: string[], kind: string) => names.every((n) => typeof e?.[n] === kind), whole = (v: unknown) => Number.isSafeInteger(v);
     const ok = ({
       rename: () => has(['id', 'name'], 'string'), recolour: () => has(['id'], 'string') && whole(e.hue), style: () => has(['id', 'style'], 'string'), landmark: () => has(['id', 'landmark'], 'string'), motif: () => has(['id', 'motif'], 'string'),
-      move: () => has(['id'], 'string') && whole(e.plot?.col) && whole(e.plot?.row), swap: () => has(['id', 'with'], 'string'), move_room: () => has(['id'], 'string') && whole(e.slot), seat: () => has(['agent', 'desk'], 'string'),
-      clear: () => has(['id'], 'string'), reseed: () => e.seed === undefined || has(['seed'], 'string'),
+      move: () => has(['id'], 'string') && whole(e.plot?.col) && whole(e.plot?.row), swap: () => has(['id', 'with'], 'string'), scenery: () => has(['id', 'scenery'], 'string'), seat: () => has(['agent', 'desk'], 'string'),
+      hide: () => has(['id'], 'string'), show: () => has(['id'], 'string'), reseed: () => e.seed === undefined || has(['seed'], 'string'),
     } satisfies Record<CampusEdit['type'], () => boolean>);
     if (typeof e?.type !== 'string' || !Object.hasOwn(ok, e.type) || !ok[e.type as CampusEdit['type']]()) throw new NotPossible('One of the changes is not valid.');
     return e;

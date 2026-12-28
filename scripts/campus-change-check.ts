@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { chromium, type Page } from 'playwright-core';
 import type { Engine, Target } from '../packages/campus/src/engine/types.ts';
 import { Land } from '../packages/campus/src/engine/walk.ts';
-import { allocate, deskId, generate, type CampusConfig, type Desk, type DeskPlace, type Point, type World } from '../packages/campus/src/world/index.ts';
+import { allocate, generate, type CampusConfig, type Desk, type Point, type World } from '../packages/campus/src/world/index.ts';
 import { openLab } from './campus-lab.ts';
 import { invent } from './campus-lab-scene.ts';
 
@@ -23,6 +23,7 @@ async function open(projects: number, agents: number, more = ''): Promise<{ page
   });
   await page.goto(`${lab.url}?light&case=rest&projects=${projects}&agents=${agents}${more}`);
   await page.waitForFunction(() => 'lab' in globalThis);
+  await page.evaluate(() => document.documentElement.classList.add('bare'));
   const { config, world } = invent(projects, agents, 'rest');
   return { page, config, world };
 }
@@ -44,13 +45,11 @@ async function rest(page: Page): Promise<Point> {
 async function check(what: string, f: () => Promise<void>) {
   try { await f(); console.log(`ok   ${what}`); } catch (e) { failed++; console.log(`FAIL ${what}\n       ${(e as Error).message.split('\n').slice(0, 6).join('\n       ')}`); }
 }
-const desks = (w: World) => w.buildings.flatMap((b) => b.rooms.filter((r) => r.kind === 'task').flatMap((r) => r.desks.map((d) => ({ ...d, room: r.id, building: b.id }))));
+const desks = (w: World) => w.buildings.filter((b) => b.kind === 'task').flatMap((b) => b.desks.map((d, spot) => ({ ...d, building: b.id, spot })));
 const stand = (d: Desk): Point => ({ x: d.stand.x + 0.5, y: d.stand.y + 0.5 });
-/** The same campus with one agent more, or the same agent elsewhere, at a free desk. */
-const seated = (c: CampusConfig, agent: string, free: Desk & { room: string }): CampusConfig => {
-  const place = Array.from({ length: 40 }, (_, i) => ({ part: i >> 5, spot: i & 31 })).find((p) => deskId(free.room, p.part, p.spot) === free.id)!;
-  return { ...c, desks: [...c.desks.filter((d) => d.agent !== agent), { room: free.room, ...place, agent } as DeskPlace] };
-};
+/** The same town with one agent more, or the same agent elsewhere, at a free desk. */
+const seated = (c: CampusConfig, agent: string, { building, spot }: { building: string; spot: number }): CampusConfig =>
+  ({ ...c, desks: [...c.desks.filter((d) => d.agent !== agent), { building, spot, agent }] });
 
 async function walks() {
   const { page, config, world } = await open(5, 42), all = desks(world), begin = { x: world.spawn.x + 0.5, y: world.spawn.y + 0.5 };
@@ -71,14 +70,14 @@ async function walks() {
   await bring(page, 'first', world);
 
   await check('somebody else sits down, and one walks on', async () => {
-    await bring(page, 'more', generate(seated(config, 'claude/new', others[0]!)));
+    await bring(page, 'more', generate(seated(config, 'claude/new', others[0]!), world.place));
     const now = await midway(who, 'more');
     assert(far(now, stand(goal!)) > 3, 'one was there already');
     assert(far(await rest(page), stand(goal!)) < 0.01, 'one stopped on the way');
-    assert.equal(await near(page), JSON.stringify(goal!.agent));
+    assert.equal(await near(page), JSON.stringify(who));
   });
   await check('something is built across the way, and one walks around it', async () => {
-    // A block of 5 × 5 tiles in the second half of the way, not in the room at its end, and so that there is still a way around.
+    // A block of 5 × 5 tiles in the second half of the way, not in the building at its end, and so that there is still a way around.
     const l = new Land(world), way = l.path(begin, stand(goal!))!, all = [begin, ...way], { bounds: b } = world, total = all.reduce((n, p, i) => n + (i ? far(p, all[i - 1]!) : 0), 0);
     let blocked: World | undefined;
     for (const [i, p] of way.entries()) for (let k = 0; k < 1 && !blocked; k += 0.05) {
@@ -98,14 +97,17 @@ async function walks() {
   });
   await check('whom one walks to gets another desk, and one follows', async () => {
     const other = others.at(-1)!;
-    await bring(page, 'moved', generate(seated(config, goal!.agent!, other)));
+    await bring(page, 'moved', generate(seated(config, goal!.agent!, other), world.place));
     await midway(who, 'moved');
     assert(far(await rest(page), stand(other)) < 0.01, 'one went to the old desk, or stopped');
   });
-  await check('whom one walks to is gone, and one goes to where they were', async () => {
-    await bring(page, 'gone', generate({ ...config, desks: config.desks.filter((d) => d.agent !== goal!.agent) }));
+  await check('when the agent leaves, the character stops instead of going to a stranger', async () => {
+    await bring(page, 'gone', generate({ ...config, desks: config.desks.filter((d) => d.agent !== goal!.agent) }, world.place));
     await midway(who, 'gone');
-    assert(far(await rest(page), stand(goal!)) < 0.01, 'one stopped on the way');
+    const stopped = await at(page);
+    assert(far(stopped, stand(goal!)) > 3);
+    assert.deepEqual(await rest(page), stopped);
+    assert.equal(await go(page, who, 'jump'), false);
   });
   await check('a jump lands where it leads to by then', async () => {
     await change(page, 'first');
@@ -137,21 +139,30 @@ async function walks() {
 
 async function looks() {
   // Without motion, so that two pictures of the same are the same.
-  const { page, config, world } = await open(5, 42, '&still'), picture = async (level: 'campus' | 'building' | 'room') => { await page.evaluate((l) => (globalThis as unknown as Page_).lab.engine.setLevel(l), level); await wait(400); return page.screenshot(); };
-  const all = { projects: config.buildings.flatMap((b) => (b.project ? [{ name: b.project, createdAt: 1 }] : [])), tasks: config.rooms.flatMap((r) => (r.prefix ? [{ project: config.buildings.find((b) => b.id === r.building)!.project, prefix: r.prefix, name: r.name, createdAt: 1 }] : [])), agents: config.desks.flatMap((d) => { const r = config.rooms.find((r) => r.id === d.room)!, b = config.buildings.find((b) => b.id === r.building)!; return d.agent && r.prefix ? [{ key: d.agent, project: b.project, prefix: r.prefix, createdAt: 1, done: false }] : []; }) };
-  const { project } = config.buildings.find((b) => b.project)!, room = allocate(config, { ...all, tasks: [...all.tasks, { project, prefix: 'NEW', name: 'New', createdAt: 2 }], agents: [...all.agents, { key: 'claude/new', project, prefix: 'NEW', createdAt: 2, done: false }] });
+  const { page, config, world } = await open(5, 42, '&still'), picture = async (level: 'town' | 'building' | 'desk') => { await page.evaluate((l) => (globalThis as unknown as Page_).lab.engine.setLevel(l), level); await wait(400); return page.screenshot(); };
+  const { project } = config.towns.find((t) => t.id === world.place)!;
+  const town = allocate(config, {
+    projects: config.towns.map(({ project: name }) => ({ name, createdAt: 1 })),
+    tasks: [...config.buildings.filter((b) => b.prefix).map(({ town, prefix, name }) =>
+      ({ project: config.towns.find((t) => t.id === town)!.project, prefix, name, createdAt: 1 })),
+      { project, prefix: 'NEW', name: 'New', createdAt: 2 }],
+    agents: [...config.desks.flatMap((d) => {
+      const b = config.buildings.find((x) => x.id === d.building)!;
+      return d.agent ? [{ key: d.agent, project: config.towns.find((t) => t.id === b.town)?.project ?? null, prefix: b.prefix, createdAt: 1, busy: false }] : [];
+    }), { key: 'claude/new', project, prefix: 'NEW', createdAt: 2, busy: false }],
+  });
   await bring(page, 'first', world);
-  await bring(page, 'room', generate(room));
+  await bring(page, 'larger', generate(town, world.place));
   await bring(page, 'other', invent(2, 8, 'rest').world);
   await check('after a change the campus looks as if it had always been like that', async () => {
     const seen = async (before: string) => {
       await change(page, before);
-      await change(page, 'room');
+      await change(page, 'larger');
       await go(page, { kind: 'agent', key: 'claude/new' }, 'jump');
-      return [await picture('campus'), await picture('building'), await picture('room')];
+      return [await picture('town'), await picture('building'), await picture('desk')];
     };
     const [a, b] = [await seen('first'), await seen('other')];
-    a.forEach((p, i) => assert(p.equals(b[i]!), `the picture of the ${['campus', 'building', 'room'][i]} is another one`));
+    a.forEach((p, i) => assert(p.equals(b[i]!), `the picture of the ${['town', 'building', 'desk'][i]} is another one`));
   });
   await page.close();
 }
@@ -159,7 +170,7 @@ async function looks() {
 async function costs() {
   const { page, config, world } = await open(30, 420), free = desks(world).filter((d) => !d.agent);
   await bring(page, 'first', world);
-  await bring(page, 'more', generate(seated(config, 'claude/new', free[0]!)));
+  await bring(page, 'more', generate(seated(config, 'claude/new', free[0]!), world.place));
   const time = (names: string[]) => page.evaluate(async (names) => {
     const g = globalThis as unknown as Page_, took: number[] = [], sent = g.uploads;
     for (let i = 0; i < 12; i++) { const t = performance.now(); g.lab.engine.setWorld(g.worlds[names[i % names.length]!]!); took.push(performance.now() - t); await new Promise(requestAnimationFrame); }

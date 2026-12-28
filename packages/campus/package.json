@@ -9,6 +9,7 @@
     "./scene": "./src/scene/types.ts",
     "./engine": "./src/engine/index.ts",
     "./engine/types": "./src/engine/types.ts",
-    "./engine/colours": "./src/engine/colours.ts"
+    "./engine/colours": "./src/engine/colours.ts",
+    "./engine/reach": "./src/engine/reach.ts"
   }
 }

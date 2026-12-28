@@ -42,7 +42,8 @@ export function usePlace(): [Place, (to: Place, instead?: boolean) => void] {
     if (from.agent && !to.agent && under === address) return history.back();
     // From one agent to the next is not a step deeper.
     if (from.agent && from.project === to.project) history.replaceState(to.agent ? { under } : null, '', address);
-    else history.pushState(to.agent ? { under: write({ ...to, agent: null }) } : null, '', address);
+    // Beside an open agent one can go on to another project. Closing it then stays there.
+    else history.pushState(to.agent && !from.agent ? { under: write({ ...to, agent: null }) } : null, '', address);
     changed();
   }, []);
   return [read(hash), go];

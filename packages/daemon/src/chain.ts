@@ -304,7 +304,7 @@ export class Chain {
     let session: string;
     try {
       session = await this.hub.launch(p.adapterId, {
-        cwd: p.cwd, name: p.name, ...(p.project ? { project: p.project } : {}), approvals: p.approvals, startedBy: p.by, ...(p.model ? { model: p.model } : {}), ...(p.task ? { task: p.task } : {}), number: p.number, ...(p.standIn ? { standIn: true } : {}),
+        cwd: p.cwd, name: p.name, project: p.project, approvals: p.approvals, startedBy: p.by, ...(p.model ? { model: p.model } : {}), ...(p.task ? { task: p.task } : {}), number: p.number, ...(p.standIn ? { standIn: true } : {}),
         // In other words than those of the file, it is the user's.
         ...(was.imported && p.prompt === was.prompt ? { imported: p.prompt } : {}),
       });

@@ -11,7 +11,11 @@ import { agentName, duration, projectFolders, visible } from './model.ts';
 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => ref.current?.showModal(), []);
+  useEffect(() => {
+    ref.current!.showModal();
+    // It gives the focus to its first button, which closes it. `autoFocus` of React comes too early to change that.
+    ref.current!.querySelector<HTMLElement>('[data-focus]')?.focus();
+  }, []);
   return (
     <dialog ref={ref} onClose={onClose} aria-label={title} onClick={(e) => e.target === ref.current && ref.current.close()}>
       <div className="body">
@@ -75,7 +79,7 @@ export function PastConversations({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Past conversations" onClose={onClose}>
       <AgentChoice value={agent} onChange={setAgent} />
-      <input type="search" autoFocus placeholder="Search by title or folder" aria-label="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <input type="search" data-focus placeholder="Search by title or folder" aria-label="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
       <Problem>{problem || error}</Problem>
       <ul className="past">
         {!list && !problem && <li className="empty">Loading.</li>}
@@ -122,7 +126,7 @@ export function TaskSheet({ project, name: was, onCreated, onClose }: { project:
     <Dialog title={was ? 'Task' : 'New task'} onClose={onClose}>
       <form className="task-form" onSubmit={submit}>
         <p className="task-path">{icons.frame}{project || 'No project'}</p>
-        <label>Task title<input type="text" required autoFocus={!was} placeholder="What’s the main goal?" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label>Task title<input type="text" required data-focus={was ? undefined : ''} placeholder="What’s the main goal?" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label><span>Description <small>optional</small></span><textarea rows={4} placeholder="Describe the shared goals, features or criteria for success." value={about} onChange={(e) => setAbout(e.target.value)} /></label>
         {!was && <p className="why">You can add subtasks after you create this task.</p>}
         {rest && <p className="why">Agents that you give no other task come here, so this one always stays. To take an agent out, put it on another task.</p>}
@@ -152,7 +156,10 @@ export function TaskSheet({ project, name: was, onCreated, onClose }: { project:
 }
 
 /** Starts an agent that directs the others. */
-export function LeadSheet({ directs: first, prompt: begun, onClose }: { directs: string; prompt: string; onClose: () => void }) {
+/** Puts a new agent at the desk on the campus that was clicked. If that is taken by now, or the agent went to another task, it has a desk already, and that is as good. */
+export const seat = async (agent: string, desk?: string) => { if (desk) await connection.call('campus_edit', { edits: [{ type: 'seat', agent, desk }] }).catch(() => {}); };
+
+export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { directs: string; prompt: string; desk?: string | undefined; onClose: () => void }) {
   const { sessions, projects: added } = useStore(), { open } = useActs();
   const [agent, setAgent] = useAgent();
   const [directs, setDirects] = useState(first);
@@ -163,6 +170,7 @@ export function LeadSheet({ directs: first, prompt: begun, onClose }: { directs:
     e.preventDefault();
     void run(async () => {
       const { key } = await connection.call('launch', { adapter: agent, cwd: '', directs, ...(model.trim() ? { model } : {}), ...(prompt.trim() ? { prompt } : {}) });
+      await seat(key, desk);
       onClose();
       open(key);
     });
@@ -184,7 +192,7 @@ export function LeadSheet({ directs: first, prompt: begun, onClose }: { directs:
           <legend>Directs</legend>
           {['', ...projects].map((p) => <button key={p} type="button" aria-pressed={directs === p} onClick={() => setDirects(p)}>{p || 'All projects'}</button>)}
         </fieldset>
-        <label className="big">What do you want done?<textarea rows={4} autoFocus placeholder="For example: finish the release. Split the work between the agents and check the result." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
+        <label className="big">What do you want done?<textarea rows={4} data-focus placeholder="For example: finish the release. Split the work between the agents and check the result." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
         <p className="why">It is an agent of its own, so it uses your plan like the others.</p>
         <Problem>{error}</Problem>
         <div className="buttons end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !agent}>{busy ? 'Starting' : 'Start'}</button></div>

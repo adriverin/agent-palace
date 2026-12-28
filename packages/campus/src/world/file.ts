@@ -4,7 +4,7 @@
 import type { CampusConfig, Plot } from './config.ts';
 
 export const fileFormat = 'agent-campus';
-export const fileVersion = 1;
+export const fileVersion = 2;
 
 /**
  * `blueprint`: the places, who works where, and what kind of agent. `template`: also prompts, models and what
@@ -12,36 +12,25 @@ export const fileVersion = 1;
  */
 export type CampusLevel = 'blueprint' | 'template' | 'snapshot';
 
-export interface FileBuilding {
-  /** The project, or `*` for the headquarters. Work without a project is in one called “No project”. */
+interface FilePlace {
   project: string;
-  /** 2 for a second house, and so on. */
-  house?: number;
   plot: Plot;
   dice: number;
   style: string;
   hue: number;
-  landmark: string;
   label?: string;
-  archived?: boolean;
-  rooms: FileRoom[];
 }
-export interface FileRoom {
-  /** The prefix of its task. Empty for the office. */
+export interface FileTown extends FilePlace {
+  landmark: string;
+  scenery: string;
+}
+export interface FileBuilding extends FilePlace {
+  /** Empty for a hall or the castle. The castle alone has "*" as its project. */
   task: string;
-  /** 2 for the part of a room that is in another house than the rest, and so on. */
-  nth?: number;
-  /** Only for an archived one, whose task is not in the file. */
-  name?: string;
-  /** Its place in the floor plan: pairs of slot and piece. */
-  parts: [slot: number, piece: number][];
-  dice: number;
+  size: number;
   motif: string;
-  hue: number;
-  label?: string;
-  archived?: boolean;
-  /** Who sits where: pairs of part and spot, with the id of an agent of this file. */
-  desks: { at: [part: number, spot: number]; agent: string }[];
+  /** The spot number stays the same through every growth of the building. */
+  desks: { at: number; agent: string }[];
 }
 export interface FileProject {
   name: string;
@@ -102,6 +91,7 @@ export interface CampusFile {
   /** Snapshot: how much of the conversations could be in it, in bytes: for each agent, and for all. */
   limits?: { agent: number; all: number };
   projects: FileProject[];
+  towns: FileTown[];
   buildings: FileBuilding[];
   agents: FileAgent[];
 }
@@ -109,7 +99,7 @@ export interface CampusFile {
 /** What `campus_export` takes. */
 export interface CampusExportOptions {
   level: CampusLevel;
-  /** By name. All if left out, and then also what is archived. */
+  /** By name. All visible towns if left out. */
   projects?: string[];
   /** The names of the agents. They are often the beginning of a prompt, so they are only in the file if this is true. */
   keepNames?: boolean;

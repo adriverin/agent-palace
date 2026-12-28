@@ -34,7 +34,7 @@ export function listen(canvas: HTMLCanvasElement, hands: Hands, signal: AbortSig
     for (const k of held) { dx += ways[k]![0]; dy += ways[k]![1]; }
     hands.walk(Math.sign(dx), Math.sign(dy), run);
   };
-  const release = () => { if (held.size) { held.clear(); walk(); } };
+  const release = () => { last.t = 0; if (held.size) { held.clear(); walk(); } };
   addEventListener('keydown', (e) => {
     if (e.key === 'Shift' && held.size) { run = true; walk(); }
     if (!hands.listening() || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
@@ -46,7 +46,7 @@ export function listen(canvas: HTMLCanvasElement, hands: Hands, signal: AbortSig
     if (!ways[e.code]) return;
     e.preventDefault();
     run = e.shiftKey;
-    if (held.has(e.code)) return;
+    if (e.repeat || held.has(e.code)) return;
     held.add(e.code);
     walk();
   }, on);

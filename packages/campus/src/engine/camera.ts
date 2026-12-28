@@ -3,16 +3,16 @@
 import type { Point, Rect } from '../world/types.ts';
 import type { Level } from './types.ts';
 
-export const zooms: Record<Level, number> = { campus: 0.4, building: 1, room: 2, desk: 4 };
-export const levelOf = (zoom: number): Level => (zoom < 0.7 ? 'campus' : zoom < 1.5 ? 'building' : zoom < 3 ? 'room' : 'desk');
+export const zooms: Record<Level, number> = { map: 0.72, town: 0.75, building: 2, desk: 4 };
+export const levelOf = (zoom: number, map = false): Level => zoom < 1.15 ? map ? 'map' : 'town' : zoom < 3 ? 'building' : 'desk';
 export const most = 6;
 
 export class Camera {
   x = 0;
   y = 0;
-  zoom = zooms.room;
+  zoom = zooms.building;
   /** Where the zoom is going. */
-  goal = zooms.room;
+  goal = zooms.building;
   /** Null while it follows the character. */
   free: Point | null = null;
   w = 1;

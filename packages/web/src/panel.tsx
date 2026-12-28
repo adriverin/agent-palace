@@ -157,4 +157,4 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
 }
 
 const launchCopy = (s: Session, prompt: string, model: string): Promise<{ key: string }> =>
-  connection.call('launch', { adapter: s.adapterId, cwd: s.cwd, forkOf: s.nativeId, name: `Copy of ${s.name || 'untitled'}`, ...(model ? { model } : {}), ...(s.task ? { task: s.task } : {}), ...(s.project ? { project: s.project } : {}), ...(prompt.trim() ? { prompt } : {}) });
+  connection.call('launch', { adapter: s.adapterId, cwd: s.cwd, forkOf: s.nativeId, name: `Copy of ${s.name || 'untitled'}`, ...(model ? { model } : {}), ...(s.task ? { task: s.task } : {}), project: s.project, ...(prompt.trim() ? { prompt } : {}) });

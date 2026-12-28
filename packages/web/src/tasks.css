@@ -25,6 +25,7 @@
 }
 
 .task-path { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; margin-top: -12px; }
+.task-path small { flex: none; }
 .launch-context { padding: 10px 13px; background: var(--sunken); border-radius: 12px; font-size: 13px; overflow-wrap: anywhere; max-height: min(160px, 22vh); overflow: auto; }
 .launch-context small { margin-left: auto; flex: none; }
 .launch-context p { margin-top: 3px; color: var(--muted); white-space: pre-wrap; }

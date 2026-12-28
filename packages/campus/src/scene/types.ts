@@ -1,8 +1,8 @@
 // What is happening. Made from the state of the page whenever that changes. A view that says the
 // same as before must be the same object, so that the engine can tell what changed by `===`.
 
-/** The same words and colours as on the cards of the dashboard, with two more for what is not an open agent. */
-export type Mood = 'need' | 'work' | 'good' | 'idle' | 'fail' | 'off' | 'planned' | 'done';
+/** The same words and colours as on the cards of the dashboard, with one more for what has not started. Whoever is done has no desk and is in no scene, only in the `progress` of its place. */
+export type Mood = 'need' | 'work' | 'good' | 'idle' | 'fail' | 'off' | 'planned';
 /** What a working agent does at the moment, worked out from its latest tool call. */
 export type Doing = 'typing' | 'reading' | 'searching' | 'running' | 'testing' | 'thinking' | 'planning';
 
@@ -39,7 +39,7 @@ export interface AgentView {
 export type Counts = Partial<Record<Mood, number>>;
 
 export interface PlaceView {
-  /** Of the building or the room. */
+  /** Of the town or the building. */
   id: string;
   name: string;
   /** What it is about: the description of the task, or the headline of the project summary. Can be empty. */
@@ -51,10 +51,12 @@ export interface PlaceView {
   progress: { done: number; total: number } | null;
   /** What waits for the user there, most urgent first. */
   issues: { agent: string; text: string }[];
+  /** Agents that are open and have no desk, because even the largest building has only so many. The sign says it, such as “+14”. */
+  standing: number;
 }
 
 export interface Scene {
   agents: ReadonlyMap<string, AgentView>;
-  /** Buildings and rooms, by id. */
+  /** Every town and every building, also those of other places, by id. The map needs them for its signs. */
   places: ReadonlyMap<string, PlaceView>;
 }

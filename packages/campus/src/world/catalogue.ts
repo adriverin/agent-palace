@@ -10,8 +10,7 @@ export const landmarks = [
   'windmill', 'obelisk', 'lighthouse', 'great-oak', 'observatory', 'rocket', 'fountain', 'water-tower', 'pagoda', 'balloon', 'statue', 'crystal',
   'ship', 'carousel', 'stone-circle', 'radio-mast', 'sundial', 'dinosaur', 'totem', 'bell-tower', 'giant-chess', 'torii', 'anchor', 'beehive',
 ] as const;
-/** Only the headquarters has this one. */
-export const mainLandmark = 'clock-tower';
+export const sceneries = ['meadow', 'blossom', 'autumn', 'pines', 'coast', 'snow', 'desert', 'marsh'] as const;
 
 export const hues = 12;
 
@@ -106,7 +105,6 @@ export const interiors: Record<string, { wall: PropKind[]; floor: PropKind[] }> 
   arcade: { wall: ['arcade', 'arcade', 'screen', 'arcade'], floor: ['arcade', 'sofa', 'plant'] },
   planetarium: { wall: ['screen', 'bookcase', 'map'], floor: ['telescope', 'orrery', 'globe'] },
   bureau: { wall: ['whiteboard', 'bookcase', 'pinboard', 'cabinet'], floor: ['plant', 'sofa', 'plant'] },
-  lobby: { wall: [], floor: ['palm', 'sofa', 'palm', 'plant', 'sofa', 'sculpture'] },
 };
-/** For rooms of tasks. An office is always a `bureau`, a hall a `lobby`. */
-export const motifs = Object.keys(interiors).filter((m) => m !== 'bureau' && m !== 'lobby');
+/** For rooms of tasks. An office is always a `bureau`. */
+export const motifs = Object.keys(interiors).filter((m) => m !== 'bureau');

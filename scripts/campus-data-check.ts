@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { deskId, generate, headquarters, type CampusCheck, type CampusConfig, type CampusExport, type CampusLevel, type CampusMap } from '@acc/campus/world';
+import { deskId, generate, castle, theMap, type CampusCheck, type CampusConfig, type CampusExport, type CampusLevel, type CampusMap } from '@acc/campus/world';
 import type { FakeProvider } from '@acc/core/testing';
 import { Store, type Change, type Client } from '@acc/daemon';
 import { bigCampus } from '../packages/daemon/test/big-campus.ts';
@@ -36,7 +36,7 @@ async function app(name: string, o: { store?: Store; worlds?: FakeProvider[] } =
 }
 const write = (level: CampusLevel, { file }: CampusExport) => { if (out) { fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, `${level}.json`), `${JSON.stringify(file, null, 2)}\n`); } };
 const answer = (c: CampusCheck, where: string): CampusMap => ({ projects: Object.fromEntries(c.projects.map((p) => [p.name, { name: p.suggested, folder: where }])), agents: Object.fromEntries(c.agents.map((a) => [a.id, a.suggested ?? 'claude'])) });
-const seat = (c: CampusConfig, agent: string) => { const d = c.desks.find((d) => d.agent === agent); return d && deskId(d.room, d.part, d.spot); };
+const seat = (c: CampusConfig, agent: string) => { const d = c.desks.find((d) => d.agent === agent); return d && deskId(d.building, d.spot); };
 
 try {
   const file = path.join(folder, 'one.db'), worlds: FakeProvider[] = [];
@@ -46,14 +46,30 @@ try {
   await soon();
   let was = await one.campus();
 
-  await check('every agent on the dashboard has a desk of its own, and every page is told', () => {
-    const desks = was.desks.filter((d) => !d.away), all = desks.map((d) => deskId(d.room, d.part, d.spot));
+  await check('each open agent has a desk in the right world and every page is told', () => {
+    const desks = was.desks, all = desks.map((d) => deskId(d.building, d.spot));
     assert.equal(new Set(all).size, all.length);
-    for (const [who, key] of Object.entries(keys).filter(([, k]) => one.demo.hub.sessions.has(k))) assert.ok(seat(was, key), who);
+    const open = one.demo.hub.campus.entities().agents;
+    for (const [who, key] of Object.entries(keys)) assert.equal(!!seat(was, key), open.some((a) => a.key === key), who);
     assert.deepEqual(one.told.at(-1), was);
-    const world = generate(was), shown = new Set(world.buildings.flatMap((b) => b.rooms).flatMap((r) => r.desks).flatMap((d) => d.agent ?? []));
+    const map = generate(was), worlds = [map, ...map.towns.map((t) => generate(was, t.id))];
+    assert.deepEqual(map.buildings.map((b) => b.id), [castle]);
+    const shown = new Set(worlds.flatMap((w) => w.buildings).flatMap((b) => b.desks).flatMap((d) => d.agent ?? []));
+    assert.deepEqual(shown, new Set(open.map((a) => a.key)));
     assert.ok(desks.every((d) => !d.agent || shown.has(d.agent)));
-    console.log(`        ${world.buildings.length} buildings, ${was.rooms.length} rooms, ${shown.size} agents, ${world.props.length} things, ${world.bounds.w} × ${world.bounds.h} tiles`);
+    console.log(`        ${map.towns.length} towns, ${was.buildings.filter((b) => !b.closed).length} buildings, ${shown.size} agents, ${worlds.reduce((n, w) => n + w.props.length, 0)} things`);
+  });
+  await check('a hidden town keeps its desks and stays out of a file', async () => {
+    const t = was.towns.find((t) => !t.closed)!;
+    await one.client.call('campus_edit', { edits: [{ type: 'hide', id: t.id }] });
+    const hidden = await one.campus();
+    assert.deepEqual(hidden.desks, was.desks);
+    assert.equal(generate(hidden, t.id).place, theMap);
+    const out: CampusExport = await one.client.call('campus_export', { level: 'blueprint' });
+    assert.ok(out.left.some((s) => s.includes('hidden project')));
+    assert.ok(!out.file.towns.some((p) => p.project === t.project));
+    await one.client.call('campus_edit', { edits: [{ type: 'show', id: t.id }] });
+    assert.deepEqual(await one.campus(), was);
   });
   await check('one more agent moves nobody, and a planned one keeps its desk when it starts', async () => {
     const plan = await one.client.call('plan', { adapter: 'claude', cwd: path.join(folder, 'work', 'shop'), prompt: 'say ready', task: 'Ship version 2.4', after: [keys.working], starts: 'itself' });
@@ -67,23 +83,29 @@ try {
   });
   await check('edits come as one change, and one that cannot be changes nothing', async () => {
     was = await one.campus();
-    const [a, b] = was.buildings.filter((x) => x.id !== headquarters), before = one.told.length;
+    const [a, b] = was.towns.filter((x) => !x.closed), before = one.told.length;
     await one.client.call('campus_edit', { edits: [{ type: 'rename', id: a!.id, name: 'The mill' }, { type: 'swap', id: a!.id, with: b!.id }] });
     const now = await one.campus();
     assert.equal(one.told.length, before + 1);
-    assert.deepEqual([now.buildings.find((x) => x.id === a!.id)!.plot, now.buildings.find((x) => x.id === a!.id)!.label], [b!.plot, 'The mill']);
+    assert.deepEqual([now.towns.find((x) => x.id === a!.id)!.plot, now.towns.find((x) => x.id === a!.id)!.label], [b!.plot, 'The mill']);
     await assert.rejects(one.client.call('campus_edit', { edits: [{ type: 'recolour', id: a!.id, hue: 1 }, { type: 'move', id: b!.id, plot: { col: 0, row: 0 } }] }), /not free/);
     assert.deepEqual(await one.campus(), now);
   });
-  await check('after a restart everything is where it was', async () => {
+  await check('after a restart open cards keep their desks and closed terminals have none', async () => {
     was = await one.campus();
     await one.stop();
     store.close();
     store = new Store(file);
     one = await app('one', { store, worlds });
     await soon();
-    assert.deepEqual((await one.campus()).buildings, was.buildings);
-    for (const d of was.desks.filter((d) => d.agent && !d.away)) assert.equal(seat(await one.campus(), d.agent!), deskId(d.room, d.part, d.spot));
+    const now = await one.campus();
+    assert.deepEqual(now.towns, was.towns);
+    assert.deepEqual(now.buildings, was.buildings);
+    for (const d of was.desks) if (d.agent) {
+      const s = one.demo.hub.sessions.get(d.agent);
+      const closed = s?.connection === 'stored' && s.origin !== 'app';
+      assert.equal(seat(now, d.agent), closed ? undefined : deskId(d.building, d.spot), d.agent);
+    }
   });
 
   const files = {} as Record<CampusLevel, CampusExport>;
@@ -93,6 +115,7 @@ try {
     await one.client.call('plan', { adapter: 'claude-account2', cwd: path.join(folder, 'work', 'shop'), prompt: `Use ${key} in ${folder}/work/shop and ${os.homedir()}/.netrc`, task: 'Ship version 2.4' });
     for (const level of ['blueprint', 'template', 'snapshot'] as const) {
       files[level] = await one.client.call('campus_export', { level });
+      assert.equal(files[level].file.version, 2);
       const text = JSON.stringify(files[level].file);
       for (const no of [folder, os.homedir(), key, 'account2']) assert.ok(!text.includes(no), `${level}: ${no}`);
       write(level, files[level]);
@@ -111,7 +134,7 @@ try {
     assert.equal(hub.sessions.size, 0);
     assert.deepEqual([claude, codex, second].map((a) => a.given), [null, null, null]);
     assert.ok(cards.length === got.planned && cards.every((p) => p.starts === 'ok' && p.approvals !== 'automatic' && p.imported && p.cwd === at('theirs')));
-    const here = await one.campus(), places = (c: CampusConfig) => c.buildings.filter((b) => b.id !== headquarters && !b.archived).map((b) => [b.id, b.plot, b.dice, b.style, b.hue, b.landmark, b.label]);
+    const here = await one.campus(), places = (c: CampusConfig) => [c.towns.filter((t) => !t.closed && !t.hidden), c.buildings.filter((b) => !b.closed)];
     assert.deepEqual(places(now), places(here));
     const talked = cards.map((p) => p.key).find((k) => hub.campus.record(k)?.conversation?.length);
     assert.ok((await two.client.call('campus_record', { key: talked })).conversation.length, 'what was said can be read');
@@ -136,7 +159,9 @@ try {
     await soon();
     const now = await one.campus();
     assert.deepEqual(now.buildings.filter((b) => before.buildings.some((x) => x.id === b.id)), before.buildings);
-    assert.equal(now.buildings.length, before.buildings.length + report.projects.length + file.buildings.filter((b) => (b.house ?? 1) > 1 && !b.archived).length);
+    assert.deepEqual(now.towns.filter((t) => before.towns.some((x) => x.id === t.id)), before.towns);
+    assert.equal(now.towns.length, before.towns.length + report.projects.length);
+    assert.equal(now.buildings.length, before.buildings.length + file.buildings.filter((b) => b.project !== '*').length);
     generate(now);
   });
   await check('the largest file that is allowed is in within 2 seconds, and never keeps the app from answering for long', async () => {
@@ -154,7 +179,7 @@ try {
   });
   await check('a file that was changed by hand is refused with a sentence, and nothing happens', async () => {
     const before = await one.campus(), file = JSON.parse(JSON.stringify(files.blueprint.file));
-    file.buildings[1].plot = { ...file.buildings[2].plot };
+    file.towns[1].plot = { ...file.towns[0].plot };
     const { problems } = (await one.client.call('campus_check', { file })) as CampusCheck;
     console.log(`        ${problems.join(' ')}`);
     assert.ok(problems.length);

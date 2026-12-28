@@ -4,7 +4,7 @@
 import type { Atlas, Sprite } from './atlas.ts';
 
 /** What the card does with a rectangle besides showing it. */
-export const plain = 0, flows = 1, atNight = 2, shines = 3;
+export const plain = 0, flows = 1, atNight = 2, shines = 3, landscape = 4, frost = 5;
 export const bytes = 32;
 const words = bytes / 4;
 /** Not coloured, fully solid. */
@@ -70,8 +70,12 @@ void main() {
   if (how.x == 1u) { size.x *= .25; from.x += size.x * mod(beat, 4.); }
   at = from + size * vec2(side, c.y);
   tone = colour;
-  if (how.x >= 2u) tone.a *= night;
-  dark = how.x >= 2u ? 0. : night * (1. - float(how.y) / 255.);
+  // A landscape tint can brighten as well as darken. Its neutral value is half scale.
+  if (how.x == 4u) tone.rgb *= 2.;
+  if (how.x == 5u) tone.rgb *= vec3(2., 2., 2.4);
+  bool lamp = how.x == 2u || how.x == 3u;
+  if (lamp) tone.a *= night;
+  dark = lamp ? 0. : night * (1. - float(how.y) / 255.);
   glow = how.x == 3u ? 1. : 0.;
 }`;
 const fragment = `#version 300 es
@@ -159,11 +163,13 @@ export class Painter {
   }
   forget(f: Fixed) { this.gl.deleteBuffer(f.buffer); }
   /** `scale`: pixels of the screen for one of the art. `x`, `y`: where the corner of the world is on the screen. */
-  frame(o: { w: number; h: number; scale: number; x: number; y: number; night: number; beat: number; veil: number; back: [number, number, number] }) {
+  frame(o: { w: number; h: number; scale: number; x: number; y: number; night: number; beat: number; veil: number; back: [number, number, number]; forest: number; light: number }) {
     const { gl, at } = this, n = o.night;
     gl.viewport(0, 0, o.w, o.h);
-    const grey = o.back[0] * 0.3 + o.back[1] * 0.55 + o.back[2] * 0.15, tone = (i: number, by: number) => (o.back[i]! * (1 - n) + (grey + (o.back[i]! - grey) * 0.84) * by * n) * o.veil;
-    gl.clearColor(tone(0, 0.36), tone(1, 0.43), tone(2, 0.72), 1);
+    const [red, green, blue] = o.back.map((v, i) => v * ((o.forest >> (16 - 8*i)) & 255) / 127.5) as [number, number, number];
+    const grey = red * 0.3 + green * 0.55 + blue * 0.15, shade = n * (1-o.light);
+    const tone = (v: number, by: number) => (v * (1 - shade) + (grey + (v - grey) * 0.84) * by * shade) * o.veil;
+    gl.clearColor(tone(red, 0.36), tone(green, 0.43), tone(blue, 0.72), 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     this.cam = [(2 * o.scale) / o.w, (-2 * o.scale) / o.h, (2 * o.x) / o.w - 1, 1 - (2 * o.y) / o.h];
     gl.uniform4f(at.cam!, ...this.cam);

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, test } from 'node:test';
-import { headquarters, type CampusFile, type CampusMap } from '@acc/campus/world';
+import { castle, type CampusFile, type CampusMap } from '@acc/campus/world';
 import { readPassed, readSigned, sign, signApp, withPassed, withTold } from '@acc/core';
 import { FakeAdapter, FakeProvider } from '@acc/core/testing';
 import { exportCampus } from '../src/campus-file.ts';
@@ -290,12 +290,12 @@ test('a project that reads like one of yours needs another name, and one that lo
   assert.match(hub.checkCampus(tasks).problems[0]!, /is there twice/);
 });
 
-test('the headquarters keep the name and the colour that the user gave them', async () => {
-  const { hub } = await boot(), file = bigCampus({ projects: 1, tasks: 1, agents: 1 }), main = () => hub.campus.config.buildings.find((b) => b.id === headquarters)!, hue = (main().hue + 1) % 8;
+test('the castle keeps the name and the colour that the user gave it', async () => {
+  const { hub } = await boot(), file = bigCampus({ projects: 1, tasks: 1, agents: 1 }), main = () => hub.campus.config.buildings.find((b) => b.id === castle)!, hue = (main().hue + 1) % 8;
   Object.assign(file.buildings.find((b) => b.project === '*')!, { label: 'Their tower', hue: (hue + 1) % 8 });
-  hub.campus.edit([{ type: 'rename', id: headquarters, name: 'My tower' }, { type: 'recolour', id: headquarters, hue }]);
+  hub.campus.edit([{ type: 'rename', id: castle, name: 'My tower' }, { type: 'recolour', id: castle, hue }]);
   await hub.importCampus(file, all(file));
-  assert.deepEqual([main().label, main().hue, hub.campus.config.buildings.length], ['My tower', hue, 2]);
+  assert.deepEqual([main().label, main().hue, hub.campus.config.buildings.length], ['My tower', hue, 3]);
 });
 
 test('whatever stands in whatever place, the answer is a sentence', async () => {

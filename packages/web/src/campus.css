@@ -18,8 +18,10 @@
 .trail > button { min-width: 0; padding: 4px 10px; }
 .trail > button:not(.icon) { display: block; overflow: hidden; text-overflow: ellipsis; }
 .trail > button:first-child { flex: none; }
-.trail > button:is(:has(+ .icon), :last-child) { font-weight: 600; }
+.trail > button:has(+ .icon) { font-weight: 600; }
 .trail > i { flex: none; font-style: normal; color: var(--muted); }
+/* What one most likely wants to add right here. It never gives way to a long name. */
+.trail > .add:not(.icon) { flex: none; display: flex; align-items: center; gap: 6px; margin-left: 4px; padding: 4px 12px 4px 9px; background: var(--fill); font-weight: 600; }
 .campus-hud > .segments { right: 16px; bottom: 84px; padding: 3px; background: var(--surface); }
 .campus-hud .segments button { padding: 4px 13px; }
 .campus-hud .segments button[aria-pressed='true'] { background: var(--ink); color: var(--on-ink); box-shadow: none; }
@@ -30,12 +32,19 @@
 .campus-hint kbd + span ~ kbd { margin-left: 8px; }
 .campus-hint small { flex: none; font-size: 13px; }
 .campus-hint .urgent { background: var(--need-tint); }
+.campus-hint .adds { background: var(--ink); color: var(--on-ink); }
+.campus-hint .adds:hover:not(:disabled) { background: var(--ink); opacity: .88; }
+.campus-hint .adds kbd { background: color-mix(in srgb, var(--on-ink) 18%, transparent); color: inherit; border-color: transparent; }
+/* Why the map is there and not the town that was asked for. */
+.campus-hud > .campus-notice { top: 64px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(620px, calc(100% - 32px)); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 18px; border-radius: 24px; }
+.campus-hud .campus-notice .primary { flex: none; background: var(--ink); color: var(--on-ink); }
+.campus-hud .campus-notice .icon { flex: none; }
+.campus-hud .campus-notice .problem { margin: 0; }
 .mini-map { overflow: visible; }
 .mini-map rect { fill: var(--idle); }
 .mini-map .main rect { fill: var(--lead); }
-.mini-map .archived rect { opacity: .4; }
 .mini-map .pending rect { fill: var(--need); }
-.mini-map text { fill: var(--text); font-weight: 600; text-anchor: middle; }
+.mini-map text { fill: var(--text); font-weight: 600; text-anchor: middle; stroke: var(--sunken); stroke-width: 3px; paint-order: stroke; vector-effect: non-scaling-stroke; }
 .campus-hud .mini-map { top: 14px; right: 16px; width: 148px; height: 112px; padding: 9px; border-radius: 16px; overflow: hidden; }
 .campus-hud .mini-map g { cursor: pointer; }
 .campus-hud .mini-map g:hover rect { fill: var(--accent); }
@@ -45,7 +54,10 @@
   .campus-hud > .segments { left: 16px; right: auto; bottom: 126px; }
   .campus-hint { max-width: calc(100% - 32px); }
   .campus-hud .mini-map { width: 104px; height: 80px; }
+  .campus-hud > .campus-notice { top: 104px; }
   .trail { max-width: calc(100% - 32px - 116px); }
+  .trail > .add:not(.icon) span { display: none; }
+  .trail > .add:not(.icon) { padding-inline: 8px; }
 }
 @container (max-width: 380px) {
   .campus-hud .mini-map { display: none; }
@@ -82,26 +94,31 @@
 .destinations strong { font-weight: 600; font-size: 14px; }
 .campus dialog .why kbd { margin-left: 10px; }
 .campus dialog .gist { justify-content: flex-start; margin-left: -12px; }
-.campus dialog .buttons.small button { white-space: normal; }
 .keys { display: grid; gap: 10px; }
 .keys li { display: grid; grid-template-columns: 158px minmax(0, 1fr); gap: 14px; align-items: baseline; }
 .keys li > span { text-align: right; color: var(--muted); }
 
+/* A place that closed or was hidden while its sheet was open. Nothing is wrong, but it must not go unseen. */
+.campus-gone { padding: 8px 12px; border-radius: 10px; background: var(--need-tint); color: var(--need-text); font-size: 13px; }
+
 /* --- settings --- */
+.campus-hidden { display: grid; gap: 6px; }
+.campus-hidden h3 { font-size: 13px; }
+.campus-hidden li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
 .campus-pages button { flex: 1; }
 .campus-change .row label { flex: 1; min-width: 0; }
 .campus-change .colours { gap: 4px; }
 .campus-change .colours button { padding: 5px; }
-.campus-plan { width: 100%; height: 230px; background: var(--sunken); border-radius: 14px; }
+.campus-plan { width: 100%; height: 200px; background: var(--sunken); border-radius: 14px; }
 .campus-plan rect { fill: var(--off); }
-.campus-plan g:not(.here, .main, .floor, .taken) { cursor: pointer; }
+.campus-plan g:not(.here, .main, .floor, .taken, .names) { cursor: pointer; }
 .campus-plan .main rect { fill: var(--muted); }
 .campus-plan g:not(.here, .main, .floor, .taken):hover rect { fill: var(--muted); }
 .campus-plan .floor rect { fill: var(--surface); }
 .campus-plan .free rect { fill: transparent; stroke: var(--idle); stroke-width: 1.5px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .campus-plan .free:hover rect { fill: var(--fill-strong); }
 .campus-plan .here rect { fill: var(--ink); }
-.campus-plan text { fill: var(--muted); font-weight: 500; text-anchor: middle; }
+.campus-plan text { fill: var(--text); font-weight: 600; text-anchor: middle; stroke: var(--sunken); stroke-width: 3px; paint-order: stroke; vector-effect: non-scaling-stroke; pointer-events: none; }
 .campus-plan g.chosen rect, .campus-plan g.chosen:hover rect { fill: var(--accent); stroke: none; }
 .campus-export { display: grid; gap: 12px; }
 .campus-export .option { font-weight: 500; }

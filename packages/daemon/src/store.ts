@@ -5,7 +5,8 @@ import type { TaskRef } from './kanvas.ts';
 import type { Result } from './past.ts';
 import type { Project } from './projects.ts';
 import { DatabaseSync } from 'node:sqlite';
-import type { CampusConfig, CampusRecord } from '@acc/campus/world';
+import { configFormat, type CampusConfig, type CampusRecord } from '@acc/campus/world';
+import { fromFirstCampus } from './from-campus.ts';
 import { newSession, type Answer, type InboxItem, type Session } from '@acc/core';
 
 // Metadata only. Conversations stay with the provider; what is kept of them is
@@ -102,10 +103,13 @@ export const migrations = [
    CREATE TABLE campus_records (key TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT;
    ALTER TABLE sessions ADD COLUMN imported TEXT NOT NULL DEFAULT '';
    ALTER TABLE tasks ADD COLUMN imported INTEGER NOT NULL DEFAULT 0;`,
+  // Keep the first campus intact. Only the new row will be written from now on.
+  `CREATE TABLE campus_v2 (id INTEGER PRIMARY KEY CHECK (id = 1), config TEXT NOT NULL) STRICT;`,
 ];
 
 /** Where the campus is in that list. An app from before it cannot open the database any more, so a copy is made first. */
 const campusStep = migrations.findIndex((m) => m.includes('CREATE TABLE campus '));
+const townStep = migrations.findIndex((m) => m.includes('CREATE TABLE campus_v2 '));
 
 /** What subtasks were until 28 December 2026: notes in a task that nothing could start. See from-subtasks.ts. */
 export interface OldSubtask {
@@ -252,16 +256,16 @@ export class Store {
       const version = (this.db.prepare('PRAGMA user_version').get() as any).user_version as number;
       if (version > migrations.length) throw new Error(`${file} was written by a newer version of this app.`);
       // Before the first step, so that the copy is what the app before this one can open. A new database has nothing to keep.
-      if (version > 0 && version <= campusStep) this.keepOld();
+      if (version > 0 && version <= townStep) this.keepOld(version <= campusStep ? 'before-campus' : 'before-campus-v2');
       for (let v = version; v < migrations.length; v++) this.db.exec(`BEGIN; ${migrations[v]} PRAGMA user_version = ${v + 1}; COMMIT;`);
     } catch (e) {
       this.db.close(); // which also takes back a step that was not finished
       throw e;
     }
   }
-  private keepOld() {
+  private keepOld(name: string) {
     try {
-      this.backUp('before-campus');
+      this.backUp(name);
     } catch (e) {
       throw new Error(`The app did not start, and your data was left as it is. It needs a new form for the campus, and the copy that is made first could not be written to ${path.join(path.dirname(this.file), 'backups')}: ${(e as Error).message}. Is the disk full, or is something in the way there?`);
     }
@@ -430,11 +434,24 @@ export class Store {
     this.db.prepare('DELETE FROM devices WHERE id = ?').run(id);
   }
   campus(): CampusConfig | null {
-    const row = this.db.prepare('SELECT config FROM campus').get() as { config: string } | undefined;
-    return row ? JSON.parse(row.config) : null;
+    const row = this.db.prepare('SELECT config FROM campus_v2').get();
+    try {
+      if (row) {
+        const c = JSON.parse(String(row.config));
+        return c?.format === configFormat && [c.towns, c.buildings, c.desks].every(Array.isArray) ? c : null;
+      }
+      const old = this.db.prepare('SELECT config FROM campus').get();
+      if (!old) return null;
+      const converted = fromFirstCampus(JSON.parse(String(old.config)));
+      if (converted) this.saveCampus(converted);
+      return converted;
+    } catch {
+      // Bad data in the optional view cannot prevent the dashboard from opening.
+      return null;
+    }
   }
   saveCampus(c: CampusConfig) {
-    this.db.prepare('INSERT INTO campus VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET config = excluded.config').run(JSON.stringify(c));
+    this.db.prepare('INSERT INTO campus_v2 VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET config = excluded.config').run(JSON.stringify(c));
   }
   record(key: string): CampusRecord | null {
     const row = this.db.prepare('SELECT body FROM campus_records WHERE key = ?').get(key) as { body: string } | undefined;

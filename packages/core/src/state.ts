@@ -116,8 +116,9 @@ export function applyEvent(prev: Session, e: AgentEvent): Session {
     case 'info': {
       const { cwd, name, branch, model, approvals } = e.info;
       if (cwd) {
+        // After the first report an empty project can mean the user chose “No project”.
+        if (!s.cwd && !s.project) s.project = path.basename(cwd);
         s.cwd = cwd;
-        s.project ||= path.basename(cwd);
       }
       if (name && !s.renamed) {
         s.name = oneLine(name, 80);

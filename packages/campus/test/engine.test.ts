@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import type { AgentView, Scene } from '../src/scene/types.ts';
-import { allocate, emptyConfig, firstOf, generate, Ground, hues as count, landmarks, mainLandmark, motifs, props, styles, type Point, type Room, type World } from '../src/world/index.ts';
+import { allocate, emptyConfig } from '../src/world/allocate.ts';
+import { Ground, townId, type Point, type Building, type World } from '../src/world/types.ts';
+import { hues as count, landmarks, motifs, props, sceneries, styles } from '../src/world/catalogue.ts';
+import { fixture } from './engine-fixture.ts';
 import * as building from '../src/engine/art/building.ts';
 import { drawAll } from '../src/engine/art/index.ts';
 import { marks } from '../src/engine/art/landmarks.ts';
@@ -17,16 +20,21 @@ import { lay, place, type Card } from '../src/engine/labels.ts';
 import { hues } from '../src/engine/colours.ts';
 import type { Batch } from '../src/engine/gl.ts';
 import { listen, type Hands } from '../src/engine/input.ts';
-import { buildMap, type Rows, type WorldMap } from '../src/engine/map.ts';
-import { beside, Land } from '../src/engine/walk.ts';
+import { buildMap, seasons, type Rows, type WorldMap } from '../src/engine/map.ts';
+import { ahead, beside, built, contains } from '../src/engine/reach.ts';
+import { Land } from '../src/engine/walk.ts';
 import { dice } from '../src/world/chance.ts';
-import { make } from '../src/world/generate.ts';
-import { history, invented } from './world-invented.ts';
+import { generate } from '../src/world/generate.ts';
+import { crowd as workers, invented } from './world-invented.ts';
 
 const { floorOf, styles: walls } = building, sheet = new Sheet();
 drawAll(sheet);
 const atlas = sheet.pack();
-const sizes = [[1, 3], [10, 70], [3, 200], [30, 500]] as const, worlds = sizes.map(([p, n]) => generate(allocate(emptyConfig('engine'), invented(p, n))));
+const sizes = [[1, 3], [10, 70], [3, 200], [30, 500]] as const, worlds = sizes.flatMap(([p, n]) => {
+  const c = allocate(emptyConfig('engine'), invented(p, n));
+  return [generate(c), generate(c, townId('shop'))];
+});
+worlds.push(fixture(), fixture(townId('Beacon')), generate(allocate(emptyConfig('engine'), workers(500,40)), townId('shop')));
 
 /** A small land from a drawing: # cannot be walked on, . is grass, = is a path. */
 function land(...rows: string[]): Land {
@@ -62,7 +70,7 @@ test('takes the path where that is hardly further', () => {
 });
 test('in real worlds of several sizes everybody can be reached from where one begins', () => {
   for (const w of worlds) {
-    const l = new Land(w), from = { x: w.spawn.x + 0.5, y: w.spawn.y + 0.5 }, desks = w.buildings.flatMap((b) => b.rooms).flatMap((r) => r.desks).filter((d) => d.agent);
+    const l = new Land(w), from = { x: w.spawn.x + 0.5, y: w.spawn.y + 0.5 }, desks = w.buildings.flatMap((r) => r.desks).filter((d) => d.agent);
     for (const d of desks.filter((_, i) => i % Math.ceil(desks.length / 12) === 0)) {
       const way = l.path(from, { x: d.stand.x + 0.5, y: d.stand.y + 0.5 });
       assert(way, `no way to ${d.agent}`);
@@ -75,11 +83,11 @@ test('whoever goes to a room stands in it and beside nobody, so that E opens the
   let rooms = 0;
   const wrong: string[] = [];
   for (let seed = 1; seed <= 60; seed++) {
-    const w = generate(allocate(emptyConfig(`rooms ${seed}`), invented(8, 90, seed))), l = new Land(w);
-    for (const r of w.buildings.flatMap((b) => b.rooms)) {
+    const w = generate(allocate(emptyConfig(`rooms ${seed}`), workers(90, 18)), townId('shop')), l = new Land(w);
+    for (const r of w.buildings) {
       const at = l.inside(r), door = r.doors[0]!;
       rooms++;
-      if (!at || !r.parts.some((p) => at.x > p.x && at.x < p.x + p.w && at.y > p.y && at.y < p.y + p.h)) wrong.push(`${seed} ${r.id}: not in it`);
+      if (!at || !r.floors.some((p) => at.x > p.x && at.x < p.x + p.w && at.y > p.y && at.y < p.y + p.h)) wrong.push(`${seed} ${r.id}: not in it`);
       else if (r.desks.some((d) => Math.hypot(d.stand.x + 0.5 - at.x, d.stand.y + 0.5 - at.y) < beside)) wrong.push(`${seed} ${r.id}: beside a desk`);
       // One gets there on foot, and stands at the same place then.
       else assert.deepEqual(l.path({ x: door.x + 0.5, y: door.y + 0.5 }, at)?.at(-1), at, `${seed} ${r.id}`);
@@ -88,10 +96,23 @@ test('whoever goes to a room stands in it and beside nobody, so that E opens the
   assert(rooms > 1000, `${rooms} rooms`);
   assert.equal(wrong.length, 0, `${wrong.length} of ${rooms} rooms: ${wrong.slice(0, 5).join(', ')}`);
 });
+test('what lies ahead is the building whose tiles one is on or whose door is near, and not the yard in its corner', () => {
+  let yards = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const w = generate(allocate(emptyConfig(`ahead ${seed}`), workers(90, 18)), townId('shop')), { houseAt } = buildMap(w, atlas), { bounds: b } = w;
+    for (const h of w.buildings) for (let y = h.rect.y; y < h.rect.y + h.rect.h; y++) for (let x = h.rect.x; x < h.rect.x + h.rect.w; x++) {
+      const at = { x: x + 0.5, y: y + 0.5 }, next = ahead(w, at), c = (y - b.y) * b.w + x - b.x;
+      if (houseAt[c]) assert.deepEqual(next, { building: w.buildings[houseAt[c]! - 1]!.id }, `${seed} ${h.id} ${x},${y}`);
+      else if (w.buildings.every((o) => o.doors.every((d) => Math.hypot(d.x - x, d.y - y) >= 3.2))) { yards++; assert.equal(next, null); }
+      assert.equal(built(w.ground[c]!), houseAt[c] !== 0);
+    }
+  }
+  assert(yards > 0, 'no building has a yard');
+});
 test('where every place in a room is beside a desk, one goes to the one nearest to the door', () => {
-  const l = land('#####', '#...#', '#...#', '##.##'), room = { doors: [{ x: 2, y: 3 }], parts: [{ x: 1, y: 1, w: 3, h: 2 }], desks: [{ stand: { x: 2, y: 1 } }] } as Room;
+  const l = land('#####', '#...#', '#...#', '##.##'), room = { doors: [{ x: 2, y: 3 }], floors: [{ x: 1, y: 1, w: 3, h: 2 }], desks: [{ stand: { x: 2, y: 1 } }] } as Building;
   assert.deepEqual(l.inside(room), { x: 2.5, y: 1.5 });
-  assert.deepEqual(l.inside({ ...room, desks: [{ stand: { x: 1, y: 1 } }] } as Room), { x: 3.5, y: 1.5 }, 'and else further away');
+  assert.deepEqual(l.inside({ ...room, desks: [{ stand: { x: 1, y: 1 } }] } as Building), { x: 3.5, y: 1.5 }, 'and else further away');
 });
 test('after something was built, one goes on by the same way if it is free, and else by another one', () => {
   const free = land('......', '......', '......'), from = { x: 0.5, y: 0.5 }, to = { x: 5.5, y: 0.5 }, way = free.path(from, to)!, wall = land('..#...', '..#...', '......');
@@ -131,9 +152,32 @@ test('finds the nearest free tile, and none if there is none', () => {
   assert.equal(land('##', '##').nearest({ x: 0.5, y: 0.5 }), null);
 });
 
+test('closing any task leaves routes to all remaining desks, the site and the exit, including in a town with no tasks', () => {
+  for (const tasks of [1, 5]) for (let seed = 0; seed < 8; seed++) {
+    const all = workers(3 * tasks, tasks), config = allocate(emptyConfig('close ' + seed), all);
+    const town = townId('shop'), original = generate(config, town);
+    for (const b of original.buildings.filter(b => b.kind === 'task')) {
+      const next = allocate(config, { ...all, tasks: all.tasks.filter(t => t.prefix !== b.prefix), agents: all.agents.filter(a => a.prefix !== b.prefix) });
+      const w = generate(next, town), l = new Land(w), d = b.doors[0]!;
+      assert.equal(w.buildings.filter(b => b.kind === 'task').length, tasks - 1);
+      const from = l.reachable({ x: d.x + 0.5, y: d.y + 1.5 }, w.spawn);
+      assert(l.fits(from.x, from.y));
+      for (const goal of [w.spawn, w.vacant!.stand, ...w.exits, ...w.buildings.flatMap(h => [...h.doors, ...h.desks.map(d => d.stand)])]) {
+        assert(l.path(from, { x: goal.x + 0.5, y: goal.y + 0.5 }), 'stranded after closing ' + b.id);
+      }
+    }
+  }
+});
+
+test('return to a vanished door uses the closest reachable tile even if the land was cropped', () => {
+  const l = land('...#.', '...#.', '...#.'), spawn = { x: 0, y: 0 };
+  assert.deepEqual(l.reachable({x:4.5,y:1.5},spawn), {x:2.5,y:1.5});
+  assert.deepEqual(l.reachable({x:104.5,y:2.5},spawn), {x:2.5,y:2.5});
+  assert.deepEqual(l.reachable({x:1.5,y:2.5},spawn), {x:1.5,y:2.5});
+});
 test('the zoom decides the level, and each level has a zoom that belongs to it', () => {
-  for (const level of ['campus', 'building', 'room', 'desk'] as const) assert.equal(levelOf(zooms[level]), level);
-  assert.deepEqual([0.1, 0.69, 0.7, 1.49, 1.5, 2.99, 3, 6].map(levelOf), ['campus', 'campus', 'building', 'building', 'room', 'room', 'desk', 'desk']);
+  for (const level of ['map', 'town', 'building', 'desk'] as const) assert.equal(levelOf(zooms[level], level === 'map'), level);
+  assert.deepEqual([0.1, 1.14, 1.15, 2.99, 3, 6].map(z => levelOf(z)), ['town', 'town', 'building', 'building', 'desk', 'desk']);
 });
 const camera = () => Object.assign(new Camera(), { w: 1000, h: 600, land: { x: 0, y: 0, w: 4000, h: 3000 }, x: 2000, y: 1500 });
 const come = (c: Camera, follow: Point) => { let n = 0; while (c.step(1 / 60, follow, false)) assert(++n < 600, 'the camera never rests'); return n; };
@@ -241,8 +285,8 @@ test('everything that a world can contain has a drawing of its own', () => {
     seen.set(p, name);
   };
   for (const kind of Object.keys(props)) { assert(things[kind] || kind === 'rug', `${kind} would be a crate`); own(`${kind}.0`); }
-  for (const l of [...landmarks, mainLandmark]) { assert(marks[l], `${l} is not drawn`); own(`mark-${l}`); }
-  for (const s of styles) { assert(walls[s], `${s} is not drawn`); own(`front-${s}`); own(`front-${s}-w`); own(`roof-${s}-s1`); own(`roof-${s}-e1`); assert(atlas.has(`lit-${s}`)); }
+  for (const l of landmarks) { assert(marks[l], `${l} is not drawn`); own(`mark-${l}`); }
+  for (const s of styles) { assert(walls[s], `${s} is not drawn`); own(`cottage-${s}`); own(`tiles-${s}`); own(`front-${s}`); own(`front-${s}-w`); own(`roof-${s}-s1`); own(`roof-${s}-e1`); assert(atlas.has(`lit-${s}`)); }
   for (const m of [...motifs, 'bureau']) assert(floorOf[m] && atlas.has(`floor-${floorOf[m]}0`), `${m} has no floor`);
   assert.equal(hues.length, count);
   assert.equal(building.hues, hues, 'the old way to them leads to the same list');
@@ -263,7 +307,7 @@ test('who an agent is can be seen, and it always looks the same', () => {
 });
 test('real worlds of several sizes can be drawn, and everybody sits where the world says', () => {
   for (const w of worlds) {
-    const map = buildMap(w, atlas), crowd = new Crowd(atlas), desks = w.buildings.flatMap((b) => b.rooms).flatMap((r) => r.desks).filter((d) => d.agent);
+    const map = buildMap(w, atlas), crowd = new Crowd(atlas), desks = w.buildings.flatMap((r) => r.desks).filter((d) => d.agent);
     const scene: Scene = { agents: new Map(desks.map((d) => [d.agent!, agent(d.agent!)])), places: new Map() };
     crowd.setMap(map, scene);
     assert.equal(map.houses.length, w.buildings.length);
@@ -271,10 +315,15 @@ test('real worlds of several sizes can be drawn, and everybody sits where the wo
     for (const d of desks) assert.equal(crowd.byKey.get(d.agent!)!.desk, d);
     // All rectangles of the ground are in exactly one of the pieces that are drawn or left out.
     assert.equal(map.pieces.reduce((n, p) => n + p.to - p.from, 0), map.ground.n);
-    // The numbers of the parts of a project make up all of it.
-    for (const [first, more] of map.parts) assert.equal([first, ...more].reduce((n, id) => n + (crowd.count(id).work ?? 0), 0), w.buildings.flatMap((b) => b.rooms.filter((r) => firstOf(b.id) === first || firstOf(r.id) === first)).flatMap((r) => r.desks).filter((d) => d.agent).length);
   }
-  assert(worlds.some((w) => w.buildings.some((b) => firstOf(b.id) !== b.id)), 'none of them has a second house');
+  assert(worlds.some(w => w.towns.length >= 30));
+  assert(worlds.some(w => w.buildings.length === 41));
+});
+test('all scenery palettes are distinct, and changing one invalidates terrain', () => {
+  const w = fixture(townId('Beacon')), base = buildMap(w, atlas);
+  assert(sceneries.length >= 8);
+  for (const s of sceneries) assert(seasons[s]);
+  assert.equal(new Set(sceneries.map(s => seen(buildMap({ ...w, scenery: s }, atlas, base)).ground)).size, sceneries.length);
 });
 test('no edge of the grass lies on a floor, a door or a bridge, wherever the squares of the ground meet', () => {
   const names = new Map(atlas.names().map((n) => { const { u, v } = atlas.get(n); return [`${u},${v}`, n]; }));
@@ -287,17 +336,18 @@ test('no edge of the grass lies on a floor, a door or a bridge, wherever the squ
 function seen(m: WorldMap) {
   const list = (b: Batch) => hashed(Buffer.from(b.f.buffer, 0, b.n * 32)), rows = (r: Rows) => [r.y0, list(r.batch), hashed(Buffer.from(JSON.stringify(r)))];
   return {
-    ground: list(m.ground), pieces: m.pieces, outside: rows(m.outside), parts: [...m.parts], lamps: m.lamps, tall: m.tall, tiles: [hashed(Buffer.from(m.houseAt.buffer)), hashed(Buffer.from(m.roomAt.buffer))],
-    houses: m.houses.map((h) => [h.place, h.index, h.box, h.rows, h.middle, rows(h.inside), rows(h.roof), rows(h.lights)]), rooms: m.rooms.map((r) => [r.room, r.box, m.houses.indexOf(r.house)]),
+    ground: list(m.ground), pieces: m.pieces, outside: rows(m.outside), lamps: m.lamps, tall: m.tall, tiles: [hashed(Buffer.from(m.houseAt.buffer))],
+    houses: m.houses.map((h) => [h.place, h.index, h.box, h.rows, h.middle, rows(h.inside), rows(h.roof), rows(h.lights)]),
   };
 }
 const hashed = (b: Buffer) => createHash('sha1').update(b).digest('hex');
 test('what is kept from the map before saves time and changes nothing, whatever happened', () => {
-  let world: ReturnType<typeof make> | undefined, map: WorldMap | undefined;
-  for (const { what, config } of history(1, 20, 5, 30)) {
-    world = make(config, world?.stages);
-    map = buildMap(world.world, atlas, map);
-    assert.deepEqual(seen(map), seen(buildMap(world.world, atlas)), `${what}: not what comes out from nothing`);
+  let map: WorldMap | undefined, config = emptyConfig('history');
+  for (const n of [1, 2, 6, 14, 22, 48, 58, 20, 10, 3, 0]) {
+    config = allocate(config, workers(n, n ? 3 : 0));
+    const w = generate(config, townId('shop'));
+    map = buildMap(w, atlas, map);
+    assert.deepEqual(seen(map), seen(buildMap(w, atlas)), `${n} agents`);
   }
 });
 test('the same if single tiles and things are changed by hand', () => {
@@ -316,7 +366,7 @@ test('the same if single tiles and things are changed by hand', () => {
     was = buildMap(mixed, atlas, was);
     assert.deepEqual(seen(was), seen(buildMap(mixed, atlas)), `tile ${i}: not what comes out from nothing`);
   }
-  let real = make(allocate(emptyConfig('by hand'), invented(2, 12))).world;
+  let real = generate(allocate(emptyConfig('by hand'), invented(2, 12)), townId('shop'));
   was = buildMap(real, atlas);
   for (let i = 0; i < 40; i++) {
     const { rect: r } = d.pick(real.buildings), props = real.props.slice(), ground = real.ground.slice(), k = d.pick(props.flatMap((p, k) => (was.houseAt[(p.at.y - real.bounds.y) * real.bounds.w + p.at.x - real.bounds.x] ? [k] : [])));
@@ -328,9 +378,9 @@ test('the same if single tiles and things are changed by hand', () => {
   }
 });
 test('somebody who sits down changes nothing of the map but who sits there', () => {
-  const c = allocate(emptyConfig('sits'), invented(6, 40)), a = make(c), { agent: who } = c.desks[0]!, b = make({ ...c, desks: c.desks.map((d) => (d.agent === who ? { ...d, agent: 'claude/new' } : d)) }, a.stages), was = buildMap(a.world, atlas), crowd = new Crowd(atlas);
+  const c = allocate(emptyConfig('sits'), invented(6, 40)), a = generate(c), { agent: who } = c.desks[0]!, b = generate({ ...c, desks: c.desks.map((d) => (d.agent === who ? { ...d, agent: 'claude/new' } : d)) }), was = buildMap(a, atlas), crowd = new Crowd(atlas);
   // Also if the world came another way, with lists of its own.
-  for (const w of [b.world, structuredClone(b.world)]) {
+  for (const w of [b, structuredClone(b)]) {
     const map = buildMap(w, atlas, was);
     assert.ok(map.ground === was.ground && map.outside === was.outside && map.houses.every((h, i) => h.roof === was.houses[i]!.roof), 'something was made again');
     crowd.setMap(map, { agents: new Map(), places: new Map() });
@@ -353,7 +403,7 @@ test('E opens by its letter, and one walks with the keys at the place of W, A, S
   }
 });
 test('a changed scene touches only those who changed', () => {
-  const w = worlds[1]!, crowd = new Crowd(atlas), keys = w.buildings.flatMap((b) => b.rooms).flatMap((r) => r.desks).flatMap((d) => d.agent ?? []), agents = new Map(keys.map((k) => [k, agent(k)]));
+  const w = worlds.at(-1)!, crowd = new Crowd(atlas), keys = w.buildings.flatMap((r) => r.desks).flatMap((d) => d.agent ?? []), agents = new Map(keys.map((k) => [k, agent(k)]));
   crowd.setMap(buildMap(w, atlas), { agents, places: new Map() });
   assert.equal(crowd.setScene({ agents: new Map(agents), places: new Map() }, 5).length, 0);
   const changed = crowd.setScene({ agents: new Map(agents).set(keys[3]!, agent(keys[3]!, { mood: 'need', needs: 'question' })), places: new Map() }, 7);

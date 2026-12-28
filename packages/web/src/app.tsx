@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePlace, type Place } from './address.ts';
+import { usePlace } from './address.ts';
 import { ActsContext, Clock, IconButton, useMedia, useStore, type Acts, type Where } from './bits.tsx';
 import type { CampusProps, Turn } from './campus.tsx';
 import { connection, here } from './connection.ts';
@@ -40,9 +40,12 @@ function Campus(props: CampusProps) {
   return loaded ? <loaded.Campus {...props} /> : <p className="empty" role="status">Opening campus…</p>;
 }
 
+/** The world in which the character was last. Written by campus.tsx. */
+const lastPlace = (): string | undefined => { try { return JSON.parse(localStorage.getItem('acc-campus-position') ?? '').place; } catch { return undefined; } };
+
 /** What the column at the side shows. */
 type Part = 'projects' | 'notifications';
-type Sheet = { kind: 'launch'; where?: Where } | { kind: 'then'; from: string; to: string } | { kind: 'task'; project: string; name?: string; onCreated?: (name: string) => void } | { kind: 'lead'; directs?: string; prompt?: string } | { kind: 'project'; name?: string } | { kind: 'past' } | { kind: 'settings' } | { kind: 'phone' } | { kind: 'guide' };
+type Sheet = { kind: 'launch'; where?: Where } | { kind: 'then'; from: string; to: string } | { kind: 'task'; project: string; name?: string; onCreated?: (name: string) => void } | { kind: 'lead'; directs?: string; prompt?: string; desk?: string } | { kind: 'project'; name?: string } | { kind: 'past' } | { kind: 'settings' } | { kind: 'phone' } | { kind: 'guide' };
 
 export function App() {
   const state = useStore();
@@ -66,14 +69,18 @@ export function App() {
   const available = !!state.campus && !small, campus = available && !!place.campus;
   // The campus needs less room beside a conversation than cards do.
   const single = useMedia('(max-width: 999px)') || (!campus && narrow);
-  /** What the user turned to elsewhere on the page. The character goes there, too. */
-  const [turned, setTurned] = useState<Turn | null>(null), left = useRef<Place | null>(null);
+  /** The agent that was opened last, wherever that was. The character goes there, too. */
+  const [turned, setTurned] = useState<Turn | null>(null), left = useRef<string | null>(null);
   /** How the cards were filtered and scrolled, for when they come back. */
   const cards = useRef({ query: '', filter: 'open' as Filter, project, scroll: 0 });
   const restored = useRef(false);
   useEffect(() => {
     if (!available) return;
-    if (!restored.current && !location.hash && localStorage.getItem('acc-campus') === 'on') move({ ...place, campus: true }, true);
+    if (!restored.current && !location.hash && localStorage.getItem('acc-campus') === 'on') {
+      // Back to the town where the character stood, if it is still there.
+      const town = state.campus!.towns.find((t) => t.id === lastPlace() && !t.closed && !t.hidden);
+      move({ project: town ? projectOf(town) : null, agent: null, campus: true }, true);
+    }
     else localStorage.setItem('acc-campus', campus ? 'on' : 'off');
     restored.current = true;
   }, [available, campus]);
@@ -82,10 +89,11 @@ export function App() {
 
   const now = useRef({ ...place, talk });
   now.current = { ...place, talk };
+  /** The message bar talks about what is in view. But a message that was begun, or a conversation that is open, stays with whom it is for while the character goes elsewhere. */
+  const pinned = useRef(false), chosen = useRef(false), usually = useRef<Target[]>([]);
   const go = useCallback((name: string | null) => {
     if (name !== null) localStorage.setItem('acc-project', name);
-    if (now.current.campus) setTurned({ project: name });
-    entered.current = null;
+    pinned.current = false;
     move({ project: name, agent: null });
     // The bar talks about what is in view.
     setTalk(false);
@@ -100,35 +108,37 @@ export function App() {
     }
     // It is at one place or the other. Else the first Escape would close the one that cannot be seen.
     if (s?.chat) setTalk(false);
-    if (key && now.current.campus) { setTurned({ agent: key }); entered.current = null; }
-    // The canvas follows to the project of the agent, but never away from all projects.
-    move({ project: at === null ? at : i && isWorker(i) ? projectOf(i.session) : later ? projectOf(later) : at, agent: key });
+    if (key && now.current.campus) setTurned({ agent: key });
+    // The canvas follows to the project of the agent, but never away from all projects. On the campus, the character goes there, if it can.
+    move({ project: at === null || now.current.campus ? at : i && isWorker(i) ? projectOf(i.session) : later ? projectOf(later) : at, agent: key });
     setTab(show);
   }, [move]);
   /** Both views show the same. The character stays where it was, unless the cards have shown something else since. */
   const swap = useCallback(() => {
     const { project, agent, campus } = now.current;
-    if (campus) left.current = { project, agent };
-    else if (left.current?.project !== project || left.current?.agent !== agent) setTurned(agent ? { agent } : { project });
+    if (campus) left.current = agent;
+    else if (agent && left.current !== agent) setTurned({ agent });
     move({ project, agent, campus: !campus });
   }, [move]);
-  /** Standing in the building of a project is looking at it. But a message that was begun stays with whom it is for. */
-  const entered = useRef<{ project: string | null } | null>(null);
-  /** Asked again once the conversation is closed or the message is gone. */
-  const follow = useCallback(() => {
-    if (!entered.current || !now.current.campus || now.current.talk || draftOf('dock')) return;
-    const { project: name } = entered.current;
-    entered.current = null;
-    if (now.current.project === name) return;
+  const release = useCallback(() => {
+    if (!pinned.current || now.current.talk || draftOf('dock')) return;
+    pinned.current = false;
+    setTo(null);
+  }, []);
+  useEffect(release, [talk, release]);
+  /** The character went into a town, which is its project, or out to all of them. */
+  const travel = useCallback((name: string | null, instead = false) => {
+    if (name === now.current.project) return;
     if (name !== null) localStorage.setItem('acc-project', name);
-    move({ project: name, agent: now.current.agent }, true);
-    setTo((t) => (t && chatScope(t) !== null ? null : t));
+    if (!now.current.talk && !draftOf('dock')) setTo((t) => (t && chatScope(t) !== null ? null : t));
+    else if (!chosen.current) { pinned.current = true; setTo(usually.current); }
+    move({ project: name, agent: now.current.agent }, instead);
   }, [move]);
-  const enter = useCallback((name: string | null) => { entered.current = { project: name }; follow(); }, [follow]);
-  useEffect(follow, [talk, campus, follow]);
+  /** Chosen by the user, so it stays. */
+  const choice = useCallback((t: Target[] | null) => { pinned.current = false; setTo(t); }, []);
   const acts = useMemo((): Acts => ({
     open, go,
-    write: (t) => { setTo(t); setFocus((n) => n + 1); },
+    write: (t) => { choice(t); setFocus((n) => n + 1); },
     launch: (where) => {
       // The project in view, else the one of the open agent, else the last one that was in view.
       const s = connection.getState().sessions.get(now.current.agent ?? '')?.session, last = localStorage.getItem('acc-project');
@@ -140,7 +150,7 @@ export function App() {
     lead: (o) => setSheet({ kind: 'lead', ...(now.current.project ? { directs: storedProject(now.current.project) } : {}), ...o }),
     task: (of) => setSheet({ kind: 'task', ...of }),
     project: (name) => setSheet({ kind: 'project', ...(name ? { name } : {}) }),
-  }), [open, go]);
+  }), [open, go, choice]);
   const { blocking, results } = sortInbox([...state.inbox.values()]), waiting = blocking.length;
 
   useEffect(() => localStorage.setItem('acc-side', shut ? 'closed' : 'open'), [shut]);
@@ -195,6 +205,8 @@ export function App() {
   const lead = [...state.sessions.values()].filter((i) => isLead(i) && directs(i) && i.session.taskState !== 'done').sort((a, b) => b.session.lastEventAt - a.session.lastEventAt)[0];
   const usual = lead ? [lead.session.key] : state.supportsChat ? [chatTarget(scope)] : [];
   const receivers = to?.filter((t) => t === 'all' || /^(project|task|chat):/.test(t) || state.sessions.has(t)) ?? [];
+  usually.current = usual;
+  chosen.current = receivers.length > 0;
   const turn = (p: Part) => { localStorage.setItem('acc-part', p); setPart(p); };
   const choose = (v: View) => { localStorage.setItem('acc-view', v); setView(v); };
   // On a phone, what needs the user is on the first page, and each project has its own.
@@ -239,8 +251,8 @@ export function App() {
             {small && project === null && !opened && <Limits />}
             {!(single && opened) && (
               <div className="middle">
-                {campus ? <Campus bar={bar} covered={side} selected={selected} turn={turned} onEnter={enter} /> : <Stage kept={cards} project={project} view={view} {...(small ? {} : { onView: choose, bar })} covered={side} selected={selected} />}
-                {state.sessions.size + state.projects.length > 0 && <Dock to={receivers.length ? receivers : usual} onTo={setTo} focus={focus} scope={scope} talk={talk} onTalk={setTalk} onEmpty={follow} aside={selected} />}
+                {campus ? <Campus bar={bar} covered={side} project={project} selected={selected} turn={turned} onTravel={travel} /> : <Stage kept={cards} project={project} view={view} {...(small ? {} : { onView: choose, bar })} covered={side} selected={selected} />}
+                {state.sessions.size + state.projects.length > 0 && <Dock to={receivers.length ? receivers : usual} onTo={choice} focus={focus} scope={scope} talk={talk} onTalk={setTalk} onEmpty={release} aside={selected} />}
               </div>
             )}
             {item && <Panel key={item.session.key} item={item} tab={tab} onTab={setTab} onClose={() => open(null)}>{!small && (!single || side) && width.handle}</Panel>}
@@ -249,7 +261,7 @@ export function App() {
           {sheet?.kind === 'launch' && <Launch {...(sheet.where ? { where: sheet.where } : {})} onClose={done} />}
           {sheet?.kind === 'then' && <ThenSheet from={sheet.from} to={sheet.to} onClose={done} />}
           {sheet?.kind === 'task' && <TaskSheet project={sheet.project} name={sheet.name ?? ''} onCreated={sheet.onCreated} onClose={done} />}
-          {sheet?.kind === 'lead' && <LeadSheet directs={sheet.directs ?? ''} prompt={sheet.prompt ?? ''} onClose={done} />}
+          {sheet?.kind === 'lead' && <LeadSheet directs={sheet.directs ?? ''} prompt={sheet.prompt ?? ''} desk={sheet.desk} onClose={done} />}
           {sheet?.kind === 'project' && <NewProject {...(sheet.name ? { name: sheet.name } : {})} onClose={done} />}
           {sheet?.kind === 'past' && <PastConversations onClose={done} />}
           {sheet?.kind === 'settings' && <SettingsSheet onClose={done} />}

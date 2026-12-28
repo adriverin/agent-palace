@@ -5,14 +5,11 @@
 // side. So each has six neighbours, the streets do not run straight through, and it does not look
 // like a chessboard.
 import { hash, mix, noise } from './chance.ts';
-import type { FreePlot, Plot } from './config.ts';
-import type { Rect } from './types.ts';
+import type { CampusConfig, FreePlot, Plot } from './config.ts';
+import { theMap, type Rect } from './types.ts';
 
-/** The part of a plot for the building, with all that can still be added to it. */
-export const planSize = { w: 52, h: 36 };
-/** Below it, for the way to the door and the landmark. */
-export const yard = 8;
-export const plotSize = { w: planSize.w + 2, h: planSize.h + yard };
+/** Four columns of five desks with aisles, walls, and a square in front. */
+export const plotSize = { w: 22, h: 28 };
 /** Between two columns, for a street from north to south. */
 export const lane = 6;
 /** Below each plot, for its own street from one lane to the next. */
@@ -40,8 +37,6 @@ export function plotRect(seed: string, { col, row }: Plot): Rect {
   const x = col * pitch.x - plotSize.w / 2 + (col >= riverColumn(seed) ? riverLand : 0);
   return { x, y: row * pitch.y + (col & 1 ? pitch.y / 2 : 0) - plotSize.h / 2, ...plotSize };
 }
-/** All the land that belongs to a plot: half of the lanes beside it, and the street below. That of two plots never overlaps. */
-export const landOf = (r: Rect): Rect => ({ x: r.x - lane / 2, y: r.y, w: r.w + lane, h: r.h + front });
 /** Which plot, with its street and the lane on its left, this column of tiles is in, and which row. */
 export function plotAt(seed: string, x: number, y: number): Plot {
   const river = riverColumn(seed), edge = plotRect(seed, { col: river, row: 0 }).x - lane - riverLand;
@@ -57,7 +52,7 @@ export function apart(a: Plot, b: Plot): number {
   return Math.max(Math.abs(dc), Math.abs(ds), Math.abs(dc + ds));
 }
 export const middle: Plot = { col: 0, row: 0 };
-/** Rings around the headquarters. */
+/** Rings around the centre. */
 export const plotDistance = (p: Plot) => apart(p, middle);
 /** So far out, in rings, may a building stand that comes from a file. There is space for 1260 of them, and more would be a world too large to draw. */
 export const farthest = 20;
@@ -91,13 +86,27 @@ export function wild(seed: string, p: Plot): Wild | null {
   return mix(nature, p.col, p.row) % 7 === 0 ? (['lake', 'forest', 'rocks', 'orchard', 'stones'] as const)[mix(nature, p.col, p.row, 1) % 5]! : null;
 }
 
-/** Those that nobody has, nearest to the middle first, up to one ring beyond the outermost building. */
-export function freePlots(config: { seed: string; buildings: readonly { plot: Plot }[] }): FreePlot[] {
-  const { seed, buildings } = config, taken = new Set(buildings.map((b) => plotKey(b.plot)));
-  const last = Math.max(1, ...buildings.map((b) => apart(b.plot, middle))) + 1, free: FreePlot[] = [];
-  // Further out only if nothing else is left.
-  for (let n = 1; n <= last && (n <= farthest || !free.length); n++) for (const plot of ring(seed, n)) if (!taken.has(plotKey(plot)) && !wild(seed, plot)) free.push({ plot, rect: plotRect(seed, plot), ring: n });
-  return free;
+/** A town brings its land along when it is imported, even under a different name. */
+export const townSeed = (dice: number) => `town-${dice}`;
+
+/** Closed plots can be taken by an explicit move only. The first unclaimed one is the vacant site. */
+export function freePlots(config: CampusConfig, place = theMap): FreePlot[] {
+  const town = config.towns.find((t) => t.id === place);
+  if (place !== theMap && !town) return [];
+  return available(town ? townSeed(town.dice) : config.seed, town ? config.buildings.filter((b) => b.town === place) : config.towns);
+}
+export function available(seed: string, places: readonly { plot: Plot | null; closed?: number }[]): FreePlot[] {
+  const taken = new Set<string>(), kept = new Set<string>(), free: FreePlot[] = [], reserved: FreePlot[] = [];
+  let last = 2;
+  for (const p of places) if (p.plot) {
+    (p.closed ? kept : taken).add(plotKey(p.plot));
+    last = Math.max(last, plotDistance(p.plot) + 1);
+  }
+  for (let n = 1; n <= last && (n <= farthest || !free.length); n++) for (const plot of ring(seed, n)) {
+    const key = plotKey(plot), held = kept.has(key);
+    if (!taken.has(key) && (held || !wild(seed, plot))) (held ? reserved : free).push({ plot, rect: plotRect(seed, plot), ring: n, kept: held });
+  }
+  return free.concat(reserved);
 }
 
 /** Ways bend in steps of three tiles, by one tile at most, so that they are never less than two wide. */

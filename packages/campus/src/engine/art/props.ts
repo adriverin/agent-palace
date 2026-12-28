@@ -16,6 +16,25 @@ function crown(p: Pix, cx: number, cy: number, rx: number, ry: number, r: Ramp, 
 const trunk = (p: Pix, x: number, y: number, w: number, h: number, r: Ramp = dark) => p.post(x, y, w, h, r).rect(x - 1, y + h - 2, w + 2, 2, r[1]);
 
 export const things: Record<string, { w: number; h: number; tiles: number; variants?: number; bare?: true; f: Draw }> = {
+  fir: { w: 32, h: 50, tiles: 2, variants: 3, f: (p, v) => {
+    things.pine!.f(p, v);
+    // Caps of snow over the branches. Leave the tips underneath in shadow.
+    for (let i = 3; i >= 0; i--) {
+      const y = 2 + i * 10, w = 5 + i * 2;
+      p.poly([[16 - w,y+11],[16,y],[16+w,y+11]], (x,j) =>
+        j > y + 9 ? 0x85aaca : x > 16 ? 0xc3d9f0 : 0xf8fcff);
+      for (let x=16-w; x<16+w; x+=3) p.rect(x,y+10,2,1+Math.floor(dice(x,i,v)*3),0xdbe9ff);
+    }
+  } },
+  cactus: { w: 30, h: 42, tiles: 2, variants: 2, f: (p, v) => {
+    const green = ramp(0x369176);
+    p.post(11,7,8,33,green).ball(15,7,4,4,green);
+    for (const x of [3,22]) {
+      const y = 15 + ((v === 0) === (x === 3) ? 6 : 0);
+      p.post(x,y,5,9,green).ball(x+2.5,y,2.5,3,green).box(x===3 ? 3 : 18,y+7,9,5,1,green);
+    }
+    p.ball(15,5,3,3,ramp(0xff615c)).px(15,4,0xfff398);
+  } },
   oak: { w: 38, h: 46, tiles: 2, variants: 3, f: (p, v) => { trunk(p, 16, 30, 6, 14); crown(p, 19, 18, 17, 16, ramp([0x4fa35a, 0x5fae52, 0x459a62][v]!), v); } },
   apple: { w: 34, h: 38, tiles: 2, variants: 2, f: (p, v) => { trunk(p, 15, 25, 5, 11); crown(p, 17, 15, 15, 13, ramp(0x6bb555), v + 9); for (let i = 0; i < 7; i++) p.ball(7 + dice(i, v) * 20, 8 + dice(i, v, 2) * 15, 1.6, 1.6, 0xe0483f).px(6 + dice(i, v) * 20, 7 + dice(i, v, 2) * 15, 0xffb0a0); } },
   cherry: { w: 38, h: 42, tiles: 2, variants: 2, f: (p, v) => { trunk(p, 17, 26, 5, 14).line(19, 30, 11, 23, dark[1], 2).line(20, 30, 27, 22, dark[1], 2); crown(p, 19, 16, 17, 14, ramp(0xf5a3c0), v + 3); for (let i = 0; i < 12; i++) p.px(5 + dice(i, v, 6) * 28, 6 + dice(i, v, 7) * 20, 0xfff2f7); } },
@@ -116,5 +135,4 @@ export function drawProps(sheet: Sheet) {
   const small: Draw[] = [(p) => p.rect(1, 3, 5, 5, 0xffffff).rect(6, 4, 1, 3, 0xd3d0cc).rect(2, 4, 3, 1, 0x7b5136), (p) => p.rect(2, 6, 5, 3, 0xc8805a).ball(4.5, 3.6, 3, 3.4, leaf), (p) => p.rect(0, 5, 8, 3, 0xf8f5ec).rect(1, 4, 7, 1, 0xffffff).rect(0, 7, 8, 1, 0xc3c3c9), (p) => p.rect(1, 6, 7, 2, red).rect(2, 4, 6, 2, blue).rect(1, 2, 6, 2, gold), (p) => p.ball(4.5, 4.5, 3, 3.4, 0xffe06b).px(3, 4, ink).px(6, 4, ink).rect(4, 5, 2, 1, 0xf28a3c)];
   small.forEach((f, i) => sheet.add(`small${i}`, draw(10, 11, (p) => { p.put(draw(8, 9, (q) => f(q, 0)), 1, 1).outline(); }), 5, 10));
   sheet.add('plan-card', draw(16, 18, (p) => { p.poly([[2, 16], [3, 2], [13, 2], [14, 16]], paper).rect(4, 5, 8, 1, 0x7a5af0).rect(4, 8, 8, 1, 0xc3c3c9).rect(4, 10, 6, 1, 0xc3c3c9).rect(4, 12, 7, 1, 0xc3c3c9); p.outline(); }), 8, 17);
-  sheet.add('done-flag', draw(14, 18, (p) => { p.rect(3, 2, 1, 14, 0x8b95a3).rect(4, 2, 8, 7, 0x12a07a).line(6, 5, 7, 6, 0xffffff).line(7, 6, 10, 3, 0xffffff).rect(1, 15, 5, 2, 0x8b95a3); p.outline(); }), 4, 17);
 }

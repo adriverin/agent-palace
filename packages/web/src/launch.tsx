@@ -4,7 +4,7 @@ import type { Board, Planned } from '@acc/daemon/hub';
 import { Problem, useActs, useAction, useStore, type Where } from './bits.tsx';
 import { useCommands } from './commands.tsx';
 import { connection } from './connection.ts';
-import { AgentChoice, Dialog, useAgent } from './dialogs.tsx';
+import { AgentChoice, Dialog, seat, useAgent } from './dialogs.tsx';
 import { icons } from './icons.tsx';
 import { ModelField } from './models.tsx';
 import { agentName, endOf, projectFolders } from './model.ts';
@@ -39,9 +39,14 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
   const [boardTask, setBoardTask] = useState('');
   const canAsk = adapters.find((a) => a.id === agent)?.canAsk ?? true;
   const { run, busy, error } = useAction();
+  // Several projects can share a folder. So what was chosen counts, and the folder only says something about the project if the user writes another one.
+  const [meant, mean] = useState(where && { project: where.project, cwd: first });
+  /** At a desk of the campus and for a part of a task, project and task are clear. */
+  const settled = !!where?.desk, fixed = settled || subtask;
+  const project = meant && (fixed || !meant.cwd || v.cwd.trim() === meant.cwd) ? meant.project : folders.find((f) => f.project && f.cwd === v.cwd.trim())?.project;
   const recent = folders.filter((f) => f.project).slice(0, 8);
-  // The folder says which project it is, unless the project has no folder yet.
-  const project = where?.after && v.cwd.trim() === first ? where.project : folders.find((f) => f.cwd === v.cwd.trim())?.project ?? (where && !folders.some((f) => f.project === where.project) ? where.project : undefined);
+  // The one that it was opened for can always be seen, and chosen again.
+  if (where && !recent.some((r) => r.project === where.project)) recent.unshift({ cwd: first, project: where.project });
   const own = tasks.filter((t) => t.project === project), rest = own.find(isDefault)?.name ?? defaultTask;
   const taskName = v.task.replace(/\s+/g, ' ').trim().toLowerCase();
   const task = own.find((t) => t.name.toLowerCase() === taskName);
@@ -69,27 +74,30 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const common = { adapter: agent, ...(project ? { project } : {}), approvals: ask && canAsk ? 'ask' : 'native' };
+      // None at all is something else than not to say which: then the daemon takes the name of the folder.
+      const common = { adapter: agent, ...(project === undefined ? {} : { project }), approvals: ask && canAsk ? 'ask' : 'native' };
       // A title can say all there is to say.
       const prompt = v.prompt.trim() || (subtask ? v.name : '');
       if (when === 'now') {
         const given = Object.fromEntries(Object.entries({ ...v, prompt }).filter(([, x]) => x.trim()));
         const { key } = await connection.call('launch', { ...given, ...common, ...(boardTask ? { boardTask } : {}) });
+        await seat(key, where?.desk);
         onClose();
         return open(key);
       }
       if (when === 'after' && !after.length) throw new Error('Choose what it comes after.');
       // Its place was chosen for the task it was dropped on.
-      await connection.call('plan', { ...v, prompt, ...common, after: waits ? after : [], starts: waits ? starts : 'itself', passOn, now: count, ...(where?.at && v.task === (where.task ?? '') ? { at: where.at } : {}) });
+      const { key } = await connection.call('plan', { ...v, prompt, ...common, after: waits ? after : [], starts: waits ? starts : 'itself', passOn, now: count, ...(where?.at && v.task === (where.task ?? '') ? { at: where.at } : {}) });
+      await seat(key, where?.desk);
       onClose();
     });
   };
   // Usually the same as for the one before.
-  const inherits = !!(subtask || where?.after) && first !== '';
+  const inherits = !!(subtask || where?.after || where?.desk) && first !== '';
   const folder = <label className="folder">Folder<input type="text" list="folders" required={!inherits} spellCheck={false} autoComplete="off" placeholder="~/Desktop/my-project" {...field('cwd')} /></label>;
   const what = (
     <>
-      <label className="big">{subtask ? <span>Description <small>the prompt that its agent gets</small></span> : 'What should it do?'}<textarea ref={box} {...commands.props} onKeyDown={commands.onKeyDown} rows={when === 'after' ? 3 : 4} autoFocus={!subtask} required={when !== 'now' && !subtask} placeholder={subtask ? 'What does the agent have to do and to know? It does not see the task’s description or other conversations.' : when === 'now' ? 'Write a prompt for this agent, or leave it blank and write to it later.' : 'Write a prompt for this agent. It does not see the conversations of the others.'} {...field('prompt')} /></label>
+      <label className="big">{subtask ? <span>Description <small>the prompt that its agent gets</small></span> : 'What should it do?'}<textarea ref={box} {...commands.props} onKeyDown={commands.onKeyDown} rows={when === 'after' ? 3 : 4} data-focus={subtask ? undefined : ''} required={when !== 'now' && !subtask} placeholder={subtask ? 'What does the agent have to do and to know? It does not see the task’s description or other conversations.' : when === 'now' ? 'Write a prompt for this agent, or leave it blank and write to it later.' : 'Write a prompt for this agent. It does not see the conversations of the others.'} {...field('prompt')} /></label>
       {commands.items}
     </>
   );
@@ -97,7 +105,8 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
     <Dialog title={subtask ? 'New subtask' : where?.after ? 'What comes next' : 'New agent'} onClose={onClose}>
       <form onSubmit={submit}>
         {subtask && <p className="task-path">{icons.frame}{v.task || rest}</p>}
-        {subtask && <label className="big title">Title<input type="text" required autoFocus placeholder="What’s one part of this task?" {...field('name')} /></label>}
+        {where?.desk && <p className="task-path">{icons.frame}{[project || 'No project', v.task || rest].join(' › ')}<small>at the free desk</small></p>}
+        {subtask && <label className="big title">Title<input type="text" required data-focus placeholder="What’s one part of this task?" {...field('name')} /></label>}
         {subtask && what}
         <AgentChoice value={agent} onChange={setAgent} />
         <ModelField key={agent} agent={agent} value={v.model} onChange={(model) => setV({ ...v, model })} />
@@ -119,16 +128,16 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
           )}
         </fieldset>}
         <div className="place">
-          {recent.length > 0 && !subtask && !where?.after && (
+          {recent.length > 0 && !subtask && !where?.after && !settled && (
             <fieldset className="chips">
               <legend>Project</legend>
-              {recent.map((r) => <button key={r.project} type="button" aria-pressed={project === r.project} title={r.cwd} onClick={() => setV({ ...v, cwd: r.cwd, ...(project === r.project ? {} : { task: '' }) })}>{r.project}</button>)}
+              {recent.map((r) => <button key={r.project} type="button" aria-pressed={project === r.project} title={r.cwd} onClick={() => { mean(r); setV({ ...v, cwd: r.cwd, ...(project === r.project ? {} : { task: '' }) }); }}>{r.project || 'No project'}</button>)}
             </fieldset>
           )}
           {!inherits && folder}
         </div>
         <datalist id="folders">{[...new Set([...known, ...found])].map((f) => <option key={f} value={f} />)}</datalist>
-        {!subtask && <label><span>Task <small>optional, a new or an existing one</small></span><input type="text" list="tasks" autoComplete="off" placeholder={rest} {...field('task')} /></label>}
+        {!subtask && !settled && <label><span>Task <small>optional, a new or an existing one</small></span><input type="text" list="tasks" autoComplete="off" placeholder={rest} {...field('task')} /></label>}
         <datalist id="tasks">{own.map((t) => <option key={t.name} value={t.name} />)}</datalist>
         {board && when === 'now' && (
           <label><span>Kanvas task <small>{ready.length ? 'optional, from this folder’s board' : 'none on this board is ready to start'}</small></span>
@@ -139,8 +148,9 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
           </label>
         )}
         <details>
-          <summary>{subtask ? (inherits ? 'Folder and permissions' : 'Permissions') : inherits ? 'Folder, name and permissions' : 'Name and permissions'}</summary>
+          <summary>{subtask ? (inherits ? 'Folder and permissions' : 'Permissions') : settled ? (inherits ? 'Folder, task, name and permissions' : 'Task, name and permissions') : inherits ? 'Folder, name and permissions' : 'Name and permissions'}</summary>
           {inherits && folder}
+          {settled && <label><span>Task <small>another one has other desks</small></span><input type="text" list="tasks" autoComplete="off" placeholder={rest} {...field('task')} /></label>}
           {!subtask && <label className="name"><span>Name <small>optional</small></span><input type="text" {...field('name')} /></label>}
           <fieldset className="choice">
             <legend>Permissions</legend>

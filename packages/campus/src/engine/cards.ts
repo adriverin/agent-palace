@@ -51,13 +51,13 @@ function sign(g: CanvasRenderingContext2D, mood: Mood, x: number, y: number, r: 
   g.fillStyle = g.strokeStyle = c;
   g.beginPath();
   if (mood === 'fail') g.roundRect(x - r, y - r, 2 * r, 2 * r, r * 0.4); else g.arc(x, y, r, 0, 7);
-  if (mood === 'idle' || mood === 'off' || mood === 'planned' || mood === 'done') { g.lineWidth = 1.4; if (mood === 'planned') g.setLineDash([2, 2]); g.stroke(); g.setLineDash([]); } else g.fill();
+  if (mood === 'idle' || mood === 'off' || mood === 'planned') { g.lineWidth = 1.4; if (mood === 'planned') g.setLineDash([2, 2]); g.stroke(); g.setLineDash([]); } else g.fill();
   g.strokeStyle = g.fillStyle = mood === 'need' || mood === 'work' || mood === 'good' || mood === 'fail' ? ink : c;
   g.lineWidth = Math.max(1.3, r * 0.3);
   g.beginPath();
   if (mood === 'need') { g.moveTo(x, y - r * 0.5); g.lineTo(x, y + r * 0.08); g.stroke(); g.beginPath(); g.arc(x, y + r * 0.5, r * 0.17, 0, 7); g.fill(); }
   else if (mood === 'work') { for (const k of [-1, 0, 1]) { g.beginPath(); g.arc(x + k * r * 0.48, y, r * 0.19, 0, 7); g.fill(); } }
-  else if (mood === 'good' || mood === 'done') { g.moveTo(x - r * 0.42, y + r * 0.02); g.lineTo(x - r * 0.1, y + r * 0.36); g.lineTo(x + r * 0.46, y - r * 0.34); g.stroke(); }
+  else if (mood === 'good') { g.moveTo(x - r * 0.42, y + r * 0.02); g.lineTo(x - r * 0.1, y + r * 0.36); g.lineTo(x + r * 0.46, y - r * 0.34); g.stroke(); }
   else if (mood === 'fail') { g.moveTo(x - r * 0.38, y - r * 0.38); g.lineTo(x + r * 0.38, y + r * 0.38); g.moveTo(x + r * 0.38, y - r * 0.38); g.lineTo(x - r * 0.38, y + r * 0.38); g.stroke(); }
   else if (mood === 'idle') { g.moveTo(x - r * 0.36, y); g.lineTo(x + r * 0.36, y); g.stroke(); }
 }
@@ -81,7 +81,7 @@ function bar(g: CanvasRenderingContext2D, x: number, y: number, w: number, p: { 
 }
 /** Those that need something first. At rest and away count as one. */
 function inOrder(c: Counts): [Mood, number][] {
-  const all: [Mood, number][] = [['need', c.need ?? 0], ['fail', c.fail ?? 0], ['work', c.work ?? 0], ['good', c.good ?? 0], ['idle', (c.idle ?? 0) + (c.off ?? 0)], ['planned', c.planned ?? 0], ['done', c.done ?? 0]];
+  const all: [Mood, number][] = [['need', c.need ?? 0], ['fail', c.fail ?? 0], ['work', c.work ?? 0], ['good', c.good ?? 0], ['idle', (c.idle ?? 0) + (c.off ?? 0)], ['planned', c.planned ?? 0]];
   return all.filter(([, n]) => n);
 }
 const countsWide = (all: [Mood, number][], size: number) => all.reduce((n, [, k]) => n + size + 4 + width(String(k), bold(size)) + 7, 0) - (all.length ? 7 : 0);
@@ -100,13 +100,41 @@ type Part = Pick<Card, 'look' | 'w' | 'h' | 'paint'>;
 export const beaconWide = 25;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
+// A single invitation per room. It is a real click target, even when the desk is small.
+export function invitation(text: string, dark: boolean, active: boolean): Part {
+  const font = bold(12), w = Math.ceil(width(text, font)) + 34, h = 25;
+  const ink = dark ? '#adffe1' : '#075a49', edge = dark ? '#77e6c7' : '#07694f';
+  return {
+    look: ['add', text, dark, active].join('|'), w, h,
+    paint(g) {
+      g.beginPath();
+      g.roundRect(1, 1, w - 2, h - 2, 7);
+      g.fillStyle = active ? edge : dark ? '#143831' : '#f3fff7';
+      g.fill();
+      g.lineWidth = 1.5;
+      g.strokeStyle = active ? (dark ? '#122f28' : '#ffffff') : edge;
+      g.stroke();
+      g.fillStyle = active ? (dark ? '#10392d' : '#ffffff') : ink;
+      g.fillRect(8, 11.5, 10, 2);
+      g.fillRect(12, 7.5, 2, 10);
+      g.font = font;
+      g.fillText(text, 23, 17);
+    },
+  };
+}
+
+// The page counts workers separately. An orchestrator or an agent awaiting a start
+// can still need attention, even when the worker counts show no warning.
+export const needsHelp = (v: PlaceView) => v.counts.need || (!v.counts.fail ? v.issues.length : 0);
+
 /** Beside an agent: which one it is and which model. `deep`: 0 only the code, 1 with the model. */
 export function tag(a: AgentView, deep: 0 | 1, most: number, dark: boolean, near: boolean): Part {
   const d = dark ? 1 : 0, tone = a.role === 'manager' && toneOf(a.mood) !== 'need' && toneOf(a.mood) !== 'fail' ? 'lead' : toneOf(a.mood), size = deep ? 11.5 : 10, small = deep ? 10.5 : 9;
   const title = cut(a.code || a.name, bold(size), most - (deep ? 25 : 19)), model = deep ? cut(a.model || a.harnessName, thin(small), most - 12) : '';
-  const w = Math.ceil(Math.max(width(title, bold(size)) + (deep ? 24 : 19), model ? width(model, thin(small)) + 12 : 0)), h = model ? 31 : deep ? 19 : 16;
+  const name = model && a.code && a.name !== a.code && most >= 78 ? cut(a.name, thin(small), most - 12) : '';
+  const w = Math.ceil(Math.max(width(title, bold(size)) + (deep ? 24 : 19), width(name, thin(small)) + 12, width(model, thin(small)) + 12)), h = name ? 44 : model ? 31 : deep ? 19 : 16;
   return {
-    look: `t|${d}|${deep}|${tone}|${a.mood}|${near}|${title}|${model}`, w, h,
+    look: `t|${d}|${deep}|${tone}|${a.mood}|${near}|${title}|${name}|${model}`, w, h,
     paint(g) {
       body(g, w, h, tone, d, near, a.mood === 'planned');
       sign(g, a.mood, deep ? 11 : 8, h > 20 ? 10.5 : h / 2, deep ? 5 : 4, d);
@@ -114,7 +142,8 @@ export function tag(a: AgentView, deep: 0 | 1, most: number, dark: boolean, near
       g.fillText(title, deep ? 19 : 14.5, h > 20 ? 14.5 : h / 2 + size * 0.36);
       if (!model) return;
       g.font = thin(small); g.fillStyle = tones[tone].text[d]; g.globalAlpha = 0.82;
-      g.fillText(model, 7, 26);
+      if (name) g.fillText(name, 7, 26);
+      g.fillText(model, 7, h - 5);
       g.globalAlpha = 1;
     },
   };
@@ -148,11 +177,16 @@ export function sheet(a: AgentView, w: number, dark: boolean, near: boolean): Pa
 }
 
 /** Over a room or on the roof of a building. */
-export function board(v: PlaceView, o: { most: number; size: number; dark: boolean; objective: number; hot: boolean; archived: boolean; counts: boolean; far?: boolean; /** With space for the sign, if somebody waits. */ beacon?: boolean }): Part {
-  const d = o.dark ? 1 : 0, urgent = (v.counts.need ?? 0) > 0, broken = !urgent && (v.counts.fail ?? 0) > 0, tone: Tone = urgent ? 'need' : broken ? 'fail' : 'rest';
+// Reserve space at the end, even when the name has to be shortened.
+export function title(v: PlaceView, font: string, most: number): string {
+  const extra = v.standing ? `  +${v.standing}` : '';
+  return cut(v.name || 'Without a project', font, most - width(extra, font)) + extra;
+}
+export function board(v: PlaceView, o: { most: number; size: number; dark: boolean; objective: number; counts: boolean; far?: boolean; /** With space for the sign, if somebody waits. */ beacon?: boolean }): Part {
+  const d = o.dark ? 1 : 0, urgent = needsHelp(v) > 0, broken = !urgent && (v.counts.fail ?? 0) > 0, tone: Tone = urgent ? 'need' : broken ? 'fail' : 'rest';
   const pad = o.beacon && tone !== 'rest' ? beaconWide - 4 : 0, x = 8 + pad;
   const { size } = o, small = Math.max(9.5, size - 1.5), inner = o.most - 16 - pad, all = o.counts ? inOrder(v.counts) : [], p = o.counts && v.progress && v.progress.total ? v.progress : null;
-  const name = cut(v.name || 'Without a project', bold(size), inner), about = o.objective ? wrap(v.objective || v.active[0] || '', thin(small), inner, o.objective) : [];
+  const name = title(v, bold(size), inner), about = o.objective ? wrap(v.objective || v.active[0] || '', thin(small), inner, o.objective) : [];
   let list = all;
   while (list.length > 1 && countsWide(list, small) > inner) list = list.slice(0, -1);
   // The bar goes behind the numbers, if there is space for it.
@@ -160,10 +194,9 @@ export function board(v: PlaceView, o: { most: number; size: number; dark: boole
   const w = Math.ceil(clamp(Math.max(width(name, bold(size)), ...about.map((l) => width(l, thin(small))), wide + rest) + 16 + pad, 40, o.most)), long = w - 16 - pad - wide - (list.length ? 10 : 0);
   const h = Math.ceil(size + 8 + about.length * (small + 3) + (list.length ? small + 5 : 0));
   return {
-    look: `b|${d}|${size}|${tone}|${o.hot}|${o.archived}|${name}|${about.join('\n')}|${list.join()}|${p ? `${p.done}/${p.total}` : ''}|${w}|${o.far}|${pad}`, w, h,
+    look: `b|${d}|${size}|${tone}|${name}|${about.join('\n')}|${list.join()}|${p ? `${p.done}/${p.total}` : ''}|${w}|${o.far}|${pad}`, w, h,
     paint(g) {
-      if (o.archived) g.globalAlpha = 0.72;
-      body(g, w, h, tone, d, o.hot || urgent || broken, o.archived);
+      body(g, w, h, tone, d, urgent || broken);
       let y = size + 3;
       g.fillStyle = tones[tone].text[d]; g.font = bold(size); g.fillText(name, x, y);
       g.font = thin(small); g.fillStyle = tone === 'rest' ? muted[d] : tones[tone].text[d];
@@ -176,15 +209,14 @@ export function board(v: PlaceView, o: { most: number; size: number; dark: boole
 }
 
 /** From afar, beside a roof: the name in one line, and how many wait. All else is on the card that opens. */
-export function plate(v: PlaceView, most: number, dark: boolean, archived: boolean): Part {
-  const d = dark ? 1 : 0, need = v.counts.need ?? 0, fail = v.counts.fail ?? 0, tone: Tone = need ? 'need' : fail ? 'fail' : 'rest', hot = tone !== 'rest', busy = !hot && (v.counts.work ?? 0) > 0;
+export function plate(v: PlaceView, most: number, dark: boolean): Part {
+  const d = dark ? 1 : 0, need = needsHelp(v), fail = v.counts.fail ?? 0, tone: Tone = need ? 'need' : fail ? 'fail' : 'rest', hot = tone !== 'rest', busy = !hot && (v.counts.work ?? 0) > 0;
   const size = 11.5, x = hot ? beaconWide : busy ? 20 : 7, many = hot && (need || fail) > 1 ? String(need || fail) : '', chip = many ? width(many, bold(10.5)) + 10 : 0;
-  const name = cut(v.name || 'Without a project', bold(size), most - x - 7 - (chip ? chip + 5 : 0)), at = x + width(name, bold(size)) + 5, w = Math.ceil(at - 5 + (chip ? chip + 5 : 0) + (chip ? 5 : 7)), h = 20;
+  const name = title(v, bold(size), most - x - 7 - (chip ? chip + 5 : 0)), at = x + width(name, bold(size)) + 5, w = Math.ceil(at - 5 + (chip ? chip + 5 : 0) + (chip ? 5 : 7)), h = 20;
   return {
-    look: `p|${d}|${tone}|${busy}|${archived}|${name}|${many}`, w, h,
+    look: `p|${d}|${tone}|${busy}|${name}|${many}`, w, h,
     paint(g) {
-      if (archived) g.globalAlpha = 0.72;
-      body(g, w, h, tone, d, hot, archived);
+      body(g, w, h, tone, d, hot);
       if (busy) sign(g, 'work', 11.5, 10, 4.5, d);
       g.fillStyle = tones[tone].text[d]; g.font = bold(size); g.fillText(name, x, 14);
       if (chip) {

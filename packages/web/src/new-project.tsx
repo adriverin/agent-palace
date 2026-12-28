@@ -42,7 +42,7 @@ export function NewProject({ name: begun = '', onClose }: { name?: string; onClo
   const [state, setState] = useState<FolderState | null>(null);
   const path = trimmed(folder), name = path.split('/').at(-1), chosen = !!path && path !== trimmed(place);
   const field = useRef<HTMLInputElement>(null), button = useRef<HTMLButtonElement>(null);
-  // Not with autoFocus: a dialog that opens gives the focus to its first button. The name goes at the end of the path.
+  // The name goes at the end of the path.
   useEffect(() => {
     if (button.current && !begun) return button.current.focus();
     field.current!.focus();

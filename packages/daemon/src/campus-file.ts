@@ -6,8 +6,8 @@
 import { randomUUID } from 'node:crypto';
 import { knownAgents } from '@acc/adapter-acp';
 import {
-  buildingId, configFormat, farthest, fileFormat, fileVersion, firstOf, headquarters, hues, maxName, officeId, planFor, plotDistance, roomId, settle, wellFormed, type BuildingPlace, type CampusCheck, type CampusConfig, type CampusExport, type CampusExportOptions, type CampusFile, type CampusLevel, type CampusMap, type CampusRecord,
-  type DeskPlace, type FileAgent, type FileBuilding, type FileMessage, type FileProject, type FileRoom, type FileTask, type RoomPlace,
+  buildingId, configFormat, farthest, fileFormat, fileVersion, castle, hues, maxName, plotDistance, sizes, theMap, townId, settle, wellFormed, type BuildingPlace, type CampusCheck, type CampusConfig, type CampusExport, type CampusExportOptions, type CampusFile, type CampusLevel, type CampusMap, type CampusRecord,
+  type DeskPlace, type FileAgent, type FileBuilding, type FileMessage, type FileProject, type FileTown, type FileTask, type TownPlace,
 } from '@acc/campus/world';
 import { NotPossible, readPassed, readSigned, type HistoryItem, type Session } from '@acc/core';
 import { asRead, asSeen } from './alike.ts';
@@ -22,7 +22,7 @@ import { begin, visible } from './unseen.ts';
 /** In bytes. What a page can send at once is 4 MB, so a whole file has to stay below that. */
 export const limits = { prompt: 20_000, prompts: 900_000, agent: 40_000, all: 1_800_000, file: 3_900_000 };
 /** Far more than anybody has on one dashboard, and little enough to be checked and brought in within a moment. */
-export const most = { projects: 100, tasks: 1000, buildings: 400, rooms: 3000, agents: 3000, links: 6000, messages: 5000 };
+export const most = { projects: 100, tasks: 1000, towns: 100, buildings: 1101, agents: 3000, links: 6000, messages: 5000 };
 /** Of names that come from elsewhere, such as those of tasks and agents. */
 const longName = 200;
 const noProject = 'No project';
@@ -56,9 +56,17 @@ export async function exportCampus(hub: Hub, { level, projects: wanted, keepName
   hub.campus.look();
   const { config } = hub.campus, kind = kinds(hub), found: Found = new Map(), left: string[] = [], full = level !== 'blueprint';
   const shown = (project: string) => project || noProject;
-  for (const p of wanted ?? []) if (!config.buildings.some((b) => b.id !== headquarters && shown(b.project) === shown(p))) throw new NotPossible(`There is no project “${p}” on the campus.`);
-  const inside = (b: BuildingPlace) => b.id === headquarters || (wanted ? wanted.some((p) => shown(p) === shown(b.project)) : true), buildings = config.buildings.filter(inside);
-  const names = [...new Set(buildings.filter((b) => b.id !== headquarters && !b.archived).map((b) => b.project))].sort(byText);
+  for (const p of wanted ?? []) if (!config.towns.some((t) => shown(t.project) === shown(p))) throw new NotPossible(`There is no project “${p}” on the campus.`);
+  const selected = config.towns.filter((t) => !wanted || wanted.some((p) => shown(p) === shown(t.project)));
+  const towns = selected.filter((t) => !t.hidden && !t.closed);
+  const names = towns.map((t) => t.project).sort(byText), projectsByTown = new Map(towns.map((t) => [t.id, t.project]));
+  const buildings = config.buildings.filter((b) => !b.closed && (b.id === castle || projectsByTown.has(b.town)));
+  const living = new Map(buildings.map((b) => [b.id, b]));
+  const hidden = selected.filter((t) => t.hidden).length, closed = selected.filter((t) => t.closed && !t.hidden).length;
+  const finished = config.buildings.filter((b) => b.closed && b.prefix && selected.some((t) => t.id === b.town)).length;
+  if (hidden) left.push(`${some(hidden, 'hidden project')} and everything in ${hidden === 1 ? 'it' : 'them'}.`);
+  if (closed) left.push(`${some(closed, 'closed project')}.`);
+  if (finished) left.push(`${some(finished, 'closed task')}.`);
 
   // Two names can look the same once they are clean, and each thing in the file needs one of its own.
   const apart = (used: Set<string>, name: string) => {
@@ -72,7 +80,7 @@ export async function exportCampus(hub: Hub, { level, projects: wanted, keepName
   // Of a project that is not in the file, not even the name gets out this way.
   const words = [...kind].filter(([id, k]) => id !== k), titled = (clean: (s: string) => string) => (s: string, max = longName) => begin(clean(s).replace(/\s+/g, ' ').trim(), max).trim() || 'Untitled';
   // The names first: what stands for a folder has the name that the project has in the file, and that is a clean one.
-  const usedNames = new Set<string>(), naming = titled(cleaner({ ...who, words }, found)), called = new Map([...new Set(buildings.filter((b) => b.id !== headquarters).map((b) => b.project))].sort(byText).map((p) => [p, apart(usedNames, naming(shown(p), longName - 5))]));
+  const usedNames = new Set<string>(), naming = titled(cleaner({ ...who, words }, found)), called = new Map(names.map((p) => [p, apart(usedNames, naming(shown(p), longName - 5))]));
   const place = (project: string) => (names.includes(project) ? `{project:${called.get(project)!}}` : '{folder}'), folders = new Map<string, string>();
   for (const s of hub.sessions.values()) if (s.cwd && s.directs === null) folders.set(s.cwd, place(s.project));
   for (const p of hub.chain.planned.values()) if (p.cwd) folders.set(p.cwd, place(p.project));
@@ -81,27 +89,30 @@ export async function exportCampus(hub: Hub, { level, projects: wanted, keepName
 
   const projects = names.map((name): FileProject => {
     const brief = level === 'snapshot' ? hub.briefs.get(projectSubject(name))?.body as ProjectBrief | undefined : undefined;
-    const tasks = [...hub.tasks.values()].filter((t) => t.project === name && t.prefix && config.rooms.some((r) => r.id === roomId(name, t.prefix))).sort((a, b) => byText(a.prefix, b.prefix));
+    const tasks = [...hub.tasks.values()].filter((t) => t.project === name && t.prefix && living.has(buildingId(name, t.prefix))).sort((a, b) => byText(a.prefix, b.prefix));
     const used = new Set<string>(), as = called.get(name)!;
     return { name: as, folder: `{project:${as}}`, tasks: tasks.map((t): FileTask => ({ prefix: t.prefix, name: apart(used, title(t.name, longName - 5)), ...(t.about ? { about: cut(clean(t.about), limits.prompt) } : {}) })), ...(brief ? { summary: { headline: clean(brief.headline), status: clean(brief.status) } } : {}) };
   });
 
-  // Everybody who has a desk, in the order of the desks.
-  const ids = new Map<string, string>(), agents: { a: FileAgent; key: string | null }[] = [], sits = new Map<string, FileRoom['desks']>(), number = new Map<string, number>();
-  const living = new Set(buildings.filter((b) => !b.archived).map((b) => b.id));
-  for (const d of config.desks) {
-    const r = config.rooms.find((r) => r.id === d.room);
-    if (!r || !living.has(r.building) || r.archived || d.away) continue;
+  // Include standing workers too. A missing desk is meaningful in a full building.
+  const ids = new Map<string, string>(), agents: { a: FileAgent; key: string | null }[] = [], sits = new Map<string, FileBuilding['desks']>(), number = new Map<string, number>();
+  const seated = new Set(config.desks.map((d) => d.agent)), standing: DeskPlace[] = [];
+  for (const a of hub.campus.entities().agents) if (!seated.has(a.key)) {
+    standing.push({ building: a.project === null ? castle : buildingId(a.project, a.prefix), agent: a.key, spot: -1 });
+  }
+  for (const d of [...config.desks, ...standing]) {
+    const b = living.get(d.building);
+    if (!b) continue;
     const s = d.agent === null ? undefined : hub.sessions.get(d.agent), p = d.agent === null ? undefined : hub.chain.planned.get(d.agent), x = s ?? p;
     if (!x && !d.kept) continue;
-    const { project } = config.buildings.find((b) => b.id === r.building)!, main = r.building === headquarters, at = main ? '' : called.get(project)!, office = r.kind === 'office';
-    const role = d.kept?.role ?? (!office ? 'worker' : s?.chat ? 'guide' : 'manager'), nth = office ? (number.get(`${r.id}${role}`) ?? 0) + 1 : x!.number;
-    if (office) number.set(`${r.id}${role}`, nth);
+    const main = b.id === castle, at = main ? '' : called.get(projectsByTown.get(b.town)!)!, office = !b.prefix;
+    const role = d.kept?.role ?? (!office ? 'worker' : s?.chat ? 'guide' : 'manager'), nth = office ? (number.get(`${b.id}${role}`) ?? 0) + 1 : x!.number;
+    if (office) number.set(`${b.id}${role}`, nth);
     const id = `${main ? '*' : at}/${office ? `${role}-${nth}` : hub.codeOf(x!)}`, name = d.kept?.name || x?.name || '';
-    const agent: FileAgent = { id, project: at, task: r.prefix, number: nth, role, agent: d.kept?.agent ?? kind.get(x!.adapterId) ?? 'other', ...(keepNames && name ? { name: title(name), ...(x?.standIn ? { standIn: true as const } : {}) } : {}) };
+    const agent: FileAgent = { id, project: at, task: b.prefix, number: nth, role, agent: d.kept?.agent ?? kind.get(x!.adapterId) ?? 'other', ...(keepNames && name ? { name: title(name), ...(x?.standIn ? { standIn: true as const } : {}) } : {}) };
     if (d.agent !== null) ids.set(d.agent, id);
     agents.push({ a: agent, key: office ? null : d.agent });
-    sits.set(d.room, [...(sits.get(d.room) ?? []), { at: [d.part, d.spot], agent: id }]);
+    if (d.spot >= 0) sits.set(b.id, [...(sits.get(b.id) ?? []), { at: d.spot, agent: id }]);
   }
   if (!keepNames && agents.length) left.push('The names of agents, which are often the beginning of a prompt. They are called by their codes.');
   const without = [...hub.sessions.values()].filter((s) => s.directs === null && s.taskState === 'done' && names.includes(s.project) && !ids.has(s.key) && s.origin === 'app').length;
@@ -111,7 +122,7 @@ export async function exportCampus(hub: Hub, { level, projects: wanted, keepName
     const links = [...hub.links.values()].filter((l) => l.kind === 'then'), budget = { prompts: limits.prompts, talk: limits.all };
     const end = (key: string): string | undefined => {
       const [, project, name] = /^task:([^\n]*)\n([\s\S]+)$/.exec(key) ?? [], t = name === undefined ? undefined : hub.tasks.get(`${project}\n${name}`);
-      return t ? names.includes(t.project) ? `task:${called.get(t.project)!}/${t.prefix}` : undefined : ids.get(key);
+      return t ? living.has(buildingId(t.project, t.prefix)) ? `task:${called.get(t.project)!}/${t.prefix}` : undefined : ids.get(key);
     };
     let short = 0, unread = 0, lead = 0;
     // One after the other: each may read a long file.
@@ -150,12 +161,12 @@ export async function exportCampus(hub: Hub, { level, projects: wanted, keepName
 
   const file: CampusFile = {
     format: fileFormat, version: fileVersion, level, seed: title(config.seed, 60), ...(level === 'snapshot' ? { limits: { agent: limits.agent, all: limits.all } } : {}), projects,
+    towns: towns.map((t): FileTown => ({
+      project: called.get(t.project)!, plot: { ...t.plot! }, dice: t.dice, style: t.style, hue: t.hue, landmark: t.landmark, scenery: t.scenery, ...(t.label ? { label: title(t.label, maxName) } : {}),
+    })),
     buildings: buildings.map((b): FileBuilding => ({
-      project: b.id === headquarters ? '*' : called.get(b.project)!, ...nth('house', b.id), plot: { ...b.plot }, dice: b.dice, style: b.style, hue: b.hue, landmark: b.landmark, ...(b.label ? { label: title(b.label, maxName) } : {}), ...(b.archived ? { archived: true } : {}),
-      rooms: config.rooms.filter((r) => r.building === b.id).map((r): FileRoom => ({
-        task: r.prefix, ...nth('nth', r.id), ...(r.archived && r.kind === 'task' ? { name: title(r.name) } : {}), parts: r.parts.map((p) => [p.slot, p.piece]), dice: r.dice, motif: r.motif, hue: r.hue, ...(r.label ? { label: title(r.label, maxName) } : {}), ...(r.archived ? { archived: true } : {}),
-        desks: sits.get(r.id) ?? [],
-      })),
+      project: b.id === castle ? '*' : called.get(projectsByTown.get(b.town)!)!, task: b.prefix, plot: { ...b.plot! }, dice: b.dice,
+      style: b.style, hue: b.hue, size: b.size, motif: b.motif, ...(b.label ? { label: title(b.label, maxName) } : {}), desks: sits.get(b.id) ?? [],
     })),
     agents: agents.map((x) => x.a).sort((x, y) => byText(x.id, y.id)),
   };
@@ -172,7 +183,6 @@ export async function exportCampus(hub: Hub, { level, projects: wanted, keepName
   if (places) left.push(`${some(places, 'folder')} on this Mac ${places === 1 ? 'was' : 'were'} replaced by a name such as {project:shop}.`);
   return { file: tidy(file), left };
 }
-const nth = <K extends string>(key: K, id: string) => { const n = id.slice(firstOf(id).length + 1); return (n ? { [key]: Number(n) } : {}) as { [P in K]?: number }; };
 /** Without the marks that say who sent it, and what others passed on: that is with them. */
 const said = (i: HistoryItem) => (i.role === 'user' ? readPassed(readSigned(i.text).text).text : i.text).trim();
 function stateOf(s: Session | undefined): NonNullable<FileAgent['state']> {
@@ -251,11 +261,12 @@ const agentKinds = /^[a-z][a-z0-9-]{0,40}(#[1-9]\d?)?$/;
 
 /** Copies what belongs in a file, field by field, and says what is wrong with the rest. What it does not know it leaves out. */
 export function readFile(given: unknown): { file: CampusFile; problems: string[]; hidden: { characters: number; texts: number } } {
-  const r = new Reader(), none: CampusFile = { format: fileFormat, version: fileVersion, level: 'blueprint', seed: '', projects: [], buildings: [], agents: [] };
+  const r = new Reader(), none: CampusFile = { format: fileFormat, version: fileVersion, level: 'blueprint', seed: '', projects: [], towns: [], buildings: [], agents: [] };
   const fail = (why: string) => ({ file: none, problems: [why], hidden: { characters: 0, texts: 0 } });
   const f = given as Record<string, unknown> | null;
   if (!f || typeof f !== 'object' || f.format !== fileFormat) return fail('This is not the file of a campus.');
-  if (typeof f.version !== 'number' || f.version < 1) return fail('This file does not say its version.');
+  if (typeof f.version !== 'number' || !Number.isInteger(f.version) || f.version < 1) return fail('This file does not say its version.');
+  if (f.version === 1) return fail('Version 1 campus files use rooms. This app needs a version 2 file with towns.');
   if (f.version > fileVersion) return fail('This file was made by a newer version of this app.');
   if (bytes(JSON.stringify(f)) > limits.file + 100_000) return fail('This file is too large.');
   const level = r.oneOf<CampusLevel>(f.level, 'The level', ['blueprint', 'template', 'snapshot']), full = level !== 'blueprint';
@@ -271,19 +282,29 @@ export function readFile(given: unknown): { file: CampusFile; problems: string[]
       ...(about ? { summary: { headline: r.text(about.headline, 'A headline', 5000), status: r.text(about.status, 'A summary', 20_000) } } : {}),
     };
   });
-  const buildings = r.list(f.buildings, 'Building', most.buildings, (x, at): FileBuilding => {
-    const b = r.object(x, at), plot = r.object(b.plot, `The plot of ${at.toLowerCase()}`), project = r.name(b.project, `The project of ${at.toLowerCase()}`);
+  const total = projects.reduce((n, p) => n + p.tasks.length, 0);
+  if (total > most.tasks) return fail(`It has ${total} tasks, and ${most.tasks} is the most for one file. Leave out some projects.`);
+  const place = (b: Record<string, unknown>, at: string) => {
+    const plot = r.object(b.plot, `The plot of ${at.toLowerCase()}`);
     return {
-      project, ...(b.house === undefined ? {} : { house: r.whole(b.house, `The house of ${at.toLowerCase()}`, 2, most.buildings) }), plot: { col: r.whole(plot.col, 'A column', -farthest, farthest), row: r.whole(plot.row, 'A row', -2 * farthest, 2 * farthest) },
-      dice: r.whole(b.dice, 'The dice of a building', 0, 2 ** 32 - 1), style: r.word(b.style, 'A style'), hue: r.whole(b.hue, 'A colour', 0, hues - 1), landmark: r.word(b.landmark, 'A landmark'), ...(b.label === undefined ? {} : { label: r.name(b.label, 'The name on a sign', maxName) }), ...(r.yes(b.archived, '“archived”') ? { archived: true } : {}),
-      rooms: r.list(b.rooms, `Room of ${project}`, most.rooms, (y, at): FileRoom => {
-        const m = r.object(y, at), pair = (z: unknown, at: string): [number, number] => (Array.isArray(z) && z.length === 2 ? [r.whole(z[0], at, 0, 9999), r.whole(z[1], at, 0, 9999)] : (r.wrong(`${at} must be a pair of numbers.`), [0, 0]));
-        if (m.task !== '' && !(typeof m.task === 'string' && prefixes.test(m.task))) r.wrong(`${at} has no task.`);
-        return {
-          task: typeof m.task === 'string' ? m.task : '', ...(m.nth === undefined ? {} : { nth: r.whole(m.nth, `The number of ${at.toLowerCase()}`, 2, most.buildings) }), ...(m.name === undefined ? {} : { name: r.name(m.name, `The name of ${at.toLowerCase()}`) }), parts: r.list(m.parts, `Part of ${at.toLowerCase()}`, 99, pair),
-          dice: r.whole(m.dice, 'The dice of a room', 0, 2 ** 32 - 1), motif: r.word(m.motif, 'The kind of a room'), hue: r.whole(m.hue, 'A colour', 0, hues - 1), ...(m.label === undefined ? {} : { label: r.name(m.label, 'The name on a door', maxName) }), ...(r.yes(m.archived, '“archived”') ? { archived: true } : {}),
-          desks: r.list(m.desks, `Desk of ${at.toLowerCase()}`, 999, (z, at) => { const d = r.object(z, at); return { at: pair(d.at, `The place of ${at.toLowerCase()}`), agent: r.name(d.agent, `Who sits at ${at.toLowerCase()}`, 2 * longName) }; }),
-        };
+      project: r.name(b.project, `The project of ${at.toLowerCase()}`),
+      plot: { col: r.whole(plot.col, 'A column', -farthest, farthest), row: r.whole(plot.row, 'A row', -2 * farthest, 2 * farthest) },
+      dice: r.whole(b.dice, 'The dice', 0, 2 ** 32 - 1), style: r.word(b.style, 'A style'), hue: r.whole(b.hue, 'A colour', 0, hues - 1),
+      ...(b.label === undefined ? {} : { label: r.name(b.label, 'The name on a sign', maxName) }),
+    };
+  };
+  const towns = r.list(f.towns, 'Town', most.towns, (x, at): FileTown => {
+    const t = r.object(x, at);
+    return { ...place(t, at), landmark: r.word(t.landmark, 'A landmark'), scenery: r.word(t.scenery, 'A scenery') };
+  });
+  const buildings = r.list(f.buildings, 'Building', most.buildings, (x, at): FileBuilding => {
+    const b = r.object(x, at);
+    if (b.task !== '' && !(typeof b.task === 'string' && prefixes.test(b.task))) r.wrong(`${at} has no task.`);
+    return {
+      ...place(b, at), task: typeof b.task === 'string' ? b.task : '', size: r.whole(b.size, 'A building size', 0, sizes.length - 1), motif: r.word(b.motif, 'The kind of a room'),
+      desks: r.list(b.desks, `Desk of ${at.toLowerCase()}`, sizes.at(-1)!, (z, at) => {
+        const d = r.object(z, at);
+        return { at: r.whole(d.at, `The place of ${at.toLowerCase()}`, 0, 9999), agent: r.name(d.agent, `Who sits at ${at.toLowerCase()}`, 2 * longName) };
       }),
     };
   });
@@ -304,34 +325,41 @@ export function readFile(given: unknown): { file: CampusFile; problems: string[]
       ...has('conversation', level === 'snapshot', (v) => r.list(v, `Message of ${id}`, most.messages, (y, at): FileMessage => { const m = r.object(y, at); return { role: r.oneOf(m.role, `The sender of ${at.toLowerCase()}`, ['user', 'agent', 'tool']), text: r.text(m.text, at, limits.agent + 100) }; })),
     };
   });
-  const file: CampusFile = { format: fileFormat, version: fileVersion, level, seed: r.name(f.seed, 'The seed', 60), projects, buildings, agents };
+  const file: CampusFile = { format: fileFormat, version: fileVersion, level, seed: r.name(f.seed, 'The seed', 60), projects, towns, buildings, agents };
   for (const why of tooMuch(file)) r.wrong(`${why} Leave out some projects.`);
   if (!r.problems.length) fitting(file, r);
   return { file, problems: r.problems, hidden: { characters: r.hidden, texts: r.from } };
 }
 
 /** What there is more of than one file can have, in sentences. Of projects, buildings and agents there is one list each, but the rest is spread over many. */
-function tooMuch({ projects, buildings, agents }: CampusFile): string[] {
-  const n = { projects: projects.length, tasks: projects.reduce((n, p) => n + p.tasks.length, 0), buildings: buildings.length, rooms: buildings.reduce((n, b) => n + b.rooms.length, 0), agents: agents.length, links: agents.reduce((n, a) => n + (a.after?.length ?? 0), 0) };
-  const called = { projects: 'projects', tasks: 'tasks', buildings: 'buildings', rooms: 'rooms', agents: 'agents', links: 'links between agents' };
+function tooMuch({ projects, towns, buildings, agents }: CampusFile): string[] {
+  const n = { projects: projects.length, tasks: projects.reduce((n, p) => n + p.tasks.length, 0), towns: towns.length, buildings: buildings.length, agents: agents.length, links: agents.reduce((n, a) => n + (a.after?.length ?? 0), 0) };
+  const called = { projects: 'projects', tasks: 'tasks', towns: 'towns', buildings: 'buildings', agents: 'agents', links: 'links between agents' };
   return (Object.keys(n) as (keyof typeof n)[]).filter((k) => n[k] > most[k]).map((k) => `It has ${n[k]} ${called[k]}, and ${most[k]} is the most for one file.`);
 }
 
 /** Whether what it says fits together: everybody in one place that is there, and nobody in the same one. */
-function fitting({ projects, buildings, agents }: CampusFile, r: Reader) {
+function fitting({ projects, towns, buildings, agents }: CampusFile, r: Reader) {
   const twice = <T>(all: T[], key: (x: T) => string, what: (x: T) => string) => { const seen = new Set<string>(); for (const x of all) { if (seen.has(key(x))) r.wrong(`${what(x)} is there twice.`); seen.add(key(x)); } return seen; };
-  const names = twice(projects, (p) => p.name, (p) => `The project “${p.name}”`), living = new Set(buildings.filter((b) => !b.archived).map((b) => b.project));
+  const names = twice(projects, (p) => p.name, (p) => `The project “${p.name}”`), living = twice(towns, (t) => t.project, (t) => `The town of “${t.project}”`);
   twice(projects.flatMap((p) => p.tasks.map((t) => ({ p, t }))), ({ p, t }) => `${p.name}\n${t.prefix}`, ({ p, t }) => `The task ${t.prefix} of “${p.name}”`);
   twice(projects.flatMap((p) => p.tasks.map((t) => ({ p, t }))), ({ p, t }) => `${p.name}\n${asRead(t.name)}`, ({ p, t }) => `The task “${t.name}” of “${p.name}”`);
   const work = new Set(projects.flatMap((p) => p.tasks.map((t) => `${p.name}\n${t.prefix}`)));
-  twice(buildings, (b) => `${b.project}\n${b.house ?? 1}`, (b) => `The building of “${b.project}”`);
+  const built = twice(buildings, (b) => b.project === '*' && !b.task ? castle : buildingId(b.project, b.task), (b) => `The building of “${b.project}” for ${b.task || 'the hall'}`);
   const stands = new Map<string, string>();
-  for (const { project, plot } of buildings) {
+  for (const { project, plot } of towns) {
     const other = stands.get(`${plot.col},${plot.row}`);
-    if (other !== undefined) r.wrong(`The buildings of “${other}” and “${project}” stand on the same plot.`);
+    if (other !== undefined) r.wrong(`The towns of “${other}” and “${project}” stand on the same plot.`);
     stands.set(`${plot.col},${plot.row}`, project);
+    if (!names.has(project)) r.wrong(`The town of “${project}” has no project.`);
+    if (plotDistance(plot) > farthest) r.wrong(`The town of “${project}” stands too far out.`);
   }
-  for (const n of names) if (!living.has(n)) r.wrong(`The project “${n}” has no building.`);
+  if (!built.has(castle)) r.wrong('The castle is missing.');
+  for (const p of projects) {
+    if (!living.has(p.name)) r.wrong(`The town of “${p.name}” is missing.`);
+    if (!built.has(buildingId(p.name, ''))) r.wrong(`The town hall of “${p.name}” is missing.`);
+    for (const t of p.tasks) if (!built.has(buildingId(p.name, t.prefix))) r.wrong(`The task ${t.prefix} of “${p.name}” has no building.`);
+  }
   const byId = new Map(agents.map((a) => [a.id, a])), seated = new Set<string>();
   twice(agents, (a) => a.id, (a) => `The agent ${a.id}`);
   twice(agents.filter((a) => a.role === 'worker'), (a) => `${a.project}\n${a.task}\n${a.number}`, (a) => `The number of ${a.id}`);
@@ -340,51 +368,45 @@ function fitting({ projects, buildings, agents }: CampusFile, r: Reader) {
     for (const from of a.after ?? []) if (!byId.has(from) && !(from.startsWith('task:') && work.has(from.slice(5).replace(/\/(?=[^/]*$)/, '\n')))) r.wrong(`${a.id} comes after ${from}, which is not in the file.`);
   }
   for (const b of buildings) {
-    const main = b.project === '*', middle = b.plot.col === 0 && b.plot.row === 0;
-    if (main !== middle || (main && (b.archived || b.house))) r.wrong('Only the headquarters stand in the middle.');
+    const main = b.project === '*';
     if (plotDistance(b.plot) > farthest) r.wrong(`The building of “${b.project}” stands too far out.`);
-    if (!main && !b.archived && !names.has(b.project)) r.wrong(`The building of “${b.project}” has no project.`);
-    if (b.house && !buildings.some((o) => o.project === b.project && (o.house ?? 1) === b.house! - 1)) r.wrong(`A house of “${b.project}” is missing.`);
-    for (const m of b.rooms) {
-      const what = `The room ${m.task || 'office'} of “${b.project}”`;
-      if (!m.archived && m.task && !work.has(`${b.project}\n${m.task}`)) r.wrong(`${what} has no task.`);
-      if (m.archived && m.task && !m.name) r.wrong(`${what} has no name.`);
-      if (main && m.task) r.wrong('The headquarters have only an office.');
-      for (const d of m.desks) {
-        const a = byId.get(d.agent), office = a && a.role !== 'worker';
-        if (!a || a.task !== m.task || (main ? a.project !== '' : a.project !== b.project) || !!office !== !m.task) r.wrong(`${d.agent} does not belong in the room where it sits.`);
-        if (seated.has(d.agent)) r.wrong(`${d.agent} sits at two desks.`);
-        seated.add(d.agent);
-      }
+    if (!main && !names.has(b.project)) r.wrong(`The building of “${b.project}” has no project.`);
+    if (b.task && !work.has(`${b.project}\n${b.task}`)) r.wrong(`“${b.project}” does not have the task ${b.task}.`);
+    for (const d of b.desks) {
+      const a = byId.get(d.agent);
+      if (!a || a.task !== b.task || a.project !== (main ? '' : b.project) || (a.role === 'worker') !== !!b.task) r.wrong(`${d.agent} does not belong in the building where it sits.`);
+      if (seated.has(d.agent)) r.wrong(`${d.agent} sits at two desks.`);
+      seated.add(d.agent);
     }
   }
-  if (!r.problems.length) for (const p of wellFormed(toConfig('x', buildings, agents, { project: (n) => n, key: (id) => id }))) r.wrong(p);
+  if (!r.problems.length) for (const p of wellFormed(toConfig('x', towns, buildings, agents, { project: (n) => n, key: (id) => id }))) r.wrong(p);
 }
 
-/** The places in a file as a config. `key` gives what an agent is called here, or null if its desk is only kept free. */
-function toConfig(seed: string, from: FileBuilding[], agents: FileAgent[], as: { project: (name: string) => string; key: (id: string) => string | null }, taskName: (project: string, prefix: string) => string = (_, p) => p): CampusConfig {
-  const byId = new Map(agents.map((a) => [a.id, a])), buildings: BuildingPlace[] = [], rooms: RoomPlace[] = [], desks: DeskPlace[] = [];
-  for (const { project: name, house, rooms: inside, archived = false, plot, dice, style, hue, landmark, label } of from) {
-    const main = name === '*', project = main ? '' : as.project(name), id = `${main ? headquarters : buildingId(project)}${house ? `\n${house}` : ''}`;
-    buildings.push({ id, project, plot, dice, style, hue, landmark, ...(label ? { label } : {}), archived });
-    for (const m of inside) {
-      const room = `${m.task ? roomId(project, m.task) : officeId(main ? null : project)}${m.nth ? `\n${m.nth}` : ''}`;
-      rooms.push({ id: room, building: id, kind: m.task ? 'task' : 'office', prefix: m.task, name: m.task ? m.name ?? taskName(name, m.task) : 'Office', parts: m.parts.map(([slot, piece]) => ({ slot, piece })), dice: m.dice, motif: m.motif, hue: m.hue, ...(m.label ? { label: m.label } : {}), archived: archived || !!m.archived });
-      for (const { at: [part, spot], agent } of m.desks) {
-        const a = byId.get(agent)!, key = as.key(agent);
-        desks.push(key === null ? { room, part, spot, agent: null, ...(a.role === 'worker' ? {} : { kept: { role: a.role, agent: a.agent, name: a.name ?? '' } }) } : { room, part, spot, agent: key });
-      }
+/** A worker gets a local key. A manager's place is reserved until the user starts one. */
+function toConfig(seed: string, places: FileTown[], from: FileBuilding[], agents: FileAgent[], as: { project: (name: string) => string; key: (id: string) => string | null }, taskName: (project: string, prefix: string) => string = (_, p) => p): CampusConfig {
+  const byId = new Map(agents.map((a) => [a.id, a])), buildings: BuildingPlace[] = [], desks: DeskPlace[] = [];
+  const towns = places.map((t): TownPlace => {
+    const project = as.project(t.project);
+    return { ...t, project, id: townId(project) };
+  });
+  for (const { project: source, task: prefix, desks: seats, ...look } of from) {
+    const main = source === '*', project = main ? '*' : as.project(source), building = main ? castle : buildingId(project, prefix);
+    const name = prefix ? taskName(source, prefix) : main ? 'Castle' : 'Town hall';
+    buildings.push({ ...look, id: building, town: main ? theMap : townId(project), prefix, name });
+    for (const { at: spot, agent } of seats) {
+      const a = byId.get(agent)!, key = as.key(agent);
+      desks.push({ building, spot, agent: key, ...(key === null && a.role !== 'worker' ? { kept: { role: a.role, agent: a.agent, name: a.name ?? '' } } : {}) });
     }
   }
   const order = (a: { id: string }, b: { id: string }) => byText(a.id, b.id);
-  return { format: configFormat, seed, buildings: buildings.sort(order), rooms: rooms.sort(order), desks: desks.sort((a, b) => byText(a.room, b.room) || a.part - b.part || a.spot - b.spot) };
+  return { format: configFormat, seed, towns: towns.sort(order), buildings: buildings.sort(order), desks: desks.sort((a, b) => byText(a.building, b.building) || a.spot - b.spot) };
 }
 
 // --- in ---------------------------------------------------------------------
 
 /** Every project that is here in any way, by how its name reads and by how it looks. */
 function projectsHere(hub: Hub) {
-  const all = new Set([...hub.campus.config.buildings.filter((b) => b.id !== headquarters).map((b) => b.project), ...hub.projects.keys(), ...[...hub.tasks.values(), ...hub.sessions.values(), ...hub.chain.planned.values()].map((x) => x.project)]);
+  const all = new Set([...hub.campus.config.towns.map((b) => b.project), ...hub.projects.keys(), ...[...hub.tasks.values(), ...hub.sessions.values(), ...hub.chain.planned.values()].map((x) => x.project)]);
   return { read: new Set([...all].map(asRead)), seen: new Map([...all].map((n) => [asSeen(n), n])) };
 }
 const taskNames = (file: CampusFile) => { const all = new Map(file.projects.flatMap((p) => p.tasks.map((t) => [`${p.name}\n${t.prefix}`, t.name]))); return (project: string, prefix: string) => all.get(`${project}\n${prefix}`) ?? prefix; };
@@ -404,10 +426,7 @@ export function check(hub: Hub, given: unknown): CampusCheck {
   if (seats) notes.push(`${some(seats, 'desk is', 'desks are')} kept free for orchestrators and conversations about a project. You start those yourself.`);
   if (talk) notes.push(`${some(talk, 'conversation')} can be read, but no agent is told of ${talk === 1 ? 'it' : 'them'}.`);
   if (file.agents.some((a) => a.tools?.length)) notes.push('The file names tools that agents used. They are not installed by this.');
-  if (hub.campus.config.buildings.some((b) => b.id !== headquarters)) {
-    notes.push('Its buildings will stand together as one district, next to those that are here.');
-    if (file.buildings.some((b) => b.archived)) notes.push('Archived buildings of the file are left out.');
-  }
+  if (hub.campus.config.towns.length) notes.push('Its towns will stand together as one district, next to those that are here.');
   const { read, seen } = projectsHere(hub), crowd = new Map(count(file.agents, (a) => a.project).map(([p, all]) => [p, all.length])), offered = new Set<string>();
   const projects = file.projects.map((p) => {
     const twin = seen.get(asSeen(p.name)), taken = read.has(asRead(p.name)), base = p.name.replace(/[/\\:]/g, '-').replace(/^\.+/, '') || 'project';
@@ -421,7 +440,7 @@ export function check(hub: Hub, given: unknown): CampusCheck {
     problems: [], level: file.level, notes, projects,
     agents: count(workers, (a) => a.agent).map(([id, all]) => ({ id, count: all.length, suggested: (here.find(([key, k]) => k === id && well.has(key)) ?? here.find(([key, k]) => k.split('#')[0] === id.split('#')[0] && well.has(key)))?.[0] ?? null })),
     models: count(workers.filter((a) => a.model), (a) => `${a.model}\n${a.agent}`).map(([, all]) => ({ id: all[0]!.model!, agent: all[0]!.agent, count: all.length })),
-    preview: toConfig(file.seed, file.buildings, file.agents, { project: (n) => n, key: (id) => id }, taskNames(file)),
+    preview: toConfig(file.seed, file.towns, file.buildings, file.agents, { project: (n) => n, key: (id) => id }, taskNames(file)),
   };
 }
 
@@ -485,9 +504,8 @@ export async function bringIn(hub: Hub, given: unknown, map: CampusMap): Promise
   }));
   // What waits for itself would never start.
   const closing = new Set(circles(cards, all)), links = all.filter((l) => !closing.has(l));
-  const { config } = hub.campus, alone = config.buildings.every((b) => b.id === headquarters);
-  const buildings = file.buildings.filter((b) => b.project === '*' || chosen.has(b.project) || (b.archived && alone && !file.projects.some((p) => p.name === b.project) && !used.has(asRead(b.project))));
-  const coming = toConfig(file.seed, buildings, file.agents, { project: (p) => chosen.get(p)?.name ?? p, key: (id) => key.get(id) ?? null }, names), next = settle(config, coming);
+  const towns = file.towns.filter((t) => chosen.has(t.project)), buildings = file.buildings.filter((b) => b.project === '*' || chosen.has(b.project));
+  const coming = toConfig(file.seed, towns, buildings, file.agents, { project: here, key: (id) => key.get(id) ?? null }, names), next = settle(hub.campus.config, coming);
 
   hub.asOne(() => {
     hub.listProjects([...chosen.values()].map((c, i) => ({ ...c, createdAt: now + i })));

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, test } from 'node:test';
-import { buildingId, generate, headquarters, type CampusFile, type CampusMap, type FileAgent } from '@acc/campus/world';
+import { townId, buildingId, townHallId, generate, castle, type CampusFile, type CampusMap, type FileAgent } from '@acc/campus/world';
 import { signApp } from '@acc/core';
 import { FakeAdapter, FakeProvider } from '@acc/core/testing';
 import { exportCampus, readFile } from '../src/campus-file.ts';
@@ -48,7 +48,7 @@ async function full() {
   await hub.launch('claude', { cwd: shop, prompt: 'say ready', directs: 'shop', chat: true }).catch(() => {});
   hub.editTask('shop', 'Checkout', 'Checkout', 'Everything between the basket and the receipt.');
   hub.campus.look();
-  hub.campus.edit([{ type: 'rename', id: buildingId('shop'), name: 'The mill' }, { type: 'recolour', id: buildingId('site'), hue: 7 }]);
+  hub.campus.edit([{ type: 'rename', id: townId('shop'), name: 'The mill' }, { type: 'recolour', id: townId('site'), hue: 7 }]);
   return { ...app, a, b, c, next, last };
 }
 
@@ -166,7 +166,7 @@ test('each level says as much as it promises, and no more', async () => {
   const { hub } = await full(), read = async (level: 'blueprint' | 'template' | 'snapshot', more = {}) => (await exportCampus(hub, { level, ...more }, who)).file;
   const one = await read('blueprint'), two = await read('template'), three = await read('snapshot'), ada = (f: CampusFile) => f.agents.find((a) => a.id === 'shop/CH-01')!;
   assert.deepEqual(one.projects.map((p) => [p.name, p.folder, p.tasks.map((t) => t.name)]), [['shop', '{project:shop}', ['Checkout', 'Search']], ['site', '{project:site}', ['Pages']]]);
-  assert.deepEqual([one.buildings.find((b) => b.project === 'shop')!.label, one.buildings.find((b) => b.project === 'site')!.hue, one.buildings[0]!.project], ['The mill', 7, '*']);
+  assert.deepEqual([one.towns.find((b) => b.project === 'shop')!.label, one.towns.find((b) => b.project === 'site')!.hue, one.buildings[0]!.project], ['The mill', 7, '*']);
   assert.deepEqual(ada(one), { id: 'shop/CH-01', project: 'shop', task: 'CH', number: 1, role: 'worker', agent: 'claude' });
   assert.ok(!JSON.stringify(one).match(/say hello|Ada|Review it|"big"/), 'a blueprint has no prompts, names or models');
   assert.deepEqual([ada(two).prompt, ada(two).model, ada(two).conversation, ada(two).state], ['say hello', 'fake-1', undefined, undefined]);
@@ -199,8 +199,21 @@ test('out, into an empty app and out again is the same file', async () => {
       assert.ok(again.agents.filter((a) => a.role === 'worker').every((a) => a.starts === 'ok'));
       assert.equal(again.agents.find((a) => a.id === 'shop/CH-01')!.model, 'big');
     }
-    assert.deepEqual({ ...other.hub.campus.config, desks: [] }, { ...hub.campus.config, desks: [] }, 'every building and room is where it was');
+    assert.deepEqual({ ...other.hub.campus.config, desks: [] }, { ...hub.campus.config, desks: [] }, 'every town and building is where it was');
   }
+});
+
+test('a local project named * travels under its own name in the file, apart from the castle', async () => {
+  const { hub, start } = await boot();
+  await start('claude', shop, 'Atlas', 'say hello', { project: '*' });
+  await hub.launch('claude', { cwd: shop, prompt: 'say ready', directs: '*' });
+  await hub.launch('claude', { cwd: shop, prompt: 'say ready', directs: '' });
+  hub.campus.look();
+  const { file } = await exportCampus(hub, { level: 'blueprint' }, who);
+  assert.deepEqual(hub.checkCampus(file).problems, []);
+  const name = file.projects[0]!.name;
+  assert.notEqual(name, '*');
+  for (const project of ['*', name]) assert.equal(file.buildings.find((b) => b.project === project && !b.task)!.desks.length, 1);
 });
 
 test('the same export twice is the same text, whatever happened in between that does not belong in it', async () => {
@@ -301,9 +314,9 @@ test('imported twice, both stand side by side and what was there does not move',
   const now = hub.campus.config;
   assert.deepEqual(now.buildings.filter((b) => before.buildings.some((x) => x.id === b.id)), before.buildings);
   assert.deepEqual(before.desks.filter((d) => !now.desks.some((x) => JSON.stringify(x) === JSON.stringify(d))), []);
-  assert.deepEqual(now.buildings.filter((b) => b.id !== headquarters).map((b) => b.project).sort(), ['shop', 'shop 2', 'shop 3', 'site', 'site 2', 'site 3']);
-  assert.equal(new Set(now.buildings.map((b) => `${b.plot.col},${b.plot.row}`)).size, now.buildings.length);
-  const at = (p: string) => now.buildings.find((b) => b.project === p)!;
+  assert.deepEqual(now.towns.map((b) => b.project).sort(), ['shop', 'shop 2', 'shop 3', 'site', 'site 2', 'site 3']);
+  assert.equal(new Set(now.towns.map((b) => `${b.plot!.col},${b.plot!.row}`)).size, now.towns.length);
+  const at = (p: string) => now.towns.find((b) => b.project === p)!;
   assert.deepEqual([at('shop 2').style, at('shop 2').landmark, at('shop 2').label, at('shop 2').dice], [at('shop').style, at('shop').landmark, 'The mill', at('shop').dice], 'it looks the same');
   const twins = [...hub.chain.planned.values()].filter((p) => p.prompt === 'Review it');
   assert.deepEqual(twins.map((p) => [p.project, hub.chain.before(p.key).length]), [['shop', 2], ['shop 2', 2], ['shop 3', 2]], 'each waits for those of its own copy');
@@ -313,7 +326,7 @@ test('only the projects that were chosen come in', async () => {
   const { hub } = await full(), { file } = await exportCampus(hub, { level: 'template' }, who), other = await boot();
   const { projects, planned } = await other.hub.importCampus(file, { projects: { site: { name: 'Pages', folder: there } }, agents: { codex: 'claude' } });
   await soon();
-  assert.deepEqual([projects, planned, [...other.hub.projects.keys()], other.hub.campus.config.buildings.map((b) => b.id), [...other.hub.chain.planned.values()].map((p) => p.adapterId)], [['Pages'], 1, ['Pages'], ['b:', buildingId('Pages')].map((x) => (x === 'b:' ? headquarters : x)).sort(), ['claude']]);
+  assert.deepEqual([projects, planned, [...other.hub.projects.keys()], other.hub.campus.config.buildings.map((b) => b.id), [...other.hub.chain.planned.values()].map((p) => p.adapterId)], [['Pages'], 1, ['Pages'], [castle, townHallId('Pages'), buildingId('Pages', 'PG')].sort(), ['claude']]);
 });
 
 test('if one thing is wrong, nothing at all is changed', async () => {
@@ -324,23 +337,23 @@ test('if one thing is wrong, nothing at all is changed', async () => {
     [{ ...good, projects: { ...good.projects, site: { name: '../up', folder: there } } }, /cannot|dot/], [{ ...good, projects: { ...good.projects, site: { name: '*', folder: there } } }, /cannot be used/], [{ ...good, projects: { ...good.projects, site: { name: 5, folder: there } as never } }, /to be called here/],
   ];
   for (const [map, why] of bad) await assert.rejects(other.hub.importCampus(file, map as CampusMap), (e: Error & { code?: string }) => (assert.match(e.message, why), assert.equal(e.code, 'not_possible'), true));
-  await assert.rejects(other.hub.importCampus({ ...file, version: 2 }, good), /newer version/);
+  await assert.rejects(other.hub.importCampus({ ...file, version: 3 }, good), /newer version/);
   assert.equal(JSON.stringify(other.hub.snapshot()), was);
 });
 
 test('a file that does not fit is refused with a sentence', async () => {
-  const { hub } = await full(), { file } = await exportCampus(hub, { level: 'template' }, who), shopAt = file.buildings.findIndex((b) => b.project === 'shop'), siteAt = file.buildings.findIndex((b) => b.project === 'site'), worker = file.agents.findIndex((a) => a.role === 'worker');
+  const { hub } = await full(), { file } = await exportCampus(hub, { level: 'template' }, who), shopAt = file.towns.findIndex((b) => b.project === 'shop'), siteAt = file.towns.findIndex((b) => b.project === 'site'), worker = file.agents.findIndex((a) => a.role === 'worker');
   type Any = any;
   const cases: [string, (f: Any) => unknown, RegExp][] = [
-    ['not a file', () => 'x', /not the file of a campus/], ['nothing', () => null, /not the file of a campus/], ['a list', () => [], /not the file of a campus/], ['another format', (f) => { f.format = 'x'; }, /not the file of a campus/], ['a newer version', (f) => { f.version = 99; }, /newer version/], ['no version', (f) => { delete f.version; }, /does not say its version/],
+    ['not a file', () => 'x', /not the file of a campus/], ['nothing', () => null, /not the file of a campus/], ['a list', () => [], /not the file of a campus/], ['another format', (f) => { f.format = 'x'; }, /not the file of a campus/], ['version one', (f) => { f.version = 1; }, /Version 1/], ['a newer version', (f) => { f.version = 99; }, /newer version/], ['no version', (f) => { delete f.version; }, /does not say its version/],
     ['an unknown level', (f) => { f.level = 'all'; }, /level must be one of/], ['no lists', (f) => { f.buildings = {}; }, /must be a list/], ['too many', (f) => { f.projects = Array(400).fill(f.projects[0]); }, /100 is the most/],
-    ['a project twice', (f) => { f.projects.push(f.projects[0]); }, /is there twice/], ['two on one plot', (f) => { f.buildings[siteAt].plot = f.buildings[shopAt].plot; }, /“.*” and “.*” stand on the same plot/], ['far out', (f) => { f.buildings[siteAt].plot = { col: 1000, row: 0 }; }, /column must be a whole number/], ['in the corner', (f) => { f.buildings[siteAt].plot = { col: 20, row: 40 }; }, /too far out/],
-    ['on the headquarters', (f) => { f.buildings[siteAt].plot = { col: 0, row: 0 }; }, /same plot|in the middle/], ['half a plot', (f) => { f.buildings[siteAt].plot.col = 0.5; }, /whole number/], ['a number as text', (f) => { f.buildings[siteAt].hue = '1'; }, /whole number/], ['NaN', (f) => { f.buildings[siteAt].dice = null; }, /whole number/],
-    ['a room that is not there', (f) => { f.buildings[shopAt].rooms.find((r: Any) => r.task).parts = [[99, 0]]; }, /does not have/], ['two rooms in one place', (f) => { const [a, b] = f.buildings[shopAt].rooms.filter((r: Any) => r.task); b.parts = [a.parts[0]]; }, /same place|desk/],
-    ['a desk that is not there', (f) => { f.buildings[shopAt].rooms.find((r: Any) => r.desks.length && r.task).desks[0].at = [0, 999]; }, /desk that is not there/], ['somebody at two desks', (f) => { const r = f.buildings[shopAt].rooms.find((r: Any) => r.desks.length && r.task); r.desks.push({ at: [0, 5], agent: r.desks[0].agent }); }, /two desks/],
-    ['a stranger at a desk', (f) => { f.buildings[shopAt].rooms.find((r: Any) => r.desks.length && r.task).desks[0].agent = 'site/PA-01'; }, /does not belong/], ['an agent without a task', (f) => { f.agents[worker].task = 'ZZ'; }, /no task or project/], ['after nobody', (f) => { f.agents[worker].after = ['shop/XX-99']; }, /not in the file/],
-    ['a house without the first', (f) => { f.buildings[siteAt].house = 3; }, /missing/], ['no building', (f) => { f.buildings.splice(siteAt, 1); }, /has no building/], ['a prefix that is code', (f) => { f.projects[0].tasks[0].prefix = '<b>'; }, /no prefix/], ['a name that turns around', (f) => { f.projects[0].name = 'a\u202eb'; }, /do not show/], ['a name in lines', (f) => { f.projects[0].name = 'a\nb'; }, /do not show/],
-    ['a long name', (f) => { f.projects[0].name = 'x'.repeat(5000); }, /too long/], ['a long prompt', (f) => { f.agents[worker].prompt = 'x'.repeat(50_000); }, /too long/], ['a style that is code', (f) => { f.buildings[siteAt].style = '"><script>'; }, /not a word/], ['a style that every object has', (f) => { f.buildings[siteAt].style = 'constructor'; }, /not a word/], ['a kind of agent that is a path', (f) => { f.agents[worker].agent = '../../x'; }, /kind of agent/], ['a model that is a command', (f) => { f.agents[worker].model = '$(rm -rf ~)'; }, /not a name/],
+    ['a project twice', (f) => { f.projects.push(f.projects[0]); }, /is there twice/], ['two on one plot', (f) => { f.towns[siteAt].plot = f.towns[shopAt].plot; }, /“.*” and “.*” stand on the same plot/], ['far out', (f) => { f.towns[siteAt].plot = { col: 1000, row: 0 }; }, /column must be a whole number/], ['in the corner', (f) => { f.towns[siteAt].plot = { col: 20, row: 40 }; }, /too far out/],
+    ['on the castle', (f) => { f.towns[siteAt].plot = { col: 0, row: 0 }; }, /same plot|in the middle/], ['half a plot', (f) => { f.towns[siteAt].plot.col = 0.5; }, /whole number/], ['a number as text', (f) => { f.towns[siteAt].hue = '1'; }, /whole number/], ['NaN', (f) => { f.towns[siteAt].dice = null; }, /whole number/],
+    ['a task building that is not there', (f) => { f.buildings.find((r: Any) => r.project === 'shop' && r.task).task = 'ZZ'; }, /does not have/], ['two buildings in one place', (f) => { const [a, b] = f.buildings.filter((r: Any) => r.project === 'shop' && r.task); b.plot = a.plot; }, /same plot|desk/],
+    ['a desk that is not there', (f) => { f.buildings.find((r: Any) => r.project === 'shop' && r.desks.length && r.task).desks[0].at = 999; }, /desk that is not there/], ['somebody at two desks', (f) => { const r = f.buildings.find((r: Any) => r.project === 'shop' && r.desks.length && r.task); r.desks.push({ at: 5, agent: r.desks[0].agent }); }, /two desks/],
+    ['a stranger at a desk', (f) => { f.buildings.find((r: Any) => r.project === 'shop' && r.desks.length && r.task).desks[0].agent = 'site/PA-01'; }, /does not belong/], ['an agent without a task', (f) => { f.agents[worker].task = 'ZZ'; }, /no task or project/], ['after nobody', (f) => { f.agents[worker].after = ['shop/XX-99']; }, /not in the file/],
+    ['a building without a town', (f) => { f.towns.splice(siteAt, 1); }, /missing/], ['no building', (f) => { f.buildings.splice(f.buildings.findIndex((b: Any) => b.project === 'site' && b.task), 1); }, /has no building/], ['a prefix that is code', (f) => { f.projects[0].tasks[0].prefix = '<b>'; }, /no prefix/], ['a name that turns around', (f) => { f.projects[0].name = 'a\u202eb'; }, /do not show/], ['a name in lines', (f) => { f.projects[0].name = 'a\nb'; }, /do not show/],
+    ['a long name', (f) => { f.projects[0].name = 'x'.repeat(5000); }, /too long/], ['a long prompt', (f) => { f.agents[worker].prompt = 'x'.repeat(50_000); }, /too long/], ['a style that is code', (f) => { f.towns[siteAt].style = '"><script>'; }, /not a word/], ['a style that every object has', (f) => { f.towns[siteAt].style = 'constructor'; }, /not a word/], ['a kind of agent that is a path', (f) => { f.agents[worker].agent = '../../x'; }, /kind of agent/], ['a model that is a command', (f) => { f.agents[worker].model = '$(rm -rf ~)'; }, /not a name/],
   ];
   for (const [what, spoil, why] of cases) {
     const f = copy(file), given = spoil(f), out = given === undefined || typeof given === 'number' || typeof given === 'object' && given !== null && !Array.isArray(given) && 'id' in given ? f : given, { problems, preview } = hub.checkCampus(out);
@@ -353,13 +366,13 @@ test('a file that does not fit is refused with a sentence', async () => {
 test('the example in the documentation is a file, and names of looks that are not known here do no harm', async () => {
   const text = fs.readFileSync(path.resolve(import.meta.dirname, '../../../docs/campus-format.md'), 'utf8'), file = JSON.parse(/```json\n([\s\S]+?)```/.exec(text)![1]!), { hub } = await boot();
   assert.deepEqual(readFile(file).problems, []);
-  Object.assign(file.buildings[0], { style: 'from-a-later-version', landmark: 'unheard-of' });
-  file.buildings[0].rooms[0].motif = 'moon-base';
+  Object.assign(file.towns[0], { style: 'from-a-later-version', landmark: 'unheard-of' });
+  file.buildings.find((b: { task: string }) => b.task).motif = 'moon-base';
   const { preview, problems } = hub.checkCampus(file);
   assert.deepEqual(problems, []);
-  assert.equal(generate(preview!).buildings.find((b) => b.project === 'shop')!.rooms.find((r) => r.kind === 'task')!.desks.filter((d) => d.agent).length, 2);
+  assert.equal(generate(preview!, townId('shop')).buildings.find((r) => r.kind === 'task')!.desks.filter((d) => d.agent).length, 2);
   await hub.importCampus(file, suggested(hub, file));
-  assert.equal(generate(hub.campus.config).buildings.find((b) => b.project === 'shop')!.style, 'from-a-later-version', 'it is kept, for an app that knows it');
+  assert.equal(generate(hub.campus.config).towns.find((b) => b.project === 'shop')!.style, 'from-a-later-version', 'it is kept, for an app that knows it');
 });
 
 test('what a file has too much of is left out, and names of things that are part of the language do no harm', async () => {
@@ -396,11 +409,39 @@ test('it all goes over the wire of the page, with an answer that can be shown', 
   const c = await Client.connect({ port: server.port, token: 'secret' });
   open.push(async () => { c.close(); await server.close(); });
   const { file, left } = await c.call('campus_export', { level: 'snapshot', projects: ['shop'] }), check = await c.call('campus_check', { file });
-  assert.ok(Array.isArray(left) && check.preview.buildings.length === 2 && check.notes.some((n: string) => /Nothing starts until you start it/.test(n)));
+  assert.ok(Array.isArray(left) && check.preview.towns.length === 1 && check.preview.buildings.length === 4 && check.notes.some((n: string) => /Nothing starts until you start it/.test(n)));
   assert.deepEqual(check.agents, [{ id: 'claude', count: 2, suggested: 'claude' }, { id: 'claude#2', count: 1, suggested: 'claude-anna-private' }, { id: 'codex', count: 1, suggested: 'codex' }]);
   assert.deepEqual(await c.call('campus_import', { file, map: { projects: { shop: { name: 'Copy', folder: there } }, agents: { claude: 'claude', 'claude#2': 'claude', codex: 'codex' } } }), { projects: ['Copy'], planned: 4 });
   const card = [...hub.chain.planned.values()].find((p) => p.project === 'Copy' && p.prompt === 'say hello')!;
   assert.equal((await c.call('campus_record', { key: card.key })).id, 'shop/CH-01');
   assert.equal(await c.call('campus_record', { key: 'nobody' }), null);
   await assert.rejects(c.call('campus_export', { level: 'everything' }), /level/);
+});
+
+test('closed tasks and hidden projects leave no places, agents or links in an export', async () => {
+  const { hub, start } = await boot();
+  const old = await start('claude', shop, 'Old checkout', 'say finished');
+  await start('codex', site, 'Website', 'say ready');
+  hub.campus.look();
+  hub.edit(old, { taskState: 'done' });
+  hub.addTask('shop', 'Future');
+  hub.campus.edit([{ type: 'hide', id: townId('site') }]);
+  const { file, left } = await exportCampus(hub, { level: 'template' }, who);
+  assert.ok(left.some((x) => x.includes('hidden project')) && left.some((x) => x.includes('closed task')));
+  assert.deepEqual(file.agents, []);
+  assert.deepEqual(file.projects.map((p) => p.tasks.map((t) => t.name)), [['Future']]);
+  assert.deepEqual(file.towns.map((p) => p.project), ['shop']);
+  assert.equal(file.buildings.length, 3);
+  assert.deepEqual(readFile(file).problems, []);
+});
+
+test('a blueprint keeps the twenty seats and all standing workers when it travels', async () => {
+  const { hub } = await boot(), other = await boot();
+  for (let i = 0; i < 24; i++) hub.chain.plan({ adapter: 'claude', cwd: shop, task: 'Research', prompt: 'Only a plan' });
+  const { file } = await exportCampus(hub, { level: 'blueprint' }, who);
+  assert.equal(file.agents.length, 24);
+  assert.equal(file.buildings.find((b) => b.task)!.desks.length, 20);
+  await other.hub.importCampus(file, suggested(other.hub, file));
+  assert.equal(other.hub.chain.planned.size, 24);
+  assert.equal(JSON.stringify((await exportCampus(other.hub, { level: 'blueprint' }, who)).file), JSON.stringify(file));
 });

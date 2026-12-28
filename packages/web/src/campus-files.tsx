@@ -1,7 +1,7 @@
 // A campus as a file: made by the daemon, looked through by the user, and saved by the browser.
 // An import goes the other way: the daemon says what is in the file, and the user what it means here.
 import { useId, useMemo, useRef, useState } from 'react';
-import { generate, type CampusCheck, type CampusExport, type CampusLevel, type CampusMap, type World } from '@acc/campus/world';
+import { generate, type CampusCheck, type CampusExport, type CampusLevel, type CampusMap, type TownPlace } from '@acc/campus/world';
 import { Problem, useActs, useAction, useStore } from './bits.tsx';
 import { MiniMap } from './campus-controls.tsx';
 import { connection } from './connection.ts';
@@ -23,7 +23,7 @@ const Notes = ({ lines }: { lines: string[] }) => (lines.length ? <ul className=
 type Picker = (o: { suggestedName: string }) => Promise<FileSystemFileHandle>;
 const picker = (window as Window & { showSaveFilePicker?: Picker }).showSaveFilePicker;
 
-export function Export({ world }: { world: World }) {
+export function Export({ towns }: { /** All that are on the campus. */ towns: TownPlace[] }) {
   const [level, pick] = useState<CampusLevel>('blueprint'), [names, keep] = useState(false), [project, choose] = useState('');
   const [made, set] = useState<CampusExport>(), [done, say] = useState(''), { run, busy, error } = useAction();
   const text = made ? `${JSON.stringify(made.file, null, 2)}\n` : '', name = `${project || 'campus'}-${level}.json`;
@@ -42,7 +42,7 @@ export function Export({ world }: { world: World }) {
       {levels.map(([key, name, about]) => <label key={key} className="option"><input type="radio" name="level" checked={level === key} onChange={() => pick(key)} /><span>{name}<small>{about}</small></span></label>)}
       <label>Projects<select value={project} onChange={(e) => choose(e.target.value)}>
         <option value="">All projects</option>
-        {[...new Set(world.buildings.flatMap((b) => (b.project && !b.archived ? [b.project] : [])))].sort().map((p) => <option key={p}>{p}</option>)}
+        {towns.filter((t) => t.project).map((t) => <option key={t.id}>{t.project}</option>)}
       </select></label>
       <label className="option"><input type="checkbox" checked={names} onChange={(e) => keep(e.target.checked)} /><span>With the names of the agents<small>The name of an agent is often the beginning of its prompt, so it can say more than you want.</small></span></label>
     </fieldset>
@@ -83,7 +83,7 @@ export function Import({ close }: { close: () => void }) {
   };
   const wrong = checked?.report.problems ?? [];
   return <>
-    <p className="why">Adds the buildings, tasks and agents of a campus file to yours. The agents arrive as cards that have not started, and only you can start them.</p>
+    <p className="why">Adds the towns, tasks and agents of a campus file to yours. The agents arrive as cards that have not started, and only you can start them.</p>
     <div className="row">
       <button type="button" disabled={busy} onClick={() => input.current?.click()}>{icons.folder}{checked ? 'Choose another file' : 'Choose a file'}</button>
       <span className="why" role="status">{busy ? 'Looking through it' : checked?.name}</span>

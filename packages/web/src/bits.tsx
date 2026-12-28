@@ -172,6 +172,8 @@ export interface Where {
   later?: boolean;
   /** Where its card goes, if it was put there. */
   at?: { x: number; y: number };
+  /** The desk on the campus that was clicked. */
+  desk?: string;
 }
 /** What can be started from anywhere on the page. */
 export interface Acts {
@@ -187,7 +189,7 @@ export interface Acts {
   then: (ends: { from: string; to: string }) => void;
   /** Makes a task, or changes the one with this name. */
   task: (of: { project: string; name?: string; onCreated?: (name: string) => void }) => void;
-  lead: (o?: { directs?: string; prompt?: string }) => void;
+  lead: (o?: { directs?: string; prompt?: string; desk?: string }) => void;
   /** Adds a project, with this name to begin with. */
   project: (name?: string) => void;
 }

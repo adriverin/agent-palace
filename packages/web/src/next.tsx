@@ -128,7 +128,7 @@ export function ThenSheet({ from, to, onClose }: { from: string; to: string; onC
   if (item && !was && !item.can.send.ok && (!item.can.attach.ok || item.can.attach.confirm)) return (
     <Dialog title={`After ${a.name}`} onClose={onClose}>
       <p>{item.can.attach.ok ? <>{b.name} runs in a terminal, so nothing can be sent to it from here. Open it and continue it here first, or plan a new agent for this.</> : <>{b.name} cannot be given a prompt: {item.can.attach.why === 'Already attached.' ? item.can.send.why : item.can.attach.why}</>}</p>
-      <div className="buttons end"><button onClick={onClose}>Cancel</button><button className="primary" autoFocus onClick={() => launch({ project: of!.project, ...(of!.task ? { task: of!.task } : {}), after: [from] })}>Plan a new agent</button></div>
+      <div className="buttons end"><button onClick={onClose}>Cancel</button><button className="primary" data-focus onClick={() => launch({ project: of!.project, ...(of!.task ? { task: of!.task } : {}), after: [from] })}>Plan a new agent</button></div>
     </Dialog>
   );
   const submit = (e: FormEvent) => {
@@ -138,7 +138,7 @@ export function ThenSheet({ from, to, onClose }: { from: string; to: string; onC
   return (
     <Dialog title={`After ${a.name}`} onClose={onClose}>
       <form onSubmit={submit}>
-        <label className="big">What should {b.name} do then?<textarea rows={4} autoFocus required placeholder="For example: review what was changed." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
+        <label className="big">What should {b.name} do then?<textarea rows={4} data-focus required placeholder="For example: review what was changed." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
         <Count ends={[a]} now={now} onNow={setNow} />
         <div className="settings"><Switch label="Pass on the result" note={`${b.name} is told what ${a.name} said last.`} on={passOn} onChange={setPassOn} /></div>
         <p className="why">If {b.name} is at work then, the prompt waits until it has finished.</p>

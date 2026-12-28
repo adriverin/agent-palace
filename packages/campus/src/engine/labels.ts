@@ -112,7 +112,7 @@ export function lay(placed: readonly Placed[], card: Card, zoom: number, taken: 
     for (const p of others) if (n < least && meets(r, boxOf(p), 1)) n += p.was ? 6 : p.card.rank >= 90 ? 3 : 0.3;
     if (n < least) { least = n; best = { card, x: r.x, y: r.y, loss: n, was: was ?? { x: r.x, y: r.y, w: 0, h: 0 } }; }
   }
-  return best ? [best, ...others.filter((p) => p.was || !meets(boxOf(best!), boxOf(p), 1))] : [...placed];
+  return best ? [best, ...others.filter((p) => !meets(boxOf(best!), boxOf(p), 1))] : [...placed];
 }
 
 interface View { x: number; y: number; w: number; h: number; dpr: number; still: boolean; veil: number; pale: (p: Placed) => boolean }
