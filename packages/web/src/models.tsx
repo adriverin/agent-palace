@@ -39,11 +39,11 @@ const another = ' ';
  * The model of an agent that is to start. Empty is the user's own default, which only the
  * provider knows. A name can be typed too: some models work without being listed.
  */
-export function ModelField({ agent, value, onChange }: { agent: string; value: string; onChange: (model: string) => void }) {
+export function ModelField({ agent, value, onChange, label = 'Model' }: { label?: string; agent: string; value: string; onChange: (model: string) => void }) {
   const all = useModels(agent ? { adapter: agent } : null), [typing, setTyping] = useState(false), id = useId(), chosen = all?.find((m) => m.id === value);
   return (
     <div className="model">
-      <label htmlFor={id}>Model</label>
+      <label htmlFor={id}>{label}</label>
       <select id={id} value={typing ? another : value} onChange={(e) => { const own = e.target.value === another; setTyping(own); onChange(own ? '' : e.target.value); }}>
         <option value="">Your default</option>
         {value && !typing && !chosen && <option value={value}>{value}</option>}

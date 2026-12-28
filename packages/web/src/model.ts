@@ -96,7 +96,8 @@ const matches = (query: string, ...of: string[]) => { const text = of.join(' ').
 /** `open`: all that is not done. `next`: planned, so there is no agent yet. */
 export type Filter = 'open' | 'next' | Exclude<Bucket, 'fail'>;
 export function visible(s: Session, filter: Filter, query: string, code = ''): boolean {
-  if (filter === 'next' || !matches(query, code, s.name, s.task, s.project, s.branch, s.prompt, s.activity, agentName(s.adapterId), s.key)) return false;
+  // Without a query everything matches, and this is asked for every session at each change.
+  if (filter === 'next' || (query.trim() && !matches(query, code, s.name, s.task, s.project, s.branch, s.prompt, s.activity, agentName(s.adapterId), s.key))) return false;
   const b = bucket(s);
   if (filter === 'done') return b === 'done';
   // Terminals that were closed elsewhere are history, not open work.
@@ -139,7 +140,7 @@ export interface TaskGroup {
   planned: Planned[];
 }
 /** Terminals that were closed elsewhere are history, not part of a task's work. */
-const counts = (s: Session) => s.connection !== 'stored' || s.origin === 'app';
+export const counts = (s: Session) => s.connection !== 'stored' || s.origin === 'app';
 /** The work on one task: every agent and every card that has not started, whatever is filtered. `project` as it is stored. */
 export function workOn(project: string, name: string, sessions: Iterable<Item>, planned: Iterable<Planned>): { items: Item[]; planned: Planned[]; done: number; total: number } {
   const items = [...sessions].filter((i) => isWorker(i) && i.session.project === project && i.session.task === name && counts(i.session)), later = [...planned].filter((p) => p.project === project && p.task === name);
@@ -182,10 +183,12 @@ export interface ProjectTab {
 }
 /** Projects with something open and those that the user added, in an order that does not change by itself. */
 export function projectTabs(sessions: Iterable<Item>, tasks: Task[], plans: Planned[] = [], links: Link[] = [], added: Project[] = []): ProjectTab[] {
-  const all = [...sessions], open = all.filter((i) => isWorker(i) && visible(i.session, 'open', ''));
-  const names = new Set([...added.map((p) => p.name), ...open.map((i) => projectOf(i.session)), ...plans.map(projectOf), ...[...new Set(tasks.map(projectOf))].filter((p) => byTask(p, [], tasks, all, true).length)]);
+  const all = [...sessions], open = Map.groupBy(all.filter((i) => isWorker(i) && visible(i.session, 'open', '')), (i) => projectOf(i.session));
+  const names = new Set([...added.map((p) => p.name), ...open.keys(), ...plans.map(projectOf)]);
+  // Only for the others it takes a closer look whether a task is open there.
+  for (const p of new Set(tasks.map(projectOf))) if (!names.has(p) && byTask(p, [], tasks, all, true).length) names.add(p);
   return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((name) => {
-    const at = open.filter((i) => projectOf(i.session) === name).map((i) => bucket(i.session)), first = buckets.find((b) => at.includes(b));
+    const at = (open.get(name) ?? []).map((i) => bucket(i.session)), first = buckets.find((b) => at.includes(b));
     const later = plans.filter((p) => projectOf(p) === name);
     return { name, open: at.length + later.length, need: at.filter((b) => b === 'need' || b === 'fail').length + later.filter((p) => plannedNeeds(p, links)).length, tone: first && first !== 'idle' && first !== 'done' ? bucketTone[first] : null };
   });
@@ -417,9 +420,9 @@ export const chatOf = (project: string, items: Iterable<Item>): Item | undefined
 /** Whom a target means, if it is a group. */
 export const targetName = (t: Target): string => (t === 'all' ? 'Everyone' : t.startsWith('project:') ? `Everyone in ${t.slice(8)}` : t.startsWith('task:') ? `Everyone on ${t.slice(t.indexOf('\n') + 1)}` : '');
 export function receivers(targets: Target[], items: Item[]): Item[] {
-  const open = items.filter((i) => visible(i.session, 'open', '')), chosen = new Set(targets);
+  const chosen = new Set(targets);
   // Groups are meant for the workers. An orchestrator is addressed by name.
-  return items.filter((i) => chosen.has(i.session.key) || (open.includes(i) && i.session.directs === null && (chosen.has('all') || chosen.has(`project:${projectOf(i.session)}`) || chosen.has(taskTarget(projectOf(i.session), i.session.task)))));
+  return items.filter((i) => chosen.has(i.session.key) || (i.session.directs === null && (chosen.has('all') || chosen.has(`project:${projectOf(i.session)}`) || chosen.has(taskTarget(projectOf(i.session), i.session.task))) && visible(i.session, 'open', '')));
 }
 export type Delivery = { how: 'send' | 'answer' } | { how: 'no'; why: string; /** The user can still do it from its own panel. */ ask?: true };
 /** What happens to a text for this agent. */

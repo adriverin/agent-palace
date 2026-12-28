@@ -6,7 +6,7 @@ import { Avatar, icons } from './icons.tsx';
 import { ago, agentName, compose, goOn, handing, onBoard, sortInbox, successors } from './model.ts';
 import { KanvasLink } from './board.tsx';
 import { NextButtons } from './next.tsx';
-import { Questions, Request } from './request.tsx';
+import { meant, Questions, Request } from './request.tsx';
 
 /** What waits for the user, and below it what has been finished. */
 export function Inbox() {
@@ -42,7 +42,7 @@ function Entry({ item: i }: { item: InboxItem }) {
   // Often the plan of this account is used up, and another one could go on at once.
   const others = i.kind === 'failed' && session.cwd ? successors(session, adapters, now).filter((o) => !o.spent && handing(session, o).ok).slice(0, 3) : [];
   return (
-    <li className={`entry ${i.kind}`}>
+    <li className={`entry ${i.kind}`} {...meant}>
       <div className="row">
         <button className="from" onClick={() => open(i.sessionKey)} title="Open the conversation">
           <Avatar session={session} size={32} />

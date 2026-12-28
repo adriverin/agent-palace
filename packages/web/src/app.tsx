@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePlace } from './address.ts';
+import { usePlace, type Place } from './address.ts';
 import { ActsContext, Clock, IconButton, useMedia, useStore, type Acts, type Where } from './bits.tsx';
+import type { CampusProps, Turn } from './campus.tsx';
 import { connection, here } from './connection.ts';
 import { LeadSheet, PastConversations, SettingsSheet, TaskSheet, wantsNotice } from './dialogs.tsx';
 import { Dock } from './dock.tsx';
 import { Door } from './door.tsx';
-import { moveDraft } from './drafts.ts';
+import { draftOf, moveDraft } from './drafts.ts';
 import { Guide } from './guide.tsx';
 import { Hub, icons } from './icons.tsx';
 import { Inbox } from './inbox.tsx';
 import { Launch } from './launch.tsx';
 import { Limits } from './limits.tsx';
-import { chatScope, chatTarget, isLead, isWorker, projectOf, sortInbox, storedProject, type Item, type Target } from './model.ts';
+import { chatScope, chatTarget, isLead, isWorker, projectOf, sortInbox, storedProject, type Filter, type Item, type Target } from './model.ts';
 import { More } from './more.tsx';
 import { NewProject } from './new-project.tsx';
 import { ThenSheet } from './next.tsx';
@@ -21,6 +22,23 @@ import { PlannedPanel } from './planned.tsx';
 import { Projects, ProjectTitle } from './projects.tsx';
 import { useWidth } from './resize.tsx';
 import { Stage, type View } from './stage.tsx';
+
+/** With its engine it is a file of its own, which is fetched when the campus is opened for the first time. */
+const bundle = '/campus.js';
+let loaded: typeof import('./campus.tsx') | undefined;
+const styled = () => new Promise<unknown>((ok, no) => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/campus.css', onload: ok, onerror: no })));
+/** Without `lazy` and `Suspense`: they show that something loads for at least 300 ms, also if it is there at once. */
+function Campus(props: CampusProps) {
+  const [state, set] = useState<'loading' | 'ready' | 'failed'>(loaded ? 'ready' : 'loading');
+  useEffect(() => {
+    if (loaded) return;
+    let current = true;
+    Promise.all([import(bundle), styled()]).then(([all]) => { loaded = all; if (current) set('ready'); }, () => current && set('failed'));
+    return () => void (current = false);
+  }, []);
+  if (state === 'failed') return <p className="problem" role="alert">The campus could not load. Switch to Dashboard or reload this page.</p>;
+  return loaded ? <loaded.Campus {...props} /> : <p className="empty" role="status">Opening campus…</p>;
+}
 
 /** What the column at the side shows. */
 type Part = 'projects' | 'notifications';
@@ -44,6 +62,21 @@ export function App() {
   const [talk, setTalk] = useState(false);
   // On a small screen, the canvas would leave no room to scroll the page.
   const small = useMedia('(max-width: 760px)'), narrow = useMedia('(max-width: 1240px)');
+  // An older app behind this page knows no places. On a phone there is no room for it yet.
+  const available = !!state.campus && !small, campus = available && !!place.campus;
+  // The campus needs less room beside a conversation than cards do.
+  const single = useMedia('(max-width: 999px)') || (!campus && narrow);
+  /** What the user turned to elsewhere on the page. The character goes there, too. */
+  const [turned, setTurned] = useState<Turn | null>(null), left = useRef<Place | null>(null);
+  /** How the cards were filtered and scrolled, for when they come back. */
+  const cards = useRef({ query: '', filter: 'open' as Filter, project, scroll: 0 });
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!available) return;
+    if (!restored.current && !location.hash && localStorage.getItem('acc-campus') === 'on') move({ ...place, campus: true }, true);
+    else localStorage.setItem('acc-campus', campus ? 'on' : 'off');
+    restored.current = true;
+  }, [available, campus]);
   const app = useRef<HTMLDivElement>(null);
   const width = useWidth(app, tab);
 
@@ -51,6 +84,8 @@ export function App() {
   now.current = { ...place, talk };
   const go = useCallback((name: string | null) => {
     if (name !== null) localStorage.setItem('acc-project', name);
+    if (now.current.campus) setTurned({ project: name });
+    entered.current = null;
     move({ project: name, agent: null });
     // The bar talks about what is in view.
     setTalk(false);
@@ -65,10 +100,32 @@ export function App() {
     }
     // It is at one place or the other. Else the first Escape would close the one that cannot be seen.
     if (s?.chat) setTalk(false);
+    if (key && now.current.campus) { setTurned({ agent: key }); entered.current = null; }
     // The canvas follows to the project of the agent, but never away from all projects.
     move({ project: at === null ? at : i && isWorker(i) ? projectOf(i.session) : later ? projectOf(later) : at, agent: key });
     setTab(show);
   }, [move]);
+  /** Both views show the same. The character stays where it was, unless the cards have shown something else since. */
+  const swap = useCallback(() => {
+    const { project, agent, campus } = now.current;
+    if (campus) left.current = { project, agent };
+    else if (left.current?.project !== project || left.current?.agent !== agent) setTurned(agent ? { agent } : { project });
+    move({ project, agent, campus: !campus });
+  }, [move]);
+  /** Standing in the building of a project is looking at it. But a message that was begun stays with whom it is for. */
+  const entered = useRef<{ project: string | null } | null>(null);
+  /** Asked again once the conversation is closed or the message is gone. */
+  const follow = useCallback(() => {
+    if (!entered.current || !now.current.campus || now.current.talk || draftOf('dock')) return;
+    const { project: name } = entered.current;
+    entered.current = null;
+    if (now.current.project === name) return;
+    if (name !== null) localStorage.setItem('acc-project', name);
+    move({ project: name, agent: now.current.agent }, true);
+    setTo((t) => (t && chatScope(t) !== null ? null : t));
+  }, [move]);
+  const enter = useCallback((name: string | null) => { entered.current = { project: name }; follow(); }, [follow]);
+  useEffect(follow, [talk, campus, follow]);
   const acts = useMemo((): Acts => ({
     open, go,
     write: (t) => { setTo(t); setFocus((n) => n + 1); },
@@ -91,6 +148,11 @@ export function App() {
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if (document.querySelector('dialog[open], :popover-open')) return;
+      if (available && e.key.toLowerCase() === 'g' && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing &&
+          !document.activeElement?.closest('input, textarea, select, [contenteditable], [role="textbox"]')) {
+        e.preventDefault();
+        swap();
+      }
       if (e.key === 'Escape' && now.current.talk) return setTalk(false);
       if (e.key === 'Escape' && now.current.agent) open(null);
       if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); setFocus((n) => n + 1); }
@@ -99,7 +161,7 @@ export function App() {
     };
     addEventListener('keydown', keys);
     return () => removeEventListener('keydown', keys);
-  }, [open]);
+  }, [open, available, swap]);
   useEffect(() => {
     connection.onOpened = (i) => {
       if (!wantsNotice() || !document.hidden) return;
@@ -137,17 +199,20 @@ export function App() {
   const choose = (v: View) => { localStorage.setItem('acc-view', v); setView(v); };
   // On a phone, what needs the user is on the first page, and each project has its own.
   const inbox = small && project === null && waiting + results.length > 0, side = !small && !shut;
-  // The column lies over a canvas, which has room to spare, but stands beside a list.
-  const over = !small && project !== null && view === 'canvas' && !(narrow && opened);
+  // The column lies over a canvas or a campus, which have room to spare, but stands beside a list.
+  const over = !small && !(single && opened) && (campus || (project !== null && view === 'canvas'));
   return (
     <Clock>
       <ActsContext value={acts}>
-        <div ref={app} className={`app ${opened ? 'with-panel' : ''} ${side && !over ? '' : 'wide'} ${over ? 'over' : ''} ${width.set ? 'sized' : ''}`}>
+        <div ref={app} className={`app ${campus ? 'on-campus' : ''} ${opened ? 'with-panel' : ''} ${side && !over ? '' : 'wide'} ${over ? 'over' : ''} ${width.set ? 'sized' : ''}`}>
           <header className="topbar">
             {!small && <IconButton className={shut && waiting ? 'waits' : ''} label={shut ? `Show projects and notifications${waiting ? `, ${waiting} waiting for you` : ''}` : 'Hide projects and notifications'} title={`${shut ? 'Show' : 'Hide'} projects and notifications (⌘B)`} aria-expanded={!shut} onClick={() => setShut(!shut)}>{icons.side}{shut && waiting > 0 && <span className="badge-count">{waiting}</span>}</IconButton>}
             <h1 title="Control Centre"><Hub size={24} /><span className="hidden">Control Centre</span></h1>
             <ProjectTitle project={project} drops={!side} count={small} />
             {small ? <span className="spring" /> : <div className="bar-slot" ref={setBar} inert={state.link === 'offline'} />}
+            {available && <button className="game-switch" title={campus ? 'Dashboard (G)' : 'Game Visualisation (G)'} aria-label={campus ? 'Dashboard' : 'Game Visualisation'} onClick={swap}>
+              {campus ? icons.grid : icons.map}<span>{campus ? 'Dashboard' : 'Game Visualisation'}</span>
+            </button>}
             <More choices={[
               { label: 'Past conversations', icon: icons.past, disabled: away, run: () => setSheet({ kind: 'past' }) },
               ...(here ? [{ label: 'Open on a phone', icon: icons.phone, disabled: away, run: () => setSheet({ kind: 'phone' }) }] : []),
@@ -172,14 +237,14 @@ export function App() {
             )}
             {inbox && <Inbox />}
             {small && project === null && !opened && <Limits />}
-            {!(narrow && opened) && (
+            {!(single && opened) && (
               <div className="middle">
-                <Stage project={project} view={view} {...(small ? {} : { onView: choose, bar })} covered={side} selected={selected} />
-                {state.sessions.size + state.projects.length > 0 && <Dock to={receivers.length ? receivers : usual} onTo={setTo} focus={focus} scope={scope} talk={talk} onTalk={setTalk} aside={selected} />}
+                {campus ? <Campus bar={bar} covered={side} selected={selected} turn={turned} onEnter={enter} /> : <Stage kept={cards} project={project} view={view} {...(small ? {} : { onView: choose, bar })} covered={side} selected={selected} />}
+                {state.sessions.size + state.projects.length > 0 && <Dock to={receivers.length ? receivers : usual} onTo={setTo} focus={focus} scope={scope} talk={talk} onTalk={setTalk} onEmpty={follow} aside={selected} />}
               </div>
             )}
-            {item && <Panel key={item.session.key} item={item} tab={tab} onTab={setTab} onClose={() => open(null)}>{!small && (!narrow || side) && width.handle}</Panel>}
-            {card && <PlannedPanel key={card.key} planned={card} onClose={() => open(null)}>{!small && (!narrow || side) && width.handle}</PlannedPanel>}
+            {item && <Panel key={item.session.key} item={item} tab={tab} onTab={setTab} onClose={() => open(null)}>{!small && (!single || side) && width.handle}</Panel>}
+            {card && <PlannedPanel key={card.key} planned={card} onClose={() => open(null)}>{!small && (!single || side) && width.handle}</PlannedPanel>}
           </main>
           {sheet?.kind === 'launch' && <Launch {...(sheet.where ? { where: sheet.where } : {})} onClose={done} />}
           {sheet?.kind === 'then' && <ThenSheet from={sheet.from} to={sheet.to} onClose={done} />}
@@ -189,7 +254,7 @@ export function App() {
           {sheet?.kind === 'past' && <PastConversations onClose={done} />}
           {sheet?.kind === 'settings' && <SettingsSheet onClose={done} />}
           {sheet?.kind === 'phone' && <PhoneSheet onClose={done} />}
-          {sheet?.kind === 'guide' && <Guide onClose={done} />}
+          {sheet?.kind === 'guide' && <Guide campus={available} onClose={done} />}
         </div>
       </ActsContext>
     </Clock>

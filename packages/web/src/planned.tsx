@@ -2,6 +2,8 @@
 // Its description is its prompt. Sending that starts it, and the same card goes on as the agent.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Planned } from '@acc/daemon/hub';
+// The same rule as for an import. Unlike the rest of the daemon, this file needs nothing of Node.
+import { visible } from '../../daemon/src/unseen.ts';
 import { Code, Editable, IconButton, Problem, useAction, useActs, useCode, useNow, useStore } from './bits.tsx';
 import { useCommands } from './commands.tsx';
 import { connection, here } from './connection.ts';
@@ -12,6 +14,8 @@ import { shortly } from './limits.tsx';
 import { ModelOptions, useModels } from './models.tsx';
 import { agentName, before, plannedRule, plannedStatus } from './model.ts';
 import { WaitsFor } from './next.tsx';
+import { Brought } from './record.tsx';
+import { meant } from './request.tsx';
 
 /** Its outline is broken as long as there is no agent behind it. */
 export function PlannedCard({ planned: p, selected }: { planned: Planned; selected: boolean }) {
@@ -19,6 +23,8 @@ export function PlannedCard({ planned: p, selected }: { planned: Planned; select
   const { run, busy, error } = useAction();
   const { tone, label } = plannedStatus(p, state.links, state), line = error || p.error, code = useCode()(p), told = p.prompt.trim() === p.name;
   const waits = before(p.key, state.links).length > 0, start = p.state === 'failed' ? 'Try again' : waits && p.state === 'waiting' ? 'Start now' : 'Start';
+  // Somebody else may have written its prompt, so that comes first. Sending it from its panel is what starts it.
+  const go = () => (p.imported ? open(p.key) : void run(() => connection.call('start_planned', { key: p.key })));
   return (
     <article className={`tile planned ${tone === 'idle' ? '' : tone}`} aria-label={p.name}>
       <button className={`card ${told ? 'brief' : ''}`} aria-pressed={selected} title="Open it to read, change and send its prompt" onClick={() => open(p.key)}>
@@ -28,9 +34,9 @@ export function PlannedCard({ planned: p, selected }: { planned: Planned; select
         </span>
         {!told && <span className="goal">{p.prompt}</span>}
         {line && <span className="news problem">{line}</span>}
-        <span className="meta"><span>{agentName(p.adapterId)}</span>{p.state !== 'starting' && waits && <span>{plannedRule(p, state.links, state)}</span>}</span>
+        <span className="meta"><span>{agentName(p.adapterId)}</span>{p.imported && <span title="It came with a campus file. Only you can start it.">Imported</span>}{p.state !== 'starting' && waits && <span>{plannedRule(p, state.links, state)}</span>}</span>
       </button>
-      {p.state !== 'starting' && <span className="acts"><button className="start" aria-label={`${start}: ${p.name}`} title={waits && p.state === 'waiting' ? 'Sends its prompt now, without waiting' : 'Sends its prompt'} disabled={busy} onClick={() => void run(() => connection.call('start_planned', { key: p.key }))}>{icons.play}{start}</button></span>}
+      {p.state !== 'starting' && <span className="acts" {...meant}><button className="start" aria-label={`${start}: ${p.name}`} title={p.imported ? 'Opens it, so that you can read its prompt before you send it' : waits && p.state === 'waiting' ? 'Sends its prompt now, without waiting' : 'Sends its prompt'} disabled={busy} onClick={go}>{icons.play}{start}{p.imported && '…'}</button></span>}
     </article>
   );
 }
@@ -41,8 +47,10 @@ export function PlannedPanel({ planned: p, onClose, children }: { planned: Plann
   const { run, busy, error } = useAction(), [removing, setRemoving] = useState(false);
   const change = (what: object) => connection.call('replan', { key: p.key, ...what }), set = (what: object) => void run(() => change(what));
   const after = before(p.key, links).map((l) => l.from), canAsk = adapters.find((a) => a.id === p.adapterId)?.canAsk ?? true, by = p.by && (sessions.get(p.by)?.session.name || 'an agent');
+  /** Its prompt came with a campus file. It stays on top as long as this is open, also once it was changed and is the user's own. */
+  const [foreign] = useState(!!p.imported && !!p.prompt);
   return (
-    <aside className="panel planned" aria-label={p.name}>
+    <aside className={`panel planned ${foreign ? 'foreign' : ''}`} aria-label={p.name} {...meant}>
       {children}
       <header>
         <div className="row head">
@@ -55,10 +63,12 @@ export function PlannedPanel({ planned: p, onClose, children }: { planned: Plann
           <IconButton className="close" label="Close" title="Close (Esc)" onClick={onClose}>{icons.close}</IconButton>
         </div>
       </header>
+      <div className="inside">
       <div className="details" tabIndex={0} role="group" aria-label="Before it starts">
         <Problem>{error || p.error}</Problem>
         <Part title="When it starts">
-          {!after.length && <p>When you send its prompt below, or press Start on its card. An orchestrator can start it, too.</p>}
+          {!after.length && <p>{p.imported ? 'When you send its prompt.' : 'When you send its prompt below, or press Start on its card. An orchestrator can start it, too.'}</p>}
+          {p.imported && <p className="why">It came with a campus file, so only you can start it. Once you change the prompt or when it starts, this is a card like any other.</p>}
           <WaitsFor self={p.key} project={p.project} task={p.task} after={after} starts={p.starts} passOn={p.passOn} disabled={busy}
             onAdd={(from) => void run(() => connection.call('then', { from, to: p.key, now: true }))} onRemove={(from) => void run(() => connection.call('unlink', { from, to: p.key }))}
             onStarts={(starts) => set({ starts })} onPassOn={(passOn) => set({ passOn })} />
@@ -80,8 +90,10 @@ export function PlannedPanel({ planned: p, onClose, children }: { planned: Plann
             {removing && <button onClick={() => setRemoving(false)}>Keep it</button>}
           </div>
         </Part>
+        <Brought of={p.key} />
       </div>
-      <FirstPrompt key={p.key} planned={p} />
+      <FirstPrompt key={p.key} planned={p} foreign={foreign} />
+      </div>
     </aside>
   );
 }
@@ -90,7 +102,7 @@ export function PlannedPanel({ planned: p, onClose, children }: { planned: Plann
 const pause = 600;
 
 /** The description, ready to be sent. Often it is a long text, so here Enter makes a new line: sending half of it could not be undone. */
-function FirstPrompt({ planned: p }: { planned: Planned }) {
+function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all of it, however long it is. */ foreign: boolean }) {
   const { adapters, link } = useStore(), now = useNow(), models = useModels({ adapter: p.adapterId });
   const { run, busy, error } = useAction(), saving = useAction();
   const [text, setText] = useState(() => draftOf(p.key) || p.prompt), field = useRef<HTMLTextAreaElement>(null);
@@ -113,7 +125,22 @@ function FirstPrompt({ planned: p }: { planned: Planned }) {
     return () => clearTimeout(wait);
   }, [text, changed]);
   useEffect(() => () => { if (latest.current.changed) void connection.call('replan', { key: p.key, prompt: latest.current.text }).catch(() => {}); }, [p.key]);
-  useEffect(() => { if (field.current) { field.current.style.height = 'auto'; field.current.style.height = `${Math.min(field.current.scrollHeight + 2, innerHeight * 0.42)}px`; } }, [text]);
+  const fit = () => {
+    const el = field.current!, box = el.closest('.inside')!, top = box.scrollTop;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight + 2, foreign ? Infinity : innerHeight * 0.42)}px`;
+    box.scrollTop = top;
+  };
+  useEffect(fit, [text]);
+  // In a narrower panel it has more lines, and none of them may be out of sight.
+  useEffect(() => {
+    if (!foreign) return;
+    let width = 0;
+    const watch = new ResizeObserver(([e]) => { if (width !== (width = e!.contentRect.width)) fit(); });
+    watch.observe(field.current!);
+    return () => watch.disconnect();
+  }, [foreign]);
+  const hidden = foreign ? visible(text).hidden : 0;
 
   const off = busy || link !== 'online' || p.state === 'starting' || !text.trim();
   const send = async () => {
@@ -129,6 +156,7 @@ function FirstPrompt({ planned: p }: { planned: Planned }) {
   return (
     <form className="composer first" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {commands.items}
+      {foreign && <p className="origin" role="note">This prompt came with a campus file, so somebody else may have written it. Read it to the end before you start the agent.{hidden > 0 && <strong> It has {hidden} {hidden === 1 ? 'character' : 'characters'} in it that you cannot see, but the agent can.</strong>}</p>}
       <textarea ref={field} rows={4} aria-label="Prompt" {...commands.props} placeholder="What should it do?" value={text} onChange={(e) => setText(e.target.value)} onBlur={save}
         onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
       <div className="row">

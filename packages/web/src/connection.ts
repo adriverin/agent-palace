@@ -1,3 +1,4 @@
+import type { CampusConfig } from '@acc/campus/world';
 import type { AdapterHealth, AgentEvent, Capabilities, InboxItem, Session, Usage } from '@acc/core';
 import { introduce, plain, type Code } from '@acc/core/channel';
 import type { Board, Brief, Change, Device, Link, Planned, Position, Project, Settings, Task, TaskRef } from '@acc/daemon/hub';
@@ -29,6 +30,7 @@ export interface State {
   startsSubtasks?: boolean;
   /** One can talk about a project as a whole. */
   supportsChat?: boolean;
+  campus?: CampusConfig;
   adapters: Adapter[];
   sessions: Map<string, Item>;
   inbox: Map<string, InboxItem>;
@@ -78,6 +80,7 @@ function deviceName(): string {
 
 /** Keeps a live copy of the daemon's state and reconnects by itself. */
 export class Connection {
+  onDelegated?: (pair: { from: string; to: string }) => void;
   onOpened: (item: InboxItem) => void = () => {};
   /** A card has started, and goes on under the key of its agent. Said just before the state changes. */
   onBecame: (from: string, to: string) => void = () => {};
@@ -201,7 +204,7 @@ export class Connection {
     this.connecting = false;
     this.retry = 500;
     this.set({
-      link: 'online', older: !s.planned, startsSubtasks: !!s.startsSubtasks, supportsChat: !!s.supportsChat, adapters: s.adapters,
+      link: 'online', campus: s.campus, older: !s.planned, startsSubtasks: !!s.startsSubtasks, supportsChat: !!s.supportsChat, adapters: s.adapters,
       sessions: new Map(s.sessions.map((i: Item) => [i.session.key, i])), inbox: new Map(s.inbox.map((i: InboxItem) => [i.key, i])),
       layout: new Map(s.layout.map((p: Position) => [p.key, p])), links: s.links, planned: new Map((s.planned ?? []).map((p: Planned) => [p.key, p])),
       boards: new Map(s.boards.map((b: Board) => [b.path, b])), boardTasks: new Map(Object.entries(s.boardTasks)),
@@ -210,7 +213,8 @@ export class Connection {
     for (const key of this.watchers.keys()) void this.call('watch', { key });
   }
 
-  private receive(m: { id?: number; result?: unknown; error?: { code: string; message: string }; change?: Change }) {
+  private receive(m: { id?: number; result?: unknown; error?: { code: string; message: string }; change?: Change; delegated?: { from: string; to: string } }) {
+    if (m.delegated) return this.onDelegated?.(m.delegated);
     if (m.change) return this.apply(m.change);
     const w = this.waiting.get(m.id!);
     this.waiting.delete(m.id!);
@@ -218,9 +222,11 @@ export class Connection {
     else w?.res(m.result);
   }
 
-  private apply(c: Change) {
+  private apply(c: Change | { type: 'campus'; campus: CampusConfig }) {
     const { sessions, inbox, adapters, layout, links, planned, boards, boardTasks, briefs } = this.state;
     switch (c.type) {
+      case 'campus':
+        return this.set({ campus: c.campus });
       case 'session':
         return this.set({ sessions: new Map(sessions).set(c.session.key, { session: c.session, can: c.can }) });
       case 'forgotten': {

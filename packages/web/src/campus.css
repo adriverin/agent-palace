@@ -1,0 +1,117 @@
+/* Fetched together with campus.js. The colours, sizes and controls are those of style.css. */
+.campus { position: relative; flex: 1; min-width: 0; isolation: isolate; }
+.campus-world { position: absolute; inset: 0; overflow: hidden; }
+/* The whole campus takes the keys, so a ring around it would always be there. It shows only for who comes with Tab. */
+.campus-world:focus-visible { outline: none; }
+.campus-world.tabbed:focus-visible::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.campus > .problem { position: absolute; z-index: 1; inset: 16px 16px auto calc(var(--cover) + 16px); }
+
+/* --- what lies over it, beside the column --- */
+.campus-hud { position: absolute; inset: 0 0 0 var(--cover); pointer-events: none; container-type: inline-size; }
+.campus-hud > * { position: absolute; pointer-events: auto; background: var(--surface); box-shadow: var(--lifted); border-radius: 99px; font-size: 13px; }
+/* Without the blur and the dots that move, 60 times a second, Chrome draws nothing as long as nothing happens. These two cost more than all the rest of the page. */
+.on-campus .dock { background: var(--surface); backdrop-filter: none; }
+.on-campus .avatar.work .dots circle { animation: none; }
+.campus-hud button { background: none; height: 30px; }
+.campus-hud button:hover:not(:disabled) { background: var(--fill); }
+.trail { top: 14px; left: 16px; max-width: calc(100% - 32px - 160px); display: flex; align-items: center; padding: 3px; }
+.trail > button { min-width: 0; padding: 4px 10px; }
+.trail > button:not(.icon) { display: block; overflow: hidden; text-overflow: ellipsis; }
+.trail > button:first-child { flex: none; }
+.trail > button:is(:has(+ .icon), :last-child) { font-weight: 600; }
+.trail > i { flex: none; font-style: normal; color: var(--muted); }
+.campus-hud > .segments { right: 16px; bottom: 84px; padding: 3px; background: var(--surface); }
+.campus-hud .segments button { padding: 4px 13px; }
+.campus-hud .segments button[aria-pressed='true'] { background: var(--ink); color: var(--on-ink); box-shadow: none; }
+/* What one can do right here. Over the message bar, whose place is worked out in the same way in style.css. */
+.campus-hint { left: max(50% - var(--cover) / 2, 16px + min(680px, 100% - 32px) / 2); transform: translateX(-50%); bottom: 84px; max-width: calc(100% - 32px); padding: 3px; }
+.campus-hint button { max-width: 100%; padding: 4px 12px 4px 5px; gap: 8px; font-weight: 600; }
+.campus-hint span { overflow: hidden; text-overflow: ellipsis; }
+.campus-hint kbd + span ~ kbd { margin-left: 8px; }
+.campus-hint small { flex: none; font-size: 13px; }
+.campus-hint .urgent { background: var(--need-tint); }
+.mini-map { overflow: visible; }
+.mini-map rect { fill: var(--idle); }
+.mini-map .main rect { fill: var(--lead); }
+.mini-map .archived rect { opacity: .4; }
+.mini-map .pending rect { fill: var(--need); }
+.mini-map text { fill: var(--text); font-weight: 600; text-anchor: middle; }
+.campus-hud .mini-map { top: 14px; right: 16px; width: 148px; height: 112px; padding: 9px; border-radius: 16px; overflow: hidden; }
+.campus-hud .mini-map g { cursor: pointer; }
+.campus-hud .mini-map g:hover rect { fill: var(--accent); }
+.mini-map circle { fill: var(--accent); stroke: var(--surface); pointer-events: none; }
+@container (max-width: 1000px) { .campus-hint { left: 16px; transform: none; max-width: calc(100% - 330px); } }
+@container (max-width: 640px) {
+  .campus-hud > .segments { left: 16px; right: auto; bottom: 126px; }
+  .campus-hint { max-width: calc(100% - 32px); }
+  .campus-hud .mini-map { width: 104px; height: 80px; }
+  .trail { max-width: calc(100% - 32px - 116px); }
+}
+@container (max-width: 380px) {
+  .campus-hud .mini-map { display: none; }
+  .trail { max-width: calc(100% - 32px); }
+  .trail > button { padding-inline: 6px; }
+  /* Where one is counts for more than what that is in. */
+  .trail > button:has(+ .icon) { flex: none; max-width: 60%; }
+}
+
+/* --- in the bar at the top --- */
+.campus-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; width: 100%; }
+.campus-actions > button:first-child { padding: 6px 7px 6px 12px; margin-right: 6px; gap: 8px; color: var(--muted); font-weight: 400; }
+.campus-actions .icon:has(kbd) { width: auto; padding-inline: 7px; gap: 6px; }
+.campus-actions .icon:last-child { font-size: 15px; font-weight: 600; }
+.campus-actions .urgent { background: var(--need-tint); color: var(--need-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.campus-actions .urgent:hover:not(:disabled) { background: var(--need-card); color: var(--text); }
+.campus-actions .quiet { display: flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--good-text); white-space: nowrap; }
+@media (max-width: 1120px) { .campus-actions > button:first-child :is(span, kbd) { display: none; } .campus-actions > button:first-child { width: 32px; height: 32px; padding: 0; margin: 0; } }
+@media (max-width: 960px) { .campus-actions :is(span, kbd) { display: none; } }
+
+/* --- lists of places and agents --- */
+.destinations { max-height: min(52vh, 480px); overflow: auto; overscroll-behavior: contain; margin-inline: -10px; }
+.destinations:empty { display: none; }
+.destinations li { display: flex; align-items: center; gap: 4px; padding-right: 8px; border-radius: 14px; }
+.destinations li:hover { background: var(--fill); }
+.destinations li[aria-current='true'] { background: var(--fill-strong); }
+.destinations button { font-size: 13px; padding: 5px 11px; }
+.destinations button:first-child { flex: 1; min-width: 0; justify-content: flex-start; gap: 12px; text-align: left; background: none; padding: 8px 10px; }
+.destinations button:first-child > :is(svg, .dot) { width: 16px; }
+.destinations button:first-child > svg { height: 16px; color: var(--muted); }
+.destinations button:first-child > .dot { height: 10px; width: 10px; margin-inline: 3px; }
+.destinations button span { min-width: 0; }
+.destinations :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; }
+.destinations strong { font-weight: 600; font-size: 14px; }
+.campus dialog .why kbd { margin-left: 10px; }
+.campus dialog .gist { justify-content: flex-start; margin-left: -12px; }
+.campus dialog .buttons.small button { white-space: normal; }
+.keys { display: grid; gap: 10px; }
+.keys li { display: grid; grid-template-columns: 158px minmax(0, 1fr); gap: 14px; align-items: baseline; }
+.keys li > span { text-align: right; color: var(--muted); }
+
+/* --- settings --- */
+.campus-pages button { flex: 1; }
+.campus-change .row label { flex: 1; min-width: 0; }
+.campus-change .colours { gap: 4px; }
+.campus-change .colours button { padding: 5px; }
+.campus-plan { width: 100%; height: 230px; background: var(--sunken); border-radius: 14px; }
+.campus-plan rect { fill: var(--off); }
+.campus-plan g:not(.here, .main, .floor, .taken) { cursor: pointer; }
+.campus-plan .main rect { fill: var(--muted); }
+.campus-plan g:not(.here, .main, .floor, .taken):hover rect { fill: var(--muted); }
+.campus-plan .floor rect { fill: var(--surface); }
+.campus-plan .free rect { fill: transparent; stroke: var(--idle); stroke-width: 1.5px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.campus-plan .free:hover rect { fill: var(--fill-strong); }
+.campus-plan .here rect { fill: var(--ink); }
+.campus-plan text { fill: var(--muted); font-weight: 500; text-anchor: middle; }
+.campus-plan g.chosen rect, .campus-plan g.chosen:hover rect { fill: var(--accent); stroke: none; }
+.campus-export { display: grid; gap: 12px; }
+.campus-export .option { font-weight: 500; }
+.campus-import { justify-items: stretch; }
+.campus-mapping { display: grid; gap: 12px; padding: 14px 16px; border-radius: 14px; background: var(--sunken); }
+.campus-notes { list-style: disc; padding-left: 20px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.campus dialog .mini-map.large { width: 100%; height: 190px; padding: 14px; background: var(--sunken); border-radius: 14px; }
+.campus dialog textarea[readonly] { font: 12px/1.5 var(--mono); margin-top: 10px; }
+
+/* Beside a conversation, on a window that is too narrow for that with cards. As wide with the column as without it. */
+@media (min-width: 1000px) and (max-width: 1240px) {
+  .app.on-campus.with-panel main, .app.on-campus.with-panel main:has(.changes) { grid-template-columns: minmax(0, 1fr) clamp(360px, var(--panel, 42%), calc(100% - 596px)); }
+}

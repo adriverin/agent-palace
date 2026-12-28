@@ -28,7 +28,7 @@ const most = 12;
 
 /** A swimlane on the project board. */
 export function Columns({ project, group, selected, query }: { project: string; group: TaskGroup; selected: string | null; query: string }) {
-  const { sessions, planned } = useStore(), code = useCode();
+  const { sessions, planned } = useStore(), { open } = useActs(), code = useCode();
   const [over, setOver] = useState<Stage | null>(null), [drag, setDrag] = useState<{ key: string; from: Stage; plan: boolean } | null>(null);
   const { run, error } = useAction();
   const done = workOn(storedProject(project), group.name, sessions.values(), planned.values()).items.filter((i) => bucket(i.session) === 'done' && visible(i.session, 'done', query, code(i.session)))
@@ -39,6 +39,8 @@ export function Columns({ project, group, selected, query }: { project: string; 
     const what = move?.(to), key = drag?.key;
     setOver(null);
     setDrag(null);
+    // Somebody else may have written its prompt, so that is read first.
+    if (what === 'start' && planned.get(key!)?.imported) return open(key!);
     if (what) void run(() => (what === 'start' ? connection.call('start_planned', { key }) : connection.call('edit', { key, taskState: what === 'done' ? 'done' : 'needs_review' })));
   };
   return (
@@ -51,7 +53,7 @@ export function Columns({ project, group, selected, query }: { project: string; 
               onDragOver={(e) => { if (can) { e.preventDefault(); setOver(stage); } }}
               onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}
               onDrop={(e) => { e.preventDefault(); drop(stage); }}>
-              <h5><i />{can === 'start' && over === stage ? 'Start it' : labels[stage]}<span>{stage === 'done' ? done.length : here.length}</span></h5>
+              <h5><i />{can === 'start' && over === stage ? (planned.get(drag!.key)?.imported ? 'Read it first' : 'Start it') : labels[stage]}<span>{stage === 'done' ? done.length : here.length}</span></h5>
               {here.map(({ x, key }) => (
                 <div key={key} draggable onDragStart={(e) => { e.dataTransfer.setData('text/plain', key); setDrag({ key, from: stage, plan: !('session' in x) }); }} onDragEnd={() => { setOver(null); setDrag(null); }}>
                   <WorkCard of={x} selected={selected} />

@@ -12,7 +12,7 @@ import { Avatar, icons } from './icons.tsx';
 import { shortly } from './limits.tsx';
 import { ModelOptions, useModels } from './models.tsx';
 import { agentName, compose, goOn, handing, modelName, progress, successors, type Item } from './model.ts';
-import { Request } from './request.tsx';
+import { meant, Request } from './request.tsx';
 
 export type Tab = 'conversation' | 'changes' | 'details';
 const tabs: [Tab, string][] = [['conversation', 'Conversation'], ['changes', 'Changes'], ['details', 'Details']];
@@ -115,7 +115,7 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
   };
   const go = () => void (next ? pass() : c.mode === 'copy' ? text.trim() && !off && copy() : send());
   return (
-    <form className="composer" onSubmit={(e) => { e.preventDefault(); go(); }}>
+    <form className="composer" {...meant} onSubmit={(e) => { e.preventDefault(); go(); }}>
       {asking ? (
         <div className="confirm" role="alertdialog" aria-label="Confirm">
           <p>{c.note}</p>

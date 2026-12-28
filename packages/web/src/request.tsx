@@ -1,8 +1,45 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type MouseEvent } from 'react';
 import type { AgentRequest, Answer, Question } from '@acc/core';
 import { Diff, IconButton, Problem, useAction, useStore } from './bits.tsx';
 import { connection } from './connection.ts';
 import { icons } from './icons.tsx';
+
+/** The last touch: what it began on, where and when, and how many there were in a row. */
+let touch = { on: null as Node | null, x: 0, y: 0, at: -Infinity, count: 0 };
+const follow = (e: PointerEvent) => {
+  if (!e.isPrimary) return;
+  if (e.type === 'pointerup') touch.at = e.pointerType === 'mouse' ? -Infinity : e.timeStamp;
+  else if (e.pointerType === 'mouse') touch.at = -Infinity;
+  else {
+    const again = e.timeStamp - touch.at < 500 && Math.hypot(e.clientX - touch.x, e.clientY - touch.y) < 30;
+    touch = { on: e.target as Node, x: e.clientX, y: e.clientY, at: e.timeStamp, count: again ? touch.count + 1 : 1 };
+  }
+};
+// Before anything else hears of it, because a panel may open at once.
+for (const type of ['pointerdown', 'pointerup'] as const) addEventListener(type, follow, true);
+
+/**
+ * A panel, or the next entry of a list, can come up under the pointer between the two clicks of a
+ * double-click. The second would then press a button that nobody has read. The browser goes on
+ * counting although the element is another one: `detail` is 2 for that click, 1 again once the time
+ * for a double-click has passed or the pointer has moved, and 0 for the keyboard.
+ */
+function isMeant({ detail, target, timeStamp }: MouseEvent): boolean {
+  if (detail > 1) return false;
+  if (!detail || timeStamp - touch.at > 1000) return true;
+  // A finger is different in two ways. Its click goes to what is there once the finger is up, even if
+  // the touch began on something else. And not every browser counts its taps.
+  const control = (target as Element).closest('button, label');
+  return touch.count < 2 && (!control || control.contains(touch.on));
+}
+/** For what surrounds buttons that allow, answer, start or remove something: they get only clicks that were meant for them. */
+export const meant = {
+  onClickCapture: (e: MouseEvent) => {
+    if (isMeant(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  },
+};
 
 /** Something an agent is held up by, with everything needed to decide. */
 export function Request({ sessionKey, request: r }: { sessionKey: string; request: AgentRequest }) {
@@ -19,7 +56,7 @@ export function Request({ sessionKey, request: r }: { sessionKey: string; reques
   const always = r.sessionLabel ?? 'Allow this session';
   if (r.kind === 'question') return <><Questions questions={r.questions ?? []} busy={busy} error={error} onAnswer={(answers) => respond({ type: 'answers', answers })} />{note}</>;
   return (
-    <div className="request">
+    <div className="request" {...meant}>
       {r.careful && <p className="careful">Look at this one closely before you allow it.</p>}
       {r.command && <pre className="code">{r.command}</pre>}
       {r.detail && (r.files ? <Diff text={r.files.some((f) => r.detail!.includes(f)) ? r.detail : `${r.files.join('\n')}\n${r.detail}`} /> : r.command ? <p className="why">{r.detail}</p> : <pre className="code">{r.detail}</pre>)}
@@ -62,7 +99,7 @@ export function Questions({ questions, busy, error, onAnswer }: { questions: Que
   if (quick) {
     const q = only!, own = text[q.id]?.trim() ?? '';
     return (
-      <form className="request" onSubmit={(e) => { e.preventDefault(); if (own) onAnswer({ [q.id]: [own] }); }}>
+      <form className="request" {...meant} onSubmit={(e) => { e.preventDefault(); if (own) onAnswer({ [q.id]: [own] }); }}>
         <fieldset disabled={busy}>
           <legend>{q.text}</legend>
           {q.options.map((o) => <button key={o.label} type="button" className="answer" onClick={() => onAnswer({ [q.id]: [o.label] })}>{o.label}{o.description && <small>{o.description}</small>}</button>)}
@@ -76,7 +113,7 @@ export function Questions({ questions, busy, error, onAnswer }: { questions: Que
     );
   }
   return (
-    <form className="request" onSubmit={submit}>
+    <form className="request" {...meant} onSubmit={submit}>
       {questions.map((q) => (
         <fieldset key={q.id}>
           <legend>{q.text}</legend>

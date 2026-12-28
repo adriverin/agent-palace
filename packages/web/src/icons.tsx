@@ -31,6 +31,7 @@ export const icons = {
   play: <Line><path d="M7 4.8v10.4l8.4-5.2z" fill="currentColor" /></Line>,
   aside: <Line><rect x="3.2" y="4" width="13.6" height="12" rx="3" /><path d="M12 4v12" /></Line>,
   side: <Line><rect x="3.2" y="4" width="13.6" height="12" rx="3" /><path d="M8 4v12" /></Line>,
+  map: <Line><path d="M2.5 5 7.5 3l5 2 5-2v12l-5 2-5-2-5 2ZM7.5 3v12m5-10v12" /></Line>,
   grid: <Line size={16}><rect x="3.5" y="3.5" width="5.2" height="5.2" rx="1.6" /><rect x="11.3" y="3.5" width="5.2" height="5.2" rx="1.6" /><rect x="3.5" y="11.3" width="5.2" height="5.2" rx="1.6" /><rect x="11.3" y="11.3" width="5.2" height="5.2" rx="1.6" /></Line>,
   canvas: <Line size={16}><rect x="2.8" y="3.6" width="6" height="5" rx="1.5" /><rect x="11.2" y="11.4" width="6" height="5" rx="1.5" /><path d="M8.8 6.1h3.4a2 2 0 0 1 2 2v3.3" /></Line>,
   kanban: <Line size={16}><rect x="3" y="3.5" width="3.8" height="13" rx="1.4" /><rect x="8.1" y="3.5" width="3.8" height="8" rx="1.4" /><rect x="13.2" y="3.5" width="3.8" height="10.5" rx="1.4" /></Line>,

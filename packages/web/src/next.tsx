@@ -70,8 +70,9 @@ export function NextButtons({ target, from }: { target: string; from: string }) 
   return (
     <>
       <div className="buttons small">
-        {p && <button className="primary" disabled={busy} onClick={() => void run(() => connection.call('start_planned', { key: target }))}>{p.state === 'failed' ? 'Try again' : 'Start it'}</button>}
-        {p && <button onClick={() => open(target)}>Open it</button>}
+        {/* One from a campus file is read first. Its panel has the button that starts it. */}
+        {p && <button className="primary" disabled={busy} onClick={() => (p.imported ? open(target) : void run(() => connection.call('start_planned', { key: target })))}>{p.state === 'failed' ? 'Try again' : 'Start it'}{p.imported && '…'}</button>}
+        {p && !p.imported && <button onClick={() => open(target)}>Open it</button>}
         {!p && l && <button className="primary" disabled={busy} onClick={() => void run(() => connection.call('then', { from, to: target, now: true }))}>Try again</button>}
         {!p && l && <button onClick={() => then({ from, to: target })}>Change it</button>}
       </div>

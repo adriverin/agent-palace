@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Problem, useActs, useAction, useCode, useStore } from './bits.tsx';
 import { Canvas } from './canvas.tsx';
@@ -31,13 +31,14 @@ function Fresh({ project }: { project: string }) {
 }
 
 /** All projects as a list, or one project as a canvas, a board or a list. */
-export function Stage({ project, view, onView, selected, covered, bar }: { project: string | null; view: View; /** The column at the side is open, and so lies over a canvas. */ covered: boolean; /** Left out where there is no room for a canvas. */ onView?: (v: View) => void; selected: string | null; /** Where the filters and tools go in the bar at the top; null until it is there. Left out where they stand above the agents. */ bar?: HTMLElement | null }) {
+export function Stage({ project, view, onView, selected, covered, bar, kept }: { /** For when it is shown again. */ kept: { current: { query: string; filter: Filter; project: string | null; scroll: number } }; project: string | null; view: View; /** The column at the side is open, and so lies over a canvas. */ covered: boolean; /** Left out where there is no room for a canvas. */ onView?: (v: View) => void; selected: string | null; /** Where the filters and tools go in the bar at the top; null until it is there. Left out where they stand above the agents. */ bar?: HTMLElement | null }) {
   const { sessions, adapters, inbox, tasks, links, planned, startsSubtasks, supportsProjects } = useStore(), { task, project: add } = useActs();
   const open = useOpenAgents(project ?? '');
   const kanban = project !== null && view === 'kanban' && !!onView && !!startsSubtasks;
-  const [chosen, setFilter] = useState<Filter>('open');
+  const [chosen, setFilter] = useState<Filter>(kept.current.filter);
   const filter = kanban ? 'open' : chosen;
-  const [query, setQuery] = useState(''), code = useCode();
+  const [query, setQuery] = useState(kept.current.query), code = useCode();
+  useEffect(() => { Object.assign(kept.current, { query, filter: chosen }); }, [query, chosen]);
   const everyone = [...sessions.values()].filter((i) => !isChat(i)), here = everyone.filter((i) => project === null || (i.session.directs === null && projectOf(i.session) === project));
   // One that directs all projects belongs where it has directed someone.
   const above = (i: Item) => isLead(i) && (i.session.directs === storedProject(project ?? '') || (!i.session.directs && links.some((l) => l.kind === 'lead' && l.from === i.session.key && here.some((x) => x.session.key === l.to))));
@@ -53,6 +54,11 @@ export function Stage({ project, view, onView, selected, covered, bar }: { proje
   const title = need ? plural(need, 'needs you', 'need you') : work ? plural(work, 'is working', 'are working') : done ? plural(done, 'has finished', 'have finished') : 'All quiet';
   const canvas = project !== null && view === 'canvas' && !!onView, empty = kanban ? !groups.length : !overviewTasks.length && !items.length && !plans.length && !groups.length && !(canvas && leads.length);
   const stage = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = stage.current!;
+    if (kept.current.project === project) el.scrollTop = kept.current.scroll;
+    return () => { Object.assign(kept.current, { project, scroll: el.scrollTop }); };
+  }, [project]);
   const [created, setCreated] = useState('');
   useEffect(() => {
     if (!created) return;

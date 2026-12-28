@@ -8,7 +8,7 @@ const states: [Tone, string, string][] = [['need', 'Needs you', 'a question or a
 const Point = ({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) => <li>{icon}<p><strong>{title}</strong> {children}</p></li>;
 
 /** All one needs to know, on one page. */
-export function Guide({ onClose }: { onClose: () => void }) {
+export function Guide({ campus, onClose }: { campus: boolean; onClose: () => void }) {
   return (
     <Dialog title="How it works" onClose={onClose}>
       <div className="guide">
@@ -33,11 +33,12 @@ export function Guide({ onClose }: { onClose: () => void }) {
             <Point icon={icons.past} title="Change the agent.">Is the limit of one account reached? Choose under the prompt who goes on with the conversation.</Point>
             <Point icon={icons.sparkle} title="Catch up.">Each card says in a sentence what you asked and what came of it. In a project, the line {here ? 'in the bar at the top' : 'above the agents'} opens its summary, how it got here, and what was done and committed day by day. A small model writes the summaries.</Point>
             <Point icon={<Hub size={18} />} title="Delegate.">An orchestrator directs the others for you. It can never give a permission.</Point>
+            {campus && <Point icon={icons.map} title="Walk through it.">“Game Visualisation” at the top shows the same as a campus. Each project is a building, each task a room and each agent somebody at a desk. Walk there with the arrows, and press E to talk.</Point>}
             {here && <Point icon={icons.phone} title="Use your phone.">Press the dots at the top, then “Open on a phone”, and scan the code. With Tailscale it works from anywhere.</Point>}
           </ul>
         </section>
         <p className="why">Agents ask only what they would ask in their own app. You can change that for each one: open it, then Details, then Permissions.</p>
-        {here && <p className="why"><kbd>⌘K</kbd> write a message <kbd>⌘B</kbd> hide or show the list <kbd>Esc</kbd> close <kbd>⇧↩</kbd> new line</p>}
+        {here && <p className="why"><kbd>⌘K</kbd> write a message <kbd>⌘B</kbd> hide or show the list {campus && <><kbd>G</kbd> campus or cards </>}<kbd>Esc</kbd> close <kbd>⇧↩</kbd> new line</p>}
       </div>
     </Dialog>
   );

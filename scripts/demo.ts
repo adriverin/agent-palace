@@ -157,10 +157,65 @@ export async function fill({ hub, claude, codex, second }: Demo, folder: string)
   return { ...keys, terminal: `claude-account2/${id}`, asks: `claude-account2/${asks}`, rests: `claude-account2/${rests}` };
 }
 
+const names = 'atlas beacon compass delta eclipse fjord galaxy harbour iris jetstream kepler lagoon meridian nebula orion prism quasar relay solstice tide uplink vector willow xenon yard zenith aurora'.split(' ');
+const teams: [task: string, about: string, ...agents: string[]][] = [
+  ['Data pipeline', 'Bring all readings into one table, once an hour.', 'Read the sensors', 'Check the ranges', 'Merge the batches', 'Archive old readings', 'Handle missing hours'],
+  ['Forecast', 'Predict the next day with an error below five per cent.', 'Estimate the noise', 'Fit the curve', 'Compare three models', 'Plot the residuals'],
+  ['Field guide', 'Explain the instrument to a new student.', 'Draw the map', 'Label the stations', 'Write the examples', 'Check the references'],
+  ['Sign in', 'Let people in with a link instead of a password.', 'Implement the sign-in page', 'Send the link by mail', 'Test expired links'],
+  ['Release 3', 'Ship what is on the list, and nothing else.', 'Update the changelog', 'Run every test', 'Tag the release', 'Watch the first hour'],
+  ['Speed', 'Open in less than a second.', 'Measure the first page', 'Load pictures later', 'Shrink the bundle'],
+  ['Design', 'One look for all pages.', 'Choose the colours', 'Redraw the icons', 'Check the contrast', 'Clean up the forms', 'Write the style guide'],
+  ['Bugs', 'What users reported this week.', 'Fix the wrong total', 'Find the lost message', 'Stop the double click', 'Explain error 41'],
+  ['Simulation', 'Reproduce figure 4 of the paper.', 'Port the solver', 'Check energy conservation', 'Sweep the parameters', 'Write up the result'],
+];
+const doings = ['Read: src/index.ts', 'Edit: src/index.ts', 'Bash: npm test', 'Grep: TODO', 'Bash: npm run build', 'TodoWrite', 'Edit: README.md', 'pytest -q', 'WebSearch: how others do it'];
+
+/** With `fill`, thirty projects and more than three hundred agents whose states change now and then. The same each time. Gives a function that ends the changes. */
+export async function many({ hub, claude, codex, second }: Demo, folder: string) {
+  const changing: { key: string; id: string; adapter: FakeAdapter }[] = [];
+  const step = (who: (typeof changing)[number], n: number) => who.adapter.emit(who.id, { kind: 'tool', name: 'tool', toolId: `step-${n}`, summary: doings[n % doings.length]!, status: 'started' });
+  const start = async (adapter: FakeAdapter, o: Parameters<Hub['launch']>[1]) => { const key = await hub.launch(adapter.id, o); return { key, id: key.slice(key.indexOf('/') + 1), adapter }; };
+  for (const [n, project] of names.entries()) {
+    const cwd = path.join(folder, project);
+    fs.mkdirSync(cwd, { recursive: true });
+    // Between two and five tasks, and in a few projects many more agents than in the others.
+    for (let i = 0; i < 2 + (n * 7) % 4; i++) {
+      const [task, about, ...agents] = teams[(n + i * 2) % teams.length]!;
+      hub.addTask(project, task, { about });
+      const all = n % 9 === 4 ? agents.flatMap((a) => [a, `${a} again`]) : agents;
+      let before = '';
+      for (const [j, name] of all.entries()) {
+        const kind = (n * 5 + i * 3 + j * 2) % 13, adapter = [claude, codex, claude, second][(i + j + n) % 4]!, model = (j + n) % 3 === 0 && adapter !== codex ? 'sonnet' : undefined;
+        const o = { cwd, project, name, task, ...(model ? { model } : {}) };
+        if (kind === 5 && before) { hub.chain.plan({ cwd, project, name, task, adapter: adapter.id, prompt: `${name}, and say what you found.`, after: [before] }); continue; }
+        const who = await start(adapter, { ...o, prompt: kind === 0 && i === 0 ? ['choose', 'run npm run deploy', 'ask'][n % 3]! : kind === 1 && n % 5 === 0 ? 'fail' : kind < 5 ? `say ${name}: done, ready for a look.` : kind === 12 ? '' : j % 2 ? `plan *Look around | *Make a plan | ${name} | Test it` : 'hang' });
+        before = who.key;
+        if (kind === 3 || kind === 4) hub.edit(who.key, { taskState: 'done' });
+        if (kind > 5 && kind < 12) { changing.push(who); step(who, n + i + j); }
+      }
+    }
+    if (n % 5 === 0) await start(claude, { cwd, name: `Lead of ${project}`, directs: project, prompt: 'say Everybody has something to do.' });
+    // Checks of new folders go on in the background. Not too many at once.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  await start(claude, { cwd: folder, name: 'Orchestrator', directs: '', prompt: 'hang' });
+  let tick = 0;
+  const timer = setInterval(() => {
+    const who = changing[(++tick * 31) % changing.length]!, s = hub.sessions.get(who.key);
+    if (s?.connection !== 'live' || s.taskState === 'done' || !['working', 'idle'].includes(s.execution)) return;
+    if (s.execution === 'idle') who.adapter.emit(who.id, { kind: 'execution', execution: 'working' });
+    else if (tick % 4 === 0) { who.adapter.emit(who.id, { kind: 'execution', execution: 'idle' }); return void who.adapter.emit(who.id, { kind: 'turn_ended', outcome: 'completed' }); }
+    step(who, tick);
+  }, 700);
+  return () => clearInterval(timer);
+}
+
 if (import.meta.main) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-demo-'));
   const demo = await startDemo({ folder });
   await fill(demo, folder);
+  if (process.argv.includes('--many')) await many(demo, folder);
   const { url } = await (await demo.client()).call('login_link');
   if (process.argv.includes('--open')) execFile('open', [url]);
   console.log(`Demo with scripted agents. Nothing is saved. Stop it with Ctrl+C.\n${url}`);

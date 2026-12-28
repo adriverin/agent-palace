@@ -6,6 +6,7 @@ import { connection } from './connection.ts';
 import { icons } from './icons.tsx';
 import { ago, agentName, briefOf, onBoard, outdated, progress } from './model.ts';
 import { Follow } from './next.tsx';
+import { Brought } from './record.tsx';
 
 /**
  * All there is to know and to set about one agent. It is a tab of its own, so that
@@ -71,6 +72,7 @@ export function Details({ session: s, onGone }: { session: Session; /** It was r
         </div>
         <Problem>{error}</Problem>
       </Part>
+      <Brought of={s.key} />
     </div>
   );
 }

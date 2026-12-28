@@ -6,7 +6,7 @@ import { useAgent } from './dialogs.tsx';
 import { EnginePicker, keepModel, lastModel, type Engine } from './engine.tsx';
 import { Avatar, Bubble, Hub, icons } from './icons.tsx';
 import { byTask, chatOf, chatScope, chatTarget, delivery, groups, isLead, isWorker, receivers, targetName, taskTarget, visible, type Item, type Target } from './model.ts';
-import { setDraft } from './drafts.ts';
+import { draftOf, setDraft } from './drafts.ts';
 import { Talk, talkName } from './talk.tsx';
 
 const nameOf = (i: Item) => i.session.name || 'Untitled';
@@ -23,14 +23,17 @@ interface Props {
   /** Whether the conversation about the project is unfolded. */
   talk: boolean;
   onTalk: (open: boolean) => void;
+  /** The message was sent or deleted. */
+  onEmpty?: () => void;
   /** The agent whose conversation is open at the side. */
   aside: string | null;
 }
 
 /** Talks about the project in view, or writes to one agent, to several, or to an orchestrator, from anywhere on the page. */
-export function Dock({ to, onTo, focus, scope, talk, onTalk, aside }: Props) {
+export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: Props) {
   const { sessions, tasks, adapters, supportsChat } = useStore(), { open, lead } = useActs(), code = useCode();
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => draftOf('dock'));
+  useEffect(() => { setDraft('dock', text); if (!text) onEmpty?.(); }, [text]);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState('');
