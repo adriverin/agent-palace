@@ -205,7 +205,7 @@ test('agents cannot reach the campus: not with their ticket, and not with their 
 });
 
 test('a database from before the campus opens with everything in it, and gets one', async () => {
-  const file = path.join(dir, 'old.db'), before = migrations.length - 2, world = new FakeProvider(), first = await boot({ file, world });
+  const file = path.join(dir, 'old.db'), before = step, world = new FakeProvider(), first = await boot({ file, world });
   assert.match(migrations[before]!, /CREATE TABLE campus /, 'the first campus migration is intact');
   const a = await first.start('Checkout', 'say hello', { name: 'Ada' }), b = first.plan('Checkout', { after: [a], name: 'Next', starts: 'ok' });
   await first.hub.addProject(folder('notes'));
@@ -226,7 +226,7 @@ test('a database from before the campus opens with everything in it, and gets on
   store.close();
   const now = new DatabaseSync(old);
   // What is new says nothing yet, and all the rest is as it was.
-  const added: Record<string, object> = { sessions: { imported: '' }, tasks: { imported: 0 } };
+  const added: Record<string, object> = { sessions: { imported: '', effort: '' }, tasks: { imported: 0 } };
   for (const t of tables) assert.deepEqual(now.prepare(`SELECT * FROM "${t}"`).all().map((r) => ({ ...r })), rows[t]!.map((r) => ({ ...r, ...added[t] })), t);
   assert.equal((now.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, migrations.length);
   now.close();
@@ -250,7 +250,7 @@ test('a mistake in the campus does not stop the agents, and is made good later',
 
 // --- the copy before the upgrade ----------------------------------------------
 
-const step = migrations.length - 2;
+const step = migrations.findIndex((m) => m.includes('CREATE TABLE campus '));
 /** A database as the app before the campus left it when it was killed: the last rows are only in the WAL. */
 function older(name: string, version = step) {
   const home = folder(name), made = path.join(folder(`${name}-made`), 'metadata.db'), file = path.join(home, 'metadata.db'), db = new DatabaseSync(made);

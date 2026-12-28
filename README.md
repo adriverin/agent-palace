@@ -31,7 +31,7 @@ npm run demo     # the same page with scripted agents: no plan usage, nothing sa
 - **Changes**, next to the conversation, shows what Git says changed in the agent's folder: what is not committed, or everything since the branch started. Files that the agent edited with its own tools come first. The rest may come from a command it ran, another agent or you. Click a line number to mention that line in your prompt. The app only reads; it never stages, commits or reverts.
 - **Sessions in a Claude terminal** can be read. To also answer their requests here, install the hooks (below). To send prompts, take the session over: when it is idle, "Take over and send" closes it in the terminal and continues here. "Send to a copy" leaves the terminal alone.
 - **Open Codex sessions** can be joined. The page and the terminal then both work.
-- **Another agent for the same conversation**, for example when the 5-hour limit of one account is reached: choose who goes on next to the button under the prompt, or press "Continue with ..." at the error under "Needs you". The card stays the same, with its name, task, place and lines. See below for what the next agent gets to know.
+- **Another agent for the same conversation**, for example when the 5-hour limit of one account is reached: choose who goes on above the prompt, or press "Continue with ..." at the error under "Needs you". The card stays the same, with its name, task, place and lines. See below for what the next agent gets to know.
 - **Permissions**: an agent asks here what it would ask in its own app, and nothing else. For Claude that is the mode in your settings or, if they name none, the auto mode that its terminal starts in: Claude checks each step itself, lets routine ones pass and holds back risky ones. Codex and added agents follow their own settings. To decide about every step, choose "Ask me about every step" when you start an agent, or "Ask me" under Details in its panel; "Automatic" there, or "Stop asking for routine steps" under a request, turns that off. A conversation that you resume here keeps what you chose. An orchestrator cannot change it.
 - **Stopping the app** stops the Claude agents it launched, and those you added. The next prompt resumes them. Codex agents keep running.
 
@@ -101,9 +101,9 @@ If the app is not running when an agent finishes, the next one starts when the a
 - If you decided about every step before, you still do, unless the next agent only follows its own settings.
 - The text goes to the provider of the next agent, as with any prompt.
 
-### Choosing the model
+### Choosing the model and the effort
 
-Under "New agent", "What comes next" and "Start an orchestrator", the list below the agents shows the models of the one you chose. Beside the button under a prompt, a second list next to the agents changes the model of a conversation: choose one and send, and it answers that prompt and all that follow.
+Under "New agent", "What comes next" and "Start an orchestrator", the list below the agents shows the models of the one you chose. Above a prompt, a second list next to the agents changes the model of a conversation: choose one and send, and it answers that prompt and all that follow. A third one says **how much it reasons**.
 
 | Agent | What is listed |
 |---|---|
@@ -113,6 +113,7 @@ Under "New agent", "What comes next" and "Start an orchestrator", the list below
 
 - **Your default** names no model, so the agent uses the one from its own settings. The app cannot see which one that is before the agent has started.
 - "Another one…" takes the name of a model that is not listed.
+- **Effort** has only the levels that the chosen model offers, as the agent itself reports them, and there is no list for a model without any. It holds from the next prompt on and stays with the conversation, like the model. More effort gives more thorough answers, but takes longer and uses more of the plan. Other agents (ACP) name the levels only for the model that they use at the moment.
 - The lists come from the agents themselves, so new models appear without an update of this app. Asking uses nothing of the plan.
 - If the agent is at work, Claude changes at its next step, and Codex with its next turn.
 - The choice stays with the conversation, also when it is closed and resumed, or when another Claude account goes on with it. An agent of another kind starts with its own default, unless you choose there, too.

@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { query, type Options, type PermissionResult, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { query, type EffortLevel, type Options, type PermissionResult, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import {
   NeedsConfirmation, NotPossible,
   type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Usage,
 } from '@acc/core';
 import { claudeCli, claudeEnv, toExecution, type ClaudeCli, type LiveAgent } from './cli.ts';
-import { Compaction, heardLimits, isAside, toCommands, toModels, toUsage } from './commands.ts';
+import { applied, Compaction, heardLimits, isAside, toCommands, toModels, toUsage } from './commands.ts';
 import { listen, toAsk, translateHook, type Held, type Hook } from './hooks.ts';
 import { copyConversation } from './move.ts';
 import { Plan } from './plan.ts';
@@ -36,6 +36,7 @@ interface Owned {
 interface Other extends LiveAgent {
   mode?: string;
   model?: string;
+  effort?: { level?: string };
 }
 
 /** A request of such a session that can be answered here or there, whoever is first. */
@@ -225,10 +226,12 @@ export class ClaudeAdapter implements ProviderAdapter {
     const info = {
       ...(h.session_title && h.session_title !== a.name ? { name: h.session_title } : {}),
       ...(h.model && h.model !== a.model && !h.agent_id ? { model: h.model } : {}),
+      ...(h.effort?.level && h.effort.level !== a.effort?.level && !h.agent_id ? { effort: h.effort.level } : {}),
       ...(h.permission_mode && h.permission_mode !== a.mode ? { approvals: toApprovals(h.permission_mode) } : {}),
     };
     if (h.session_title) a.name = h.session_title;
     if (h.model && !h.agent_id) a.model = h.model;
+    if (h.effort && !h.agent_id) a.effort = h.effort;
     if (h.permission_mode) a.mode = h.permission_mode;
     if (Object.keys(info).length) this.emit(id, { kind: 'info', info });
 
@@ -323,6 +326,13 @@ export class ClaudeAdapter implements ProviderAdapter {
     // The process reports its first state only after the first prompt.
     this.emit(id, { kind: 'execution', execution: 'idle' });
     s.ended = this.read(id, s);
+    void this.tellEffort(id);
+  }
+
+  /** Claude does not mention it with its answers. The user's settings, the session and the model all have a say in it. */
+  private async tellEffort(id: string, wanted?: string) {
+    const s = this.owned.get(id), now = s && (await inTime(applied(s.q)).catch(() => undefined)), effort = now ? now.effort ?? '' : wanted;
+    if (effort !== undefined && this.owned.get(id) === s && !s?.closing) this.emit(id, { kind: 'info', info: { effort } });
   }
 
   private async *input(s: Owned): AsyncGenerator<SDKUserMessage> {
@@ -354,6 +364,7 @@ export class ClaudeAdapter implements ProviderAdapter {
         if (m.type === 'result') {
           answered = false;
           s.due.shift();
+          if (aside) void this.tellEffort(id); // it may have been /effort or /model
           // Claude says that it works only once, so also if the command came first.
           if (aside && s.due[0] === 'turn') this.emit(id, { kind: 'execution', execution: 'working' });
         }
@@ -413,6 +424,7 @@ export class ClaudeAdapter implements ProviderAdapter {
       sessionId: id,
       ...(o.forkOf ? { resume: o.forkOf, forkSession: true } : {}),
       ...(o.model ? { model: o.model } : {}),
+      ...(o.effort ? { effort: o.effort as EffortLevel } : {}),
       ...(o.approvals && o.approvals !== 'native' ? { permissionMode: modes[o.approvals] } : await this.usual(o.cwd)),
       ...(o.native as Partial<Options>),
     });
@@ -424,7 +436,7 @@ export class ClaudeAdapter implements ProviderAdapter {
    * Resumes a stored conversation in a process of our own. One that is idle in
    * a terminal is closed there first, once the user has agreed to that.
    */
-  async attach(id: string, o: Extras & { cwd?: string; confirmed?: boolean; approvals?: 'ask' | 'automatic' } = {}) {
+  async attach(id: string, o: Extras & { cwd?: string; confirmed?: boolean; approvals?: 'ask' | 'automatic'; effort?: string } = {}) {
     if (this.owned.has(id)) return;
     if (!o.cwd) throw new NotPossible('The folder of this session is unknown.');
     // Ask again now: the last poll may be seconds old.
@@ -443,6 +455,8 @@ export class ClaudeAdapter implements ProviderAdapter {
         // Claude forgets the mode when its process ends.
         : !a && o.approvals ? { permissionMode: modes[o.approvals] } : await this.usual(o.cwd)),
       ...(a && model ? { model } : {}),
+      // It goes on with the same model by itself, but not with the same effort.
+      ...(o.effort ? { effort: o.effort as EffortLevel } : {}),
       // Claude notes whose conversation it is. This says that the change is meant.
       ...(this.adopted.has(id) ? { extraArgs: { 'allow-account-switch': null } } : {}),
     });
@@ -511,10 +525,12 @@ export class ClaudeAdapter implements ProviderAdapter {
   }
 
   /** With the user's own settings, because those can limit the choice. */
-  async models(): Promise<ModelChoice[]> {
+  async models({ nativeId = '' }: { nativeId?: string } = {}): Promise<ModelChoice[]> {
     if (this.offered && Date.now() - this.offered.at < 300_000) return this.offered.models;
-    const ask = async (q: Query) => toModels(await q.supportedModels()), own = [...this.owned.values()].find((s) => !s.closing);
-    const models = own ? inTime(ask(own.q)) : this.briefly(os.tmpdir(), { settings: { disableAllHooks: true }, settingsDelivery: 'initialize' }, ask);
+    const own = this.owned.get(nativeId);
+    if (own && !own.closing) return toModels(await inTime(own.q.supportedModels()));
+    // A session cannot say what one without a choice would get: it says what it has itself.
+    const models = this.briefly(os.tmpdir(), { settings: { disableAllHooks: true }, settingsDelivery: 'initialize' }, async (q) => toModels(await q.supportedModels(), await applied(q).catch(() => undefined)));
     const now = (this.offered = { at: Date.now(), models });
     models.catch(() => { if (this.offered === now) this.offered = null; });
     return models;
@@ -524,8 +540,14 @@ export class ClaudeAdapter implements ProviderAdapter {
   async setModel(id: string, model: string) {
     const { q } = this.need(id);
     await q.setModel(model).catch((e: Error) => { throw new NotPossible(`Claude did not change the model: ${e.message}`); });
-    const known = (await this.models().catch(() => [])).find((m) => m.id === model);
+    const known = (await this.models({ nativeId: id }).catch(() => [])).find((m) => m.id === model);
     this.emit(id, { kind: 'info', info: { model: known?.reported ?? model } });
+    await this.tellEffort(id);
+  }
+  /** Also from its next step on. Claude lowers it by itself where the model or the organisation has a limit, so ask what became of it. */
+  async setEffort(id: string, effort: string) {
+    await this.need(id).q.applyFlagSettings({ effortLevel: effort as EffortLevel }).catch((e: Error) => { throw new NotPossible(`Claude did not change the effort: ${e.message}`); });
+    await this.tellEffort(id, effort);
   }
 
   async usage(): Promise<Usage> {

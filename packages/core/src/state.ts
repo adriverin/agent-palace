@@ -34,6 +34,8 @@ export interface Session {
   number: number;
   taskState: TaskState;
   model: string;
+  /** How much it reasons. Empty if that is not known, or if it has no such setting. */
+  effort: string;
   approvals: Approvals;
   createdAt: number;
 
@@ -75,7 +77,7 @@ export const sessionKey = (adapterId: string, nativeId: string) => `${adapterId}
 export function newSession(adapterId: string, nativeId: string, origin: Session['origin'], now: number): Session {
   return {
     key: sessionKey(adapterId, nativeId), adapterId, nativeId, earlier: [], origin,
-    name: '', renamed: false, standIn: false, project: '', cwd: '', branch: '', task: '', number: 0, taskState: 'active', model: '', approvals: 'unknown', createdAt: now,
+    name: '', renamed: false, standIn: false, project: '', cwd: '', branch: '', task: '', number: 0, taskState: 'active', model: '', effort: '', approvals: 'unknown', createdAt: now,
     connection: 'stored', connectionNote: '', attached: false, execution: 'unknown', evidence: 'observed', since: now, sinceExact: false, lastEventAt: now,
     activity: '', prompt: '', said: '', plan: [], directs: null, chat: false, startedBy: '', requests: [], lastTurn: null, question: null, reported: 'unknown',
   };
@@ -114,7 +116,7 @@ export function applyEvent(prev: Session, e: AgentEvent): Session {
   let evidence: Evidence | undefined;
   switch (e.kind) {
     case 'info': {
-      const { cwd, name, branch, model, approvals } = e.info;
+      const { cwd, name, branch, model, effort, approvals } = e.info;
       if (cwd) {
         // After the first report an empty project can mean the user chose “No project”.
         if (!s.cwd && !s.project) s.project = path.basename(cwd);
@@ -126,6 +128,7 @@ export function applyEvent(prev: Session, e: AgentEvent): Session {
       }
       if (branch !== undefined) s.branch = branch;
       if (model) s.model = model;
+      if (effort !== undefined) s.effort = effort;
       if (approvals) s.approvals = approvals;
       s.lastEventAt = Math.max(prev.lastEventAt, e.info.updatedAt ?? 0);
       break;

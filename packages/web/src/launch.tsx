@@ -6,7 +6,7 @@ import { useCommands } from './commands.tsx';
 import { connection } from './connection.ts';
 import { AgentChoice, Dialog, seat, useAgent } from './dialogs.tsx';
 import { icons } from './icons.tsx';
-import { ModelField } from './models.tsx';
+import { EffortField, ModelField } from './models.tsx';
 import { agentName, endOf, projectFolders } from './model.ts';
 import { Count, WaitsFor } from './next.tsx';
 
@@ -20,13 +20,13 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
   const [chosen, choose] = useState<string>(), agent = chosen ?? last;
   const folders = projectFolders(sessions.values(), projects);
   const [first] = useState(() => where?.after?.map((k) => sessions.get(k)?.session.cwd ?? planned.get(k)?.cwd).find(Boolean) ?? folders.find((f) => f.project === where?.project)?.cwd ?? '');
-  const [v, setV] = useState({ cwd: first, prompt: '', name: '', task: where?.task ?? '', model: '' });
+  const [v, setV] = useState({ cwd: first, prompt: '', name: '', task: where?.task ?? '', model: '', effort: '' });
   const setAgent = (id: string) => {
     const kind = (x: string) => adapters.find((a) => a.id === x)?.provider;
     choose(id);
     remember(id);
     // Accounts of one provider have the same models. For another agent the name means nothing.
-    if (kind(id) !== kind(agent) || kind(id) === 'acp') setV((v) => ({ ...v, model: '' }));
+    if (kind(id) !== kind(agent) || kind(id) === 'acp') setV((v) => ({ ...v, model: '', effort: '' }));
   };
   const [ask, setAsk] = useState(false);
   const [after, setAfter] = useState(where?.after ?? []);
@@ -109,7 +109,10 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
         {subtask && <label className="big title">Title<input type="text" required data-focus placeholder="What’s one part of this task?" {...field('name')} /></label>}
         {subtask && what}
         <AgentChoice value={agent} onChange={setAgent} />
-        <ModelField key={agent} agent={agent} value={v.model} onChange={(model) => setV({ ...v, model })} />
+        <div className="pair">
+          <ModelField key={agent} agent={agent} value={v.model} onChange={(model) => setV({ ...v, model })} />
+          <EffortField agent={agent} model={v.model} value={v.effort} onChange={(effort) => setV((v) => ({ ...v, effort }))} />
+        </div>
         {task?.about && (
           <section className="launch-context" aria-label="Task context">
             <div className="row">{icons.frame}<strong>{task.name}</strong><small>For reference only</small></div>

@@ -1,0 +1,32 @@
+/* Talking to agents: who answers, how much it thinks, files, large fields, and the files with instructions. */
+
+/* --- who answers, above the text --- */
+.lists { flex-wrap: wrap; }
+.composer .lists select { field-sizing: content; height: 30px; padding-block: 0; border-radius: 10px; font-size: 13px; }
+.composer .row .why { flex: 1 1 0; min-width: 0; }
+.dock-row.choices { align-items: center; padding: 7px 7px 0; }
+.dock-row.choices + .dock-row { padding-top: 3px; }
+.dock-row.choices :is(.to, .engine-now) { height: 30px; min-height: 0; }
+.dock-row.choices .engine { flex: 0 1 auto; min-width: 0; }
+.dock-row.choices .engine-now { max-width: 100%; min-width: 0; }
+.dock-row.choices .fold { width: 30px; height: 30px; min-height: 0; }
+.engine-effort { flex: 0 1 auto; min-width: 0; width: auto; field-sizing: content; height: 30px; padding-block: 0; border: 0; background-color: transparent; color: var(--muted); font-size: 13px; font-weight: 450; text-overflow: ellipsis; }
+.engine-effort:hover { background-color: var(--fill); }
+.engine-effort:has(option:not(:first-child):checked) { color: var(--text); background-color: var(--fill); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
+/* Two choices that belong together. */
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: start; }
+
+@media (max-width: 760px) {
+  .composer .lists { flex-wrap: nowrap; }
+  .composer .lists select { height: 36px; flex: 0 1 auto; min-width: 0; max-width: 45%; padding: 0 4px 0 10px; font-size: 16px; }
+  .composer .lists select:first-child:not(:last-child) { flex: 1 1 0; max-width: none; }
+  .composer .row .why { flex: none; }
+  .dock-row.choices :is(.to, .engine-now, .engine-effort) { height: 36px; }
+  .dock-row.choices { gap: 4px; }
+  .dock-row.choices .to { flex: 0 3 auto; min-width: 84px; max-width: 45%; }
+  .dock-row.choices .engine { flex: 0 0 auto; }
+  .dock-row.choices .engine-now { padding-inline: 6px; }
+  .dock-row.choices .engine-now > svg:last-child { display: none; }
+  .engine-effort { flex: 0 0 auto; max-width: 40%; font-size: 16px; appearance: none; padding-inline: 5px; background-image: none; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
+}

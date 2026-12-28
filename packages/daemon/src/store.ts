@@ -105,6 +105,8 @@ export const migrations = [
    ALTER TABLE tasks ADD COLUMN imported INTEGER NOT NULL DEFAULT 0;`,
   // Keep the first campus intact. Only the new row will be written from now on.
   `CREATE TABLE campus_v2 (id INTEGER PRIMARY KEY CHECK (id = 1), config TEXT NOT NULL) STRICT;`,
+  // How much the agent of a conversation reasons, for a provider that forgets it.
+  `ALTER TABLE sessions ADD COLUMN effort TEXT NOT NULL DEFAULT '';`,
 ];
 
 /** Where the campus is in that list. An app from before it cannot open the database any more, so a copy is made first. */
@@ -198,6 +200,8 @@ export interface Planned {
   standIn?: boolean;
   prompt: string;
   model: string;
+  /** Missing or empty: the usual one. */
+  effort?: string;
   approvals: 'native' | 'ask' | 'automatic';
   /** When those before it have finished: by itself, after the user agreed, or if the agent before it says so. */
   starts: 'itself' | 'ok' | 'agent';
@@ -226,7 +230,7 @@ const isBusy = (s: Session) => s.connection === 'live' && s.attached && (s.execu
 function toRow(s: Session) {
   return {
     key: s.key, adapter_id: s.adapterId, native_id: s.nativeId, origin: s.origin, name: s.name, renamed: Number(s.renamed), stand_in: Number(s.standIn), project: s.project, cwd: s.cwd,
-    branch: s.branch, task: s.task, number: s.number, task_state: s.taskState, model: s.model, approvals: s.approvals, activity: s.activity, prompt: s.prompt, said: s.said, plan: JSON.stringify(s.plan),
+    branch: s.branch, task: s.task, number: s.number, task_state: s.taskState, model: s.model, effort: s.effort, approvals: s.approvals, activity: s.activity, prompt: s.prompt, said: s.said, plan: JSON.stringify(s.plan),
     last_turn: JSON.stringify(s.lastTurn), question: JSON.stringify(s.question), attached: Number(s.attached), busy: Number(isBusy(s)),
     created_at: s.createdAt, last_event_at: s.lastEventAt, started_by: s.startedBy, earlier: JSON.stringify(s.earlier),
   };
@@ -236,7 +240,7 @@ function toRow(s: Session) {
 function fromRow(r: any): Session {
   return {
     ...newSession(r.adapter_id, r.native_id, r.origin, r.created_at), key: r.key, earlier: JSON.parse(r.earlier),
-    name: r.name, renamed: !!r.renamed, standIn: !!r.stand_in, project: r.project, cwd: r.cwd, branch: r.branch, task: r.task, number: r.number, taskState: r.task_state, model: r.model,
+    name: r.name, renamed: !!r.renamed, standIn: !!r.stand_in, project: r.project, cwd: r.cwd, branch: r.branch, task: r.task, number: r.number, taskState: r.task_state, model: r.model, effort: r.effort,
     approvals: r.approvals, activity: r.activity, prompt: r.prompt, said: r.said, plan: JSON.parse(r.plan), lastTurn: JSON.parse(r.last_turn), question: JSON.parse(r.question), since: r.last_event_at, lastEventAt: r.last_event_at, startedBy: r.started_by,
   };
 }

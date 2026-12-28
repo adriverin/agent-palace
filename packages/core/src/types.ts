@@ -92,6 +92,8 @@ export interface SessionInfo {
   name?: string;
   branch?: string;
   model?: string;
+  /** How much it reasons, as the provider calls it. Empty if it says that there is no such setting. */
+  effort?: string;
   approvals?: Approvals;
   updatedAt?: number;
 }
@@ -125,6 +127,8 @@ export interface LaunchOptions extends Extras {
   prompt?: string;
   name?: string;
   model?: string;
+  /** One of the levels of the model. Left out, it is what the user's own settings say. */
+  effort?: string;
   /** `native`, also if left out: it asks what it would ask in its own app, by the user's own settings there. `ask` sends approvals to the user. `automatic` needs `setApprovals`. */
   approvals?: 'native' | 'ask' | 'automatic';
   /** Continue from a copy of this session's conversation. */
@@ -178,6 +182,12 @@ export interface ModelChoice {
   reported?: string;
   /** An earlier one, which the provider lists apart from the others. */
   earlier?: true;
+  /** The levels at which it can reason, from low to high. Missing if it has no such setting. */
+  efforts?: string[];
+  /** The level that it has if none is named, as far as the provider says. */
+  effort?: string;
+  /** The one that is used if none is named. */
+  usual?: true;
 }
 
 /** One limit of a plan. It is full again at `resetsAt`. */
@@ -226,7 +236,7 @@ export interface ProviderAdapter {
    * Starts following a session. Without `confirmed`, rejects with
    * `NeedsConfirmation` when it might be open somewhere we cannot see.
    */
-  attach(nativeId: string, o?: Extras & { confirmed?: boolean; cwd?: string; /** Who decided before, if the user chose that here. */ approvals?: 'ask' | 'automatic' }): Promise<void>;
+  attach(nativeId: string, o?: Extras & { confirmed?: boolean; cwd?: string; /** Who decided before, if the user chose that here. */ approvals?: 'ask' | 'automatic'; /** How much it reasoned before, for a provider that forgets it. */ effort?: string }): Promise<void>;
   /** Stops following and frees resources. The conversation is kept. */
   release(nativeId: string): Promise<void>;
   send(nativeId: string, text: string): Promise<void>;
@@ -256,6 +266,8 @@ export interface ProviderAdapter {
   models?(o?: { nativeId?: string }): Promise<ModelChoice[]>;
   /** Another model for a session that is attached, from its next step or turn on. */
   setModel?(nativeId: string, model: string): Promise<void>;
+  /** Another level of reasoning for a session that is attached, from its next step or turn on. */
+  setEffort?(nativeId: string, effort: string): Promise<void>;
   /** Asks the provider how much of the plan is used. It costs nothing of the plan. */
   usage?(): Promise<Usage>;
   /** The model behind `oneOff`, in words. */

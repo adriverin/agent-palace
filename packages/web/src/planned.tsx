@@ -11,7 +11,7 @@ import { Part } from './details.tsx';
 import { draftOf, setDraft } from './drafts.ts';
 import { icons, Kind } from './icons.tsx';
 import { shortly } from './limits.tsx';
-import { ModelOptions, useModels } from './models.tsx';
+import { EffortSelect, effortsOf, ModelOptions, useModels } from './models.tsx';
 import { agentName, before, plannedRule, plannedStatus } from './model.ts';
 import { WaitsFor } from './next.tsx';
 import { Brought } from './record.tsx';
@@ -151,28 +151,31 @@ function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all o
   const setAgent = (adapter: string) => {
     const of = (id: string) => adapters.find((a) => a.id === id), same = of(adapter)?.provider === of(p.adapterId)?.provider && of(adapter)?.provider !== 'acp';
     // Accounts of one provider have the same models. For another agent the name means nothing.
-    void run(() => connection.call('replan', { key: p.key, adapter, ...(same ? {} : { model: '' }), ...(p.approvals === 'ask' && !of(adapter)?.canAsk ? { approvals: 'native' } : {}) }));
+    void run(() => connection.call('replan', { key: p.key, adapter, ...(same ? {} : { model: '', effort: '' }), ...(p.approvals === 'ask' && !of(adapter)?.canAsk ? { approvals: 'native' } : {}) }));
   };
+  // A level that the other model does not have would mean nothing.
+  const setModel = (model: string) => void run(() => connection.call('replan', { key: p.key, model, ...(p.effort && !effortsOf(models, model).levels.includes(p.effort) ? { effort: '' } : {}) }));
   return (
     <form className="composer first" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {commands.items}
       {foreign && <p className="origin" role="note">This prompt came with a campus file, so somebody else may have written it. Read it to the end before you start the agent.{hidden > 0 && <strong> It has {hidden} {hidden === 1 ? 'character' : 'characters'} in it that you cannot see, but the agent can.</strong>}</p>}
+      <span className="lists">
+        <select aria-label="Agent" value={p.adapterId} disabled={busy} onChange={(e) => setAgent(e.target.value)}>
+          {adapters.filter((a) => a.health.ok || a.id === p.adapterId).map((a) => <option key={a.id} value={a.id}>{[agentName(a.id), a.health.ok ? shortly(a.usage, now) : 'not available'].filter(Boolean).join(' · ')}</option>)}
+        </select>
+        {(!!models?.length || p.model) && (
+          <select aria-label="Model" value={p.model} disabled={busy} onChange={(e) => setModel(e.target.value)}>
+            <option value="">Its default model</option>
+            {p.model && !models?.some((m) => m.id === p.model) && <option value={p.model}>{p.model}</option>}
+            <ModelOptions all={models ?? []} />
+          </select>
+        )}
+        <EffortSelect of={effortsOf(models, p.model)} value={p.effort ?? ''} disabled={busy} onChange={(effort) => void run(() => connection.call('replan', { key: p.key, effort }))} />
+      </span>
       <textarea ref={field} rows={4} aria-label="Prompt" {...commands.props} placeholder="What should it do?" value={text} onChange={(e) => setText(e.target.value)} onBlur={save}
         onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
       <div className="row">
         <p className="why">This is its description and its first prompt. Changes are kept. Sending it{here && ' (⌘↩)'} starts the agent.</p>
-        <span className="lists">
-          <select aria-label="Agent" value={p.adapterId} disabled={busy} onChange={(e) => setAgent(e.target.value)}>
-            {adapters.filter((a) => a.health.ok || a.id === p.adapterId).map((a) => <option key={a.id} value={a.id}>{[agentName(a.id), a.health.ok ? shortly(a.usage, now) : 'not available'].filter(Boolean).join(' · ')}</option>)}
-          </select>
-          {(!!models?.length || p.model) && (
-            <select aria-label="Model" value={p.model} disabled={busy} onChange={(e) => void run(() => connection.call('replan', { key: p.key, model: e.target.value }))}>
-              <option value="">Its default model</option>
-              {p.model && !models?.some((m) => m.id === p.model) && <option value={p.model}>{p.model}</option>}
-              <ModelOptions all={models ?? []} />
-            </select>
-          )}
-        </span>
         <button className="primary" disabled={off}>{p.state === 'starting' || busy ? 'Starting' : 'Send and start'}</button>
       </div>
       <Problem>{error || saving.error}</Problem>

@@ -1,6 +1,6 @@
 // Claude Code reads slash commands itself, also when it runs as a child of this app.
 // What is needed here is which ones there are, and which say nothing about the work.
-import type { ModelInfo, SDKControlGetUsageResponse, SDKMessage, SDKRateLimitInfo, SlashCommand } from '@anthropic-ai/claude-agent-sdk';
+import type { ModelInfo, Query, SDKControlGetUsageResponse, SDKMessage, SDKRateLimitInfo, SlashCommand } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentEventBody, Command, Limit, ModelChoice, Usage } from '@acc/core';
 
 /** Claude Code answers these itself, and does not write down that they were asked. No task was given, so none is finished. */
@@ -16,12 +16,23 @@ export const toCommands = (all: SlashCommand[]): Command[] =>
 
 /**
  * `default` is left out: it is the default of the account, and the user's own settings can name
- * another one. Choosing no model leaves that to Claude. `overflow` is not among the types of the SDK.
+ * another one. Choosing no model leaves that to Claude. `now` says which one that is. `overflow` is not among the types of the SDK.
  */
-export const toModels = (all: ModelInfo[]): ModelChoice[] =>
-  all.filter((m) => m.value !== 'default').map((m) => ({
+export function toModels(all: ModelInfo[], now?: Applied): ModelChoice[] {
+  const list = all.filter((m) => m.value !== 'default'), usual = now?.model && (list.find((m) => m.value === now.model) ?? list.find((m) => m.resolvedModel === now.model));
+  return list.map((m) => ({
     id: m.value, name: m.displayName, ...(m.description ? { about: m.description } : {}), ...(m.resolvedModel && m.resolvedModel !== m.value ? { reported: m.resolvedModel } : {}), ...((m as { overflow?: boolean }).overflow ? { earlier: true as const } : {}),
+    ...(m.supportedEffortLevels?.length ? { efforts: m.supportedEffortLevels } : {}), ...(m === usual ? { usual: true as const, ...(now?.effort ? { effort: now.effort } : {}) } : {}),
   }));
+}
+/** What the next message really goes to, after the user's settings, those of the session and what the model can do. Not among the types of the SDK. */
+export interface Applied {
+  model?: string;
+  effort?: string | null;
+}
+export async function applied(q: Query): Promise<Applied | undefined> {
+  return (await (q as { getSettings?: () => Promise<{ applied?: Applied }> }).getSettings?.())?.applied;
+}
 
 type Window = { utilization: number | null; utilization_precise?: number | null; resets_at: string | null } | null | undefined;
 const limit = (name: string, w: Window): Limit[] => {

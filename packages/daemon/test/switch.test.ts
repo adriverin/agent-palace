@@ -180,3 +180,25 @@ test('a long conversation keeps its beginning, its end and its plan', () => {
   assert.match(text, /answer 199 x+\n- Bash: npm test \(failed\)\n\nIts plan, with what is done marked x:\n\[x\] Write it\n\[>\] Test it$/);
   assert.ok(!retell(items.slice(0, 3), []).includes('left out'));
 });
+
+test('effort: chosen with a prompt, kept with the conversation, and given again after a restart', async () => {
+  const boot = world(), w = await boot(), key = await w.hub.launch('claude', { cwd: dir, prompt: 'say one', effort: 'max' });
+  assert.deepEqual([w.one.given?.effort, w.s(key).effort], ['max', 'max']);
+  await w.hub.send(key, 'say two');
+  assert.deepEqual(w.one.calls, [], 'nobody chose, so nothing is set');
+  await w.hub.send(key, 'say three', false, 'small', { effort: 'high' });
+  assert.deepEqual([w.one.calls, w.s(key).effort, w.s(key).said], [['model small', 'effort high'], 'high', 'three'], 'the model first, because it has levels of its own');
+  await w.stop();
+  const b = await boot();
+  assert.deepEqual([b.s(key).effort, b.s(key).attached], ['high', true]);
+  // The same conversation under another account keeps it. Another agent has levels of its own.
+  await b.hub.continueWith(key, 'claude-two', 'say four');
+  assert.equal(b.s(key).effort, 'high');
+  await b.hub.continueWith(key, 'codex', 'say five', '', { effort: 'low' });
+  assert.deepEqual([b.codex.given?.effort, b.s(key).effort], ['low', 'low']);
+  // One that has no such setting is not sent the prompt.
+  Object.assign(b.codex, { setEffort: undefined });
+  await assert.rejects(b.hub.send(key, 'say six', false, '', { effort: 'high' }), { code: 'not_possible' });
+  assert.equal(b.s(key).said, 'five');
+  await b.stop();
+});

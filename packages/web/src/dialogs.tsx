@@ -6,7 +6,7 @@ import { IconButton, Problem, useActs, useAction, useNow, useStore } from './bit
 import { connection, here } from './connection.ts';
 import { Avatar, Hub, icons, Kind } from './icons.tsx';
 import { least, Meter, shortly } from './limits.tsx';
-import { ModelField } from './models.tsx';
+import { EffortField, ModelField } from './models.tsx';
 import { agentName, duration, projectFolders, visible } from './model.ts';
 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -163,13 +163,13 @@ export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { di
   const { sessions, projects: added } = useStore(), { open } = useActs();
   const [agent, setAgent] = useAgent();
   const [directs, setDirects] = useState(first);
-  const [prompt, setPrompt] = useState(begun), [model, setModel] = useState('');
+  const [prompt, setPrompt] = useState(begun), [model, setModel] = useState(''), [effort, setEffort] = useState('');
   const { run, busy, error } = useAction();
   const projects = [...new Set([...projectFolders([...sessions.values()].filter((i) => visible(i.session, 'open', '')), added).map((r) => r.project), first])].filter(Boolean);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const { key } = await connection.call('launch', { adapter: agent, cwd: '', directs, ...(model.trim() ? { model } : {}), ...(prompt.trim() ? { prompt } : {}) });
+      const { key } = await connection.call('launch', { adapter: agent, cwd: '', directs, ...(model.trim() ? { model } : {}), ...(effort ? { effort } : {}), ...(prompt.trim() ? { prompt } : {}) });
       await seat(key, desk);
       onClose();
       open(key);
@@ -186,8 +186,8 @@ export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { di
             <li>{icons.close}It can never give a permission. Those requests still come to you.</li>
           </ul>
         </div>
-        <AgentChoice value={agent} onChange={(id) => { setAgent(id); setModel(''); }} />
-        <ModelField key={agent} agent={agent} value={model} onChange={setModel} />
+        <AgentChoice value={agent} onChange={(id) => { setAgent(id); setModel(''); setEffort(''); }} />
+        <div className="pair"><ModelField key={agent} agent={agent} value={model} onChange={setModel} /><EffortField agent={agent} model={model} value={effort} onChange={setEffort} /></div>
         <fieldset className="chips">
           <legend>Directs</legend>
           {['', ...projects].map((p) => <button key={p} type="button" aria-pressed={directs === p} onClick={() => setDirects(p)}>{p || 'All projects'}</button>)}

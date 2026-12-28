@@ -57,13 +57,14 @@ const plans = (hours = 3_600_000, now = Date.now()) => ({
   second: { plan: 'pro', limits: [{ name: '5 hours', used: 100, resetsAt: now + 1.5 * hours }, { name: 'Week', used: 35, resetsAt: now + 100 * hours }] },
 });
 
+const levels = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** As the real ones name them, with the one first that is used without a choice. */
 const models = {
   claude: [
-    { id: 'opus', name: 'Opus 5.6', about: 'For complex work and everyday tasks', reported: 'claude-opus-5-6' }, { id: 'sonnet', name: 'Sonnet 5.6', about: 'Most efficient for simpler tasks', reported: 'claude-sonnet-5-6' },
-    { id: 'haiku', name: 'Haiku 5.5', about: 'Fastest for quick answers', reported: 'claude-haiku-5-5' }, { id: 'claude-opus-5-5', name: 'Opus 5.5', about: 'For complex work and everyday tasks', earlier: true as const },
+    { id: 'opus', name: 'Opus 5.6', about: 'For complex work and everyday tasks', reported: 'claude-opus-5-6', usual: true as const, efforts: levels, effort: 'medium' }, { id: 'sonnet', name: 'Sonnet 5.6', about: 'Most efficient for simpler tasks', reported: 'claude-sonnet-5-6', efforts: levels },
+    { id: 'haiku', name: 'Haiku 5.5', about: 'Fastest for quick answers', reported: 'claude-haiku-5-5', efforts: ['low', 'high'] }, { id: 'claude-opus-5-5', name: 'Opus 5.5', about: 'For complex work and everyday tasks', earlier: true as const },
   ],
-  codex: [{ id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra', about: 'Our most capable and intuitive model.' }, { id: 'gpt-6-luna', name: 'GPT-6-Luna', about: 'Fast and affordable model for easier tasks.' }],
+  codex: [{ id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra', about: 'Our most capable and intuitive model.', usual: true as const, efforts: [...levels, 'ultra'], effort: 'high' }, { id: 'gpt-6-luna', name: 'GPT-6-Luna', about: 'Fast and affordable model for easier tasks.', efforts: levels, effort: 'medium' }],
 };
 
 export async function startDemo(o: { port?: number; store?: Store; folder: string; worlds?: FakeProvider[]; more?: ProviderAdapter[]; ask?: ServerOptions['ask']; choose?: ServerOptions['choose']; network?: ServerOptions['network']; settle?: number; /** Let the scripted model write on the cards. The checks look for what the agents say. */ cards?: boolean }) {

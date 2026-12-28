@@ -201,6 +201,7 @@ export class AcpAdapter implements ProviderAdapter {
         const { configId, value } = findModel(reply.configOptions, o.model);
         reply = { ...reply, ...(await a.rpc.call('session/set_config_option', { sessionId: id, configId, value })) };
       }
+      if (o.effort) reply = { ...reply, ...(await a.rpc.call('session/set_config_option', { sessionId: id, ...findEffort(reply.configOptions, o.effort) })) };
       return { id, reply };
     });
     if (o.instructions) this.need(id).instructions = o.instructions;
@@ -389,6 +390,11 @@ export class AcpAdapter implements ProviderAdapter {
     const reply = await o.agent.rpc.call('session/set_config_option', { sessionId: id, configId, value }).catch((e) => { throw e instanceof RpcError ? new NotPossible(`${this.name}: ${e.message}`) : e; });
     this.emit(id, { kind: 'info', info: { model: value, ...this.heardOptions(o, reply?.configOptions) } });
   }
+  async setEffort(id: string, effort: string) {
+    const o = this.need(id), { configId, value } = findEffort(o.options, effort);
+    const reply = await o.agent.rpc.call('session/set_config_option', { sessionId: id, configId, value }).catch((e) => { throw e instanceof RpcError ? new NotPossible(`${this.name}: ${e.message}`) : e; });
+    this.emit(id, { kind: 'info', info: { effort: value, ...this.heardOptions(o, reply?.configOptions) } });
+  }
   private heardOptions(o: Open, options: unknown): SessionInfo {
     if (!Array.isArray(options)) return {};
     o.options = options;
@@ -423,17 +429,26 @@ function outcomeOf(stopReason: unknown): { outcome: 'completed' | 'interrupted' 
 const toCommands = (all: any): Command[] => (Array.isArray(all) ? all : []).filter((c) => typeof c?.name === 'string').map((c) => ({ name: `/${c.name.replace(/^\//, '')}`, about: String(c.description ?? ''), ...(c.input?.hint ? { hint: String(c.input.hint) } : {}) }));
 
 type Choice = { value: string; name?: string; description?: string };
-function modelOption(options: any): { id: string; current: string; choices: Choice[] } | null {
-  const o = (Array.isArray(options) ? options : []).find((x: any) => x?.category === 'model' && Array.isArray(x.options));
+function option(options: any, category: 'model' | 'thought_level'): { id: string; current: string; choices: Choice[] } | null {
+  const o = (Array.isArray(options) ? options : []).find((x: any) => x?.category === category && Array.isArray(x.options));
   return o ? { id: o.id, current: String(o.currentValue ?? ''), choices: o.options.flatMap((c: any) => c.options ?? [c]) } : null;
 }
-const toModels = (options: unknown): ModelChoice[] => (modelOption(options)?.choices ?? []).map((c) => ({ id: c.value, name: c.name || c.value, ...(c.description ? { about: c.description } : {}) }));
-const modelOf = (options: any): SessionInfo => {
-  const m = modelOption(options);
-  return m?.current ? { model: m.current } : {};
+/** It only names the levels of the model that it uses now. */
+const toModels = (options: unknown): ModelChoice[] => {
+  const m = option(options, 'model'), level = option(options, 'thought_level');
+  return (m?.choices ?? []).map((c) => ({ id: c.value, name: c.name || c.value, ...(c.description ? { about: c.description } : {}), ...(c.value === m!.current && level ? { efforts: level.choices.map((l) => l.value) } : {}) }));
 };
+const modelOf = (options: any): SessionInfo => {
+  const m = option(options, 'model'), level = option(options, 'thought_level');
+  return { ...(m?.current ? { model: m.current } : {}), effort: level?.current ?? '' };
+};
+function findEffort(options: any, wanted: string): { configId: string; value: string } {
+  const l = option(options, 'thought_level'), hit = l?.choices.find((c) => c.value === wanted);
+  if (!l || !hit) throw new NotPossible(l ? `It offers no effort "${wanted}", only ${l.choices.map((c) => c.value).join(', ')}.` : 'The effort of this agent can only be chosen in its own settings.');
+  return { configId: l.id, value: hit.value };
+}
 function findModel(options: any, wanted: string): { configId: string; value: string } {
-  const m = modelOption(options), w = wanted.toLowerCase();
+  const m = option(options, 'model'), w = wanted.toLowerCase();
   if (!m) throw new NotPossible('The model of this agent can only be chosen in its own settings.');
   const hit = m.choices.find((c) => c.value.toLowerCase() === w) ?? m.choices.find((c) => c.name?.toLowerCase() === w || c.value.toLowerCase().endsWith(`/${w}`));
   if (!hit) throw new NotPossible(`There is no model called "${wanted}". It offers ${m.choices.slice(0, 12).map((c) => c.value).join(', ')}${m.choices.length > 12 ? ` and ${m.choices.length - 12} more` : ''}.`);

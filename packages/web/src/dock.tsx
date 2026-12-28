@@ -3,7 +3,7 @@ import { Code, IconButton, Problem, useActs, useCode, useStore } from './bits.ts
 import { useCommands } from './commands.tsx';
 import { CallError, connection } from './connection.ts';
 import { useAgent } from './dialogs.tsx';
-import { EnginePicker, keepModel, lastModel, type Engine } from './engine.tsx';
+import { EnginePicker, keepEngine, lastEngine, type Engine } from './engine.tsx';
 import { Avatar, Bubble, Hub, icons } from './icons.tsx';
 import { byTask, chatOf, chatScope, chatTarget, delivery, groups, isLead, isWorker, receivers, targetName, taskTarget, visible, type Item, type Target } from './model.ts';
 import { draftOf, setDraft } from './drafts.ts';
@@ -55,13 +55,13 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
   const group = to.length === 1 && targetName(to[0]!);
   // Who answers can be chosen for a conversation about a project; an agent stays itself, but it can change its model.
   const subject = about !== null ? chat?.session : all.length === 1 && all[0]!.d.how === 'send' ? chosen[0]!.session : undefined, pick = wanted?.for === (subject?.key ?? '') ? wanted : null;
-  const engine: Engine = pick ?? (subject ? { agent: subject.adapterId, model: '' } : { agent, model: lastModel(agent) });
+  const engine: Engine = pick ?? (subject ? { agent: subject.adapterId, model: '', effort: '' } : lastEngine(agent)), choice = { ...(engine.model ? { model: engine.model } : {}), ...(engine.effort ? { effort: engine.effort } : {}) };
   const can = about === null ? (subject ? [subject.adapterId] : []) : adapters.filter((a) => a.health.ok || a.id === subject?.adapterId).map((a) => a.id);
   const chooseEngine = (e: Engine) => {
     setWanted({ ...e, for: subject?.key ?? '' });
     if (about === null) return;
     // The next conversation begins with the same.
-    keepModel(e);
+    keepEngine(e);
     setAgent(e.agent);
   };
   // What a decision is needed for is asked when it comes to that. What it waits for stands in the conversation above.
@@ -103,8 +103,8 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
     try {
       const [r] = chat?.session.requests ?? [];
       if (r) await connection.call('respond', { key: chat!.session.key, requestId: r.id, answer: { type: 'answers', answers: { [r.questions![0]!.id]: [message.trim()] } } });
-      else if (chat && engine.agent !== chat.session.adapterId) await connection.call('continue_with', { key: chat.session.key, adapter: engine.agent, text: message, ...(engine.model ? { model: engine.model } : {}) });
-      else await connection.call('ask_project', { project: about, text: message, adapter: engine.agent, confirmed, ...(engine.model ? { model: engine.model } : {}) });
+      else if (chat && engine.agent !== chat.session.adapterId) await connection.call('continue_with', { key: chat.session.key, adapter: engine.agent, text: message, ...choice });
+      else await connection.call('ask_project', { project: about, text: message, adapter: engine.agent, confirmed, ...choice });
       setWanted(null);
       setText((now) => (now === message ? '' : now)); // the next one may have been begun
     } catch (e) {
@@ -134,7 +134,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
       try {
         const [r] = s.requests;
         if (d.how === 'answer') await connection.call('respond', { key: s.key, requestId: r!.id, answer: { type: 'answers', answers: { [r!.questions![0]!.id]: [text.trim()] } } });
-        else await connection.call('send', { key: s.key, text, ...(s.key === subject?.key && engine.model ? { model: engine.model } : {}) });
+        else await connection.call('send', { key: s.key, text, ...(s.key === subject?.key ? choice : {}) });
       } catch (x) {
         failed.push({ key: s.key, line: `${s.name || 'Untitled'}: ${(x as Error).message}` });
       }
@@ -199,16 +199,19 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
           {open1 && <button type="button" onClick={() => { setDraft(open1.session.key, text); setText(''); onTo(null); open(open1.session.key); }}>Open it</button>}
         </div>
       )}
-      <div className="dock-row">
+      <div className="dock-row choices">
         <button type="button" className="to" aria-haspopup="true" aria-expanded={picking} onClick={() => setPicking(!picking)} aria-label={`To: ${title}`}>
           {about !== null ? (chat ? <Avatar session={chat.session} size={24} /> : <Bubble size={24} />) : chosen.length === 1 && !group ? <Avatar session={chosen[0]!.session} size={24} /> : <span className="many">{chosen.length || icons.plus}</span>}{about === null && chosen.length === 1 && !group && <Code>{code(chosen[0]!.session)}</Code>}<span className="to-name">{title}</span>{icons.down}
         </button>
+        {can.length > 0 && <EnginePicker session={subject} agents={can} value={engine} near={near} onChoose={chooseEngine} />}
+        <span className="spring" />
+        {chat && !beside && <IconButton className="fold" label={showing ? 'Fold the conversation' : 'Show the conversation'} aria-expanded={showing} onClick={() => onTalk(!showing)}>{icons.down}</IconButton>}
+      </div>
+      <div className="dock-row">
         <textarea ref={field} rows={1} aria-label="Message" {...commands.props} value={text} onFocus={() => { setNear(true); if (about !== null && !chat) onTalk(true); }} onChange={(e) => { setText(e.target.value); setSent(''); }}
           placeholder={all.length === 1 && all[0]!.d.how === 'answer' ? 'Answer its question' : about !== null ? `Ask about ${about || 'all projects'}` : chosen.length === 1 && chosen[0]!.session.directs !== null ? 'Tell it what you want done' : 'Write a message'}
           onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         {!text && <kbd aria-hidden="true">⌘K</kbd>}
-        {can.length > 0 && <EnginePicker session={subject} agents={can} value={engine} near={near} onChoose={chooseEngine} />}
-        {chat && !beside && <IconButton className="fold" label={showing ? 'Fold the conversation' : 'Show the conversation'} aria-expanded={showing} onClick={() => onTalk(!showing)}>{icons.down}</IconButton>}
         <button className="send" aria-label="Send the message" disabled={busy || !text.trim() || (about === null ? chosen.length > 0 && !ready.length : barred.length > 0)}>{icons.up}</button>
       </div>
     </form>

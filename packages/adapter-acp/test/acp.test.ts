@@ -149,10 +149,14 @@ test('copies, past conversations in pages, and the choice of a model', async () 
   const t = await start(), id = await t.a.launch({ cwd: root, prompt: 'first', model: 'big' });
   await t.over(id);
   assert.equal(t.s(id).model, 'local/big');
-  assert.deepEqual(await t.a.models(), [{ id: 'local/small', name: 'Small' }, { id: 'local/big', name: 'Big' }]);
+  assert.deepEqual(await t.a.models(), [{ id: 'local/small', name: 'Small' }, { id: 'local/big', name: 'Big', efforts: ['low', 'high'] }], 'it only names the levels of the model that it uses');
   await t.a.setModel(id, 'local/small');
   assert.equal(t.s(id).model, 'local/small');
   await assert.rejects(t.a.setModel(id, 'huge'), /no model called "huge"/);
+  assert.equal(t.s(id).effort, 'low');
+  await t.a.setEffort(id, 'high');
+  assert.deepEqual([t.s(id).effort, t.s(id).model], ['high', 'local/small']);
+  await assert.rejects(t.a.setEffort(id, 'max'), /no effort "max", only low, high/);
   assert.equal(t.s(id).model, 'local/small');
   await t.a.setModel(id, 'local/big');
   const copy = await t.a.launch({ cwd: root, forkOf: id });

@@ -446,6 +446,21 @@ test('models: those that Codex shows, and another one for a thread', async () =>
   await adapter.stop();
 });
 
+test('effort: the levels of each model, with what the user has set, and another one for a thread', async () => {
+  const { server, rec, adapter, id, set, params } = await commanded(), levels = async () => (await adapter.models()).map((m) => [m.id, m.usual, m.efforts, m.effort]);
+  server.on['config/read'] = () => ({ config: { model: 'gpt-big', model_reasoning_effort: 'high' } });
+  assert.deepEqual(await levels(), [['gpt-big', true, ['low', 'high'], 'high'], ['gpt-small', undefined, ['low'], 'low']], 'the setting counts where the model has that level');
+  server.on['config/read'] = () => { throw new Error('unknown method'); };
+  assert.deepEqual(await levels(), [['gpt-big', undefined, ['low', 'high'], 'low'], ['gpt-small', undefined, ['low'], 'low']]);
+  await adapter.setEffort(id, 'high');
+  assert.deepEqual(params('thread/settings/update'), { threadId: id, effort: 'high' });
+  set({ effort: 'high' });
+  assert.equal(rec.sessions.get(id)!.effort, 'high');
+  await adapter.launch({ cwd: '/work/project', effort: 'low' });
+  assert.equal(params('thread/start').config.model_reasoning_effort, 'low');
+  await adapter.stop();
+});
+
 test('skills are listed with $, and go along when they are named', async () => {
   const { server, adapter, id, params } = await commanded(), skill = (name: string, enabled = true) => ({ name, description: `Long text about ${name}`, interface: { shortDescription: `About ${name}` }, path: `/skills/${name}/SKILL.md`, scope: 'user', enabled });
   server.on['skills/list'] = (p) => ({ data: [{ cwd: p.cwds[0], skills: [skill('pdf'), skill('off', false)] }] });

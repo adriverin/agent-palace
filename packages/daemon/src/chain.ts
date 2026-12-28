@@ -27,6 +27,7 @@ export interface Plan {
   task?: string;
   name?: string;
   model?: string;
+  effort?: string;
   approvals?: Planned['approvals'];
   starts?: Planned['starts'];
   passOn?: boolean;
@@ -304,7 +305,7 @@ export class Chain {
     let session: string;
     try {
       session = await this.hub.launch(p.adapterId, {
-        cwd: p.cwd, name: p.name, project: p.project, approvals: p.approvals, startedBy: p.by, ...(p.model ? { model: p.model } : {}), ...(p.task ? { task: p.task } : {}), number: p.number, ...(p.standIn ? { standIn: true } : {}),
+        cwd: p.cwd, name: p.name, project: p.project, approvals: p.approvals, startedBy: p.by, ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(p.task ? { task: p.task } : {}), number: p.number, ...(p.standIn ? { standIn: true } : {}),
         // In other words than those of the file, it is the user's.
         ...(was.imported && p.prompt === was.prompt ? { imported: p.prompt } : {}),
       });
@@ -390,7 +391,7 @@ export class Chain {
     // What an agent plans that began as a card from a campus file is treated like that card, or a file could start agents in two steps.
     const task = this.hub.home(project, this.hub.taskNamed(project, o.task ?? '')), name = o.name?.trim(), foreign = this.hub.imported.has(by);
     const p: Planned = {
-      key, adapterId: o.adapter, cwd, project, task, number: 0, name: name ?? firstLine(prompt), ...(name ? {} : { standIn: true }), prompt, model: o.model?.trim() ?? '', approvals: o.approvals ?? 'native',
+      key, adapterId: o.adapter, cwd, project, task, number: 0, name: name ?? firstLine(prompt), ...(name ? {} : { standIn: true }), prompt, model: o.model?.trim() ?? '', effort: o.effort ?? '', approvals: o.approvals ?? 'native',
       starts: foreign ? 'ok' : o.starts ?? 'itself', ...(foreign ? { imported: true } : {}), passOn: o.passOn ?? true, createdAt: Date.now(), by, state: 'waiting', error: '',
     };
     const links = after.map((from): Link => ({ from, to: key, kind: 'then', since: o.now ? 0 : Date.now() }));

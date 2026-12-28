@@ -12,6 +12,8 @@ export interface Hook {
   cwd: string;
   permission_mode?: string;
   model?: string;
+  /** How much the turn reasons, where the model has such a setting. */
+  effort?: { level?: string };
   /** Set when it comes from a subagent. */
   agent_id?: string;
   agent_type?: string;

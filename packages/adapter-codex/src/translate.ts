@@ -85,7 +85,7 @@ export function translate(m: Msg, itemOf: (itemId: string) => any = () => undefi
       return [toExecution(p.status)];
     case 'thread/settings/updated': {
       const t = p.threadSettings ?? {};
-      return [{ kind: 'info', info: { ...(t.model ? { model: t.model } : {}), approvals: toApprovals(t.approvalsReviewer, t.approvalPolicy) } }];
+      return [{ kind: 'info', info: { ...(t.model ? { model: t.model } : {}), ...(t.effort === undefined ? {} : { effort: t.effort ?? '' }), approvals: toApprovals(t.approvalsReviewer, t.approvalPolicy) } }];
     }
     case 'thread/name/updated':
       return p.threadName ? [{ kind: 'info', info: { name: p.threadName } }] : [];

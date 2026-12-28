@@ -25,6 +25,7 @@ export interface Model {
   hidden: boolean;
   supportedReasoningEfforts: { reasoningEffort: string }[];
   defaultReasoningEffort: string;
+  isDefault: boolean;
   serviceTiers: { id: string; name: string; description: string }[];
 }
 
@@ -53,7 +54,7 @@ export interface RateLimits {
 
 export const used = {
   clientRequests: [
-    'initialize', 'model/list', 'thread/start', 'thread/resume', 'thread/fork', 'thread/list', 'thread/loaded/list', 'thread/read', 'thread/unsubscribe',
+    'initialize', 'model/list', 'config/read', 'thread/start', 'thread/resume', 'thread/fork', 'thread/list', 'thread/loaded/list', 'thread/read', 'thread/unsubscribe',
     'thread/items/list', 'thread/turns/list', 'turn/start', 'turn/steer', 'turn/interrupt',
     'account/rateLimits/read', 'skills/list', 'thread/settings/update', 'thread/name/set', 'thread/compact/start', 'review/start', 'thread/goal/get', 'thread/goal/set', 'thread/goal/clear',
   ],
@@ -67,7 +68,8 @@ export const used = {
   ],
   /** Type name in the generated schema, and the fields read from it. */
   fields: {
-    Model: ['id', 'model', 'displayName', 'description', 'hidden', 'supportedReasoningEfforts', 'defaultReasoningEffort', 'serviceTiers'],
+    Model: ['id', 'model', 'displayName', 'description', 'hidden', 'supportedReasoningEfforts', 'defaultReasoningEffort', 'isDefault', 'serviceTiers'],
+    Config: ['model', 'model_reasoning_effort'],
     GetAccountRateLimitsResponse: ['rateLimits', 'rateLimitsByLimitId'],
     RateLimitSnapshot: ['limitId', 'limitName', 'primary', 'secondary', 'planType'],
     RateLimitWindow: ['usedPercent', 'windowDurationMins', 'resetsAt'],

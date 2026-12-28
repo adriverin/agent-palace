@@ -7,7 +7,7 @@ import {
 import { leftText } from '@acc/core/limits';
 import { Rpc, RpcError, type Msg, type Transport } from '@acc/core/rpc';
 import { connectSocket, readPages } from './client.ts';
-import { commands, findCommand, setModel, type Outcome, type Settings, type Thread as Target } from './commands.ts';
+import { commands, findCommand, setEffort, setModel, type Outcome, type Settings, type Thread as Target } from './commands.ts';
 import { testedVersion, type Model, type RateLimits, type Skill, type Thread, type ThreadStatus } from './protocol.ts';
 import { requestKey, toApprovals, toExecution, toHistory, toLimits, toResponse, translate } from './translate.ts';
 
@@ -35,10 +35,11 @@ interface Asked {
 
 /** Settings for one thread, on top of the user's own. */
 /** For a thread that Codex loads now. One that is loaded already would be copied to change them. */
-const extras = ({ tools, instructions }: Extras) => ({
+const extras = ({ tools, instructions, effort }: Extras & { effort?: string }) => ({
   config: {
     // Off for most models, and without it a thread does not say how far it is.
     'tools.update_plan.enabled': true,
+    ...(effort ? { model_reasoning_effort: effort } : {}),
     // The user agreed to these tools by launching with them, and one of them waits for other agents.
     ...(tools ? { mcp_servers: { [tools.name]: { command: tools.command, args: tools.args, env: tools.env, default_tools_approval_mode: 'approve', tool_timeout_sec: 1800 } } } : {}),
   },
@@ -290,7 +291,7 @@ export class CodexAdapter implements ProviderAdapter {
     f.cwd = r.thread.cwd;
     // It does not say whether plan mode is on, so what is known stays.
     f.now = settingsOf(r.model, r.reasoningEffort, r.serviceTier, f.now.mode);
-    this.emit(r.thread.id, { kind: 'info', info: { ...this.info(r.thread), model: r.model, approvals: toApprovals(r.approvalsReviewer, r.approvalPolicy) } });
+    this.emit(r.thread.id, { kind: 'info', info: { ...this.info(r.thread), model: r.model, effort: r.reasoningEffort ?? '', approvals: toApprovals(r.approvalsReviewer, r.approvalPolicy) } });
     this.emit(r.thread.id, { kind: 'connection', connection: 'live', attached: true });
     this.emit(r.thread.id, toExecution(r.thread.status.type === 'notLoaded' ? { type: 'idle' } : r.thread.status));
   }
@@ -381,11 +382,20 @@ export class CodexAdapter implements ProviderAdapter {
     return (await rpc.call('model/list', {})).data;
   }
   async models(): Promise<ModelChoice[]> {
-    return (await this.offered(await this.open())).filter((m) => !m.hidden).map((m) => ({ id: m.model, name: m.displayName, ...(m.description ? { about: m.description } : {}) }));
+    const rpc = await this.open(), [all, own] = await Promise.all([this.offered(rpc), rpc.call('config/read', { includeLayers: false }).then((r) => r.config, () => null)]);
+    const usual = own?.model ?? all.find((m) => m.isDefault)?.model;
+    return all.filter((m) => !m.hidden).map((m) => {
+      const efforts = m.supportedReasoningEfforts.map((e) => e.reasoningEffort), named = own?.model_reasoning_effort;
+      // What the user has set counts for every model that has this level.
+      return { id: m.model, name: m.displayName, ...(m.description ? { about: m.description } : {}), ...(efforts.length ? { efforts, effort: named && efforts.includes(named) ? named : m.defaultReasoningEffort } : {}), ...(m.model === usual ? { usual: true as const } : {}) };
+    });
   }
   /** Codex reports the change itself. A turn that runs is finished with the model it began with. */
   async setModel(id: string, model: string) {
     await setModel(this.target(id), model);
+  }
+  async setEffort(id: string, effort: string) {
+    await setEffort(this.target(id), effort);
   }
 
   /** What a command can see and do of one thread. */

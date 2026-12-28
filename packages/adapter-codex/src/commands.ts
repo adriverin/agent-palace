@@ -44,6 +44,9 @@ export async function setModel(t: Thread, name: string) {
   await set(t, { model: to?.model ?? name, ...(level ? { effort: level } : {}) });
 }
 
+/** Holds from the next turn on. */
+export const setEffort = (t: Thread, effort: string): Promise<unknown> => set(t, { effort });
+
 async function model(t: Thread, args: string): Promise<Outcome> {
   const every = await t.models(), all = every.filter((m) => !m.hidden);
   const find = (w: string) => all.find((m) => [m.id, m.displayName].some((n) => n.toLowerCase() === w)) ?? (all.filter((m) => m.id.includes(w)).length === 1 ? all.find((m) => m.id.includes(w)) : undefined);

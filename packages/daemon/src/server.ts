@@ -10,7 +10,7 @@ import type { CampusLevel } from '@acc/campus/world';
 import { readEdits } from './campus.ts';
 import { Control } from './control.ts';
 import type { Helper } from './helper.ts';
-import type { Hub, Plan, Position, Scope, Task } from './hub.ts';
+import type { Hub, More, Plan, Position, Scope, Task } from './hub.ts';
 import { Network, type NetworkOptions } from './network.ts';
 import { BadRequest, reply, sendPage, talk, type Method } from './wire.ts';
 
@@ -67,8 +67,10 @@ const scope = (p: any) => oneOf<Scope>(p, 'scope', ['uncommitted', 'branch']);
 
 const list = (p: any, name: string) => (p?.[name] === undefined ? {} : { [name]: texts(p, name) });
 const flag = (p: any, name: string): Record<string, boolean> => (typeof p?.[name] === 'boolean' ? { [name]: p[name] } : {});
+/** What goes with a prompt. */
+const more = (p: any): More => ({ ...optional(p, 'effort') });
 const planned = (p: any): Partial<Plan> => ({
-  ...optional(p, 'adapter'), ...optional(p, 'prompt'), ...optional(p, 'cwd'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'name'), ...optional(p, 'model'), ...list(p, 'after'), ...flag(p, 'passOn'), ...flag(p, 'now'), ...place(p),
+  ...optional(p, 'adapter'), ...optional(p, 'prompt'), ...optional(p, 'cwd'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'effort'), ...list(p, 'after'), ...flag(p, 'passOn'), ...flag(p, 'now'), ...place(p),
   ...(p?.approvals === undefined ? {} : { approvals: oneOf(p, 'approvals', ['native', 'ask', 'automatic']) }), ...(p?.starts === undefined ? {} : { starts: oneOf(p, 'starts', ['itself', 'ok', 'agent']) }),
 });
 
@@ -83,17 +85,17 @@ const methods = (hub: Hub): Record<string, Method> => ({
   models: (p) => hub.models(p.key === undefined ? { adapter: text(p, 'adapter') } : { key: text(p, 'key') }),
   launch: async (p) => ({
     key: await hub.launch(text(p, 'adapter'), {
-      cwd: text(p, 'cwd'), ...optional(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'project'), ...optional(p, 'boardTask'), ...optional(p, 'forkOf'), ...optional(p, 'directs'),
+      cwd: text(p, 'cwd'), ...optional(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'effort'), ...optional(p, 'task'), ...optional(p, 'project'), ...optional(p, 'boardTask'), ...optional(p, 'forkOf'), ...optional(p, 'directs'),
       ...(p.approvals === undefined ? {} : { approvals: oneOf(p, 'approvals', ['native', 'ask', 'automatic']) }),
     }),
   }),
   /** To the project as a whole; '' for all of them. The agent only matters for the first message. */
-  ask_project: async (p) => ({ key: await hub.ask(text(p, 'project'), text(p, 'text'), text(p, 'adapter'), p.confirmed === true, optional(p, 'model').model) }),
+  ask_project: async (p) => ({ key: await hub.ask(text(p, 'project'), text(p, 'text'), text(p, 'adapter'), p.confirmed === true, optional(p, 'model').model, more(p)) }),
   attach: (p) => hub.attach(text(p, 'key'), p.confirmed === true),
   track: (p) => hub.track(text(p, 'key')),
   release: (p) => hub.release(text(p, 'key')),
-  send: (p) => hub.send(text(p, 'key'), text(p, 'text'), p.confirmed === true, optional(p, 'model').model),
-  continue_with: (p) => hub.continueWith(text(p, 'key'), text(p, 'adapter'), text(p, 'text'), optional(p, 'model').model),
+  send: (p) => hub.send(text(p, 'key'), text(p, 'text'), p.confirmed === true, optional(p, 'model').model, more(p)),
+  continue_with: (p) => hub.continueWith(text(p, 'key'), text(p, 'adapter'), text(p, 'text'), optional(p, 'model').model, more(p)),
   respond: (p) => hub.respond(text(p, 'key'), text(p, 'requestId'), answer(p)),
   approvals: (p) => hub.setApprovals(text(p, 'key'), oneOf(p, 'to', ['ask', 'automatic'])),
   interrupt: (p) => hub.interrupt(text(p, 'key')),

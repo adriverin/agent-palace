@@ -21,7 +21,8 @@ const ask = (sessionId: string, toolCall: object, options: object[]) => {
   return new Promise<any>((r) => waiting.set(id, r)).then((r) => r.outcome);
 };
 const options = [{ optionId: 'once', kind: 'allow_once', name: 'Allow once' }, { optionId: 'always', kind: 'allow_always', name: 'Always allow' }, { optionId: 'reject', kind: 'reject_once', name: 'Reject' }];
-const configOptions = [{ id: 'm', category: 'model', type: 'select', currentValue: 'local/small', options: [{ value: 'local/small', name: 'Small' }, { value: 'local/big', name: 'Big' }] }];
+const configOptions = [{ id: 'm', category: 'model', type: 'select', currentValue: 'local/small', options: [{ value: 'local/small', name: 'Small' }, { value: 'local/big', name: 'Big' }] }, { id: 't', category: 'thought_level', type: 'select', currentValue: 'low', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] }];
+const chosen: Record<string, string> = {};
 
 async function turn(id: string, text: string): Promise<{ stopReason?: string; error?: object }> {
   keep(id, { sessionUpdate: 'user_message_chunk', messageId: `u${++n}`, content: { type: 'text', text } });
@@ -70,7 +71,7 @@ const methods: Record<string, (p: any) => unknown> = {
   'session/fork': (p) => { place(p); const id = `f${process.pid}`, all = saved(); fs.writeFileSync(STORE, JSON.stringify({ ...all, [id]: { cwd: p.cwd, updates: all[p.sessionId]!.updates } })); return { sessionId: id, configOptions }; },
   'session/load': (p) => { place(p); const s = saved()[p.sessionId]; if (!s) throw { code: -32002, message: 'Resource not found' }; offer(p.sessionId); for (const u of s.updates) write({ method: 'session/update', params: { sessionId: p.sessionId, update: u } }); return { configOptions }; },
   'session/list': (p) => { const all = Object.entries(saved()), at = Number(p.cursor ?? 0); return { sessions: all.slice(at, at + 1).map(([sessionId, s]) => ({ sessionId, cwd: s.cwd, title: `About ${sessionId}`, updatedAt: new Date(2026, 0, at + 1).toISOString() })), ...(at + 1 < all.length ? { nextCursor: String(at + 1) } : {}) }; },
-  'session/set_config_option': (p) => ({ configOptions: [{ ...configOptions[0], currentValue: p.value }] }),
+  'session/set_config_option': (p) => ((chosen[p.configId] = p.value), { configOptions: configOptions.map((o) => ({ ...o, currentValue: chosen[o.id] ?? o.currentValue })) }),
   'session/close': () => ({}),
 };
 

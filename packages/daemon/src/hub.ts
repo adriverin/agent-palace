@@ -93,6 +93,12 @@ const untilde = (p: string) => p.replace(/^~(?=\/|$)/, os.homedir());
 /** Joins the adapters, the store and the clients. Knows no provider. */
 const ownSettings = 'This agent decides by its own settings when to ask. Change them there.';
 const ownModel = 'The model of this agent can only be chosen in its own settings.';
+const ownEffort = 'How much this agent reasons can only be chosen in its own settings.';
+/** What else holds for a prompt and what follows it. */
+export interface More {
+  /** It reasons this much from here on. */
+  effort?: string;
+}
 
 export class Hub {
   readonly sessions = new Map<string, Session>();
@@ -781,7 +787,7 @@ export class Hub {
     return [...this.sessions.values()].filter((s) => s.chat && s.directs === project && s.taskState !== 'done').sort((a, b) => b.createdAt - a.createdAt)[0];
   }
   /** Says something in that conversation. It begins with the first message, with this agent. With `model`, it goes on with that one from here. */
-  async ask(project: string, text: string, adapterId: string, confirmed = false, model = ''): Promise<string> {
+  async ask(project: string, text: string, adapterId: string, confirmed = false, model = '', more: More = {}): Promise<string> {
     if (!text.trim()) throw new NotPossible('The message is empty.');
     // Two messages in a row must not begin two conversations. So from finding that there is none to noting
     // that one begins, nothing else may run: no `await` in between, not even for something that is there already.
@@ -789,10 +795,10 @@ export class Hub {
     while (!key && this.beginning.has(project)) key = await this.beginning.get(project)!.catch(() => undefined);
     key ??= this.chatOf(project)?.key;
     if (key) {
-      await this.send(key, text, confirmed, model);
+      await this.send(key, text, confirmed, model, more);
       return key;
     }
-    const start = this.launch(adapterId, { cwd: '', directs: project, chat: true, prompt: text, ...(model ? { model } : {}) });
+    const start = this.launch(adapterId, { cwd: '', directs: project, chat: true, prompt: text, ...(model ? { model } : {}), ...more });
     this.beginning.set(project, start);
     try {
       return await start;
@@ -821,7 +827,7 @@ export class Hub {
   }
   /** What a process is given that goes on with a conversation. */
   private resuming(s: Session, a: ProviderAdapter) {
-    return { ...(s.cwd ? { cwd: s.cwd } : {}), ...(a.setApprovals && s.approvals !== 'unknown' ? { approvals: s.approvals === 'user' ? 'ask' as const : 'automatic' as const } : {}), ...this.toolsOf(s) };
+    return { ...(s.cwd ? { cwd: s.cwd } : {}), ...(a.setApprovals && s.approvals !== 'unknown' ? { approvals: s.approvals === 'user' ? 'ask' as const : 'automatic' as const } : {}), ...(s.effort ? { effort: s.effort } : {}), ...this.toolsOf(s) };
   }
   private toolsOf(s: Session): Extras {
     if (!this.info || (s.directs === null && !this.settings.handOver && !this.settings.planTasks)) return {};
@@ -839,17 +845,28 @@ export class Hub {
   }
 
   /** Sends a prompt, resuming the session first if needed. With `model`, it goes on with that one from here. */
-  async send(key: string, text: string, confirmed = false, model = '') {
+  async send(key: string, text: string, confirmed = false, model = '', more: More = {}) {
     const { s, a } = this.get(key);
     if (!text.trim()) throw new NotPossible('The prompt is empty.');
     this.settled(key);
-    if (model && !a.setModel) throw new NotPossible(ownModel);
+    this.settable(a, model, more);
     if (!a.capabilities(s.nativeId).send.ok) await this.attach(key, confirmed);
-    if (model) await a.setModel!(s.nativeId, model);
+    await this.choose(a, s.nativeId, model, more);
     // An orchestrator that waits for others should hear the user first.
     const ticket = s.directs === null ? undefined : this.equipped.get(key);
     if (ticket) void this.controls.get(ticket)?.then((c) => c instanceof Control && c.nudge());
     await a.send(s.nativeId, text);
+  }
+
+  /** Refuses what this agent has no setting for, before anything happens. */
+  private settable(a: ProviderAdapter, model: string, { effort }: More) {
+    if (model && !a.setModel) throw new NotPossible(ownModel);
+    if (effort && !a.setEffort) throw new NotPossible(ownEffort);
+  }
+  /** The model comes first: which levels there are depends on it. */
+  private async choose(a: ProviderAdapter, nativeId: string, model: string, { effort }: More) {
+    if (model) await a.setModel?.(nativeId, model);
+    if (effort) await a.setEffort?.(nativeId, effort);
   }
 
   // --- another agent for the same conversation ----------------------------
@@ -860,7 +877,7 @@ export class Hub {
    * was, with its name, task, place and lines. If it does not work out, everything is as before.
    * Without `model`, it is the usual one of that agent.
    */
-  async continueWith(key: string, adapterId: string, text: string, model = '') {
+  async continueWith(key: string, adapterId: string, text: string, model = '', more: More = {}) {
     const { s, a: from } = this.get(key), to = this.adapter(adapterId), prompt = text.trim(), health = this.health.get(to.id);
     if (!prompt) throw new NotPossible('The prompt is empty.');
     if (to === from) throw new NotPossible('This agent has the conversation already.');
@@ -872,8 +889,8 @@ export class Hub {
     this.changing.add(key);
     try {
       if (atWork(s)) await this.halt(s, from);
-      if (to.adopt && to.provider === from.provider) await this.moveTo(key, from, to, prompt, model);
-      else await this.tellTo(key, from, to, prompt, model);
+      if (to.adopt && to.provider === from.provider) await this.moveTo(key, from, to, prompt, model, more);
+      else await this.tellTo(key, from, to, prompt, model, more);
     } finally {
       this.changing.delete(key);
     }
@@ -898,10 +915,10 @@ export class Hub {
       this.keep(s);
     };
     // The new one would name it after its first prompt, which is not what the conversation is about.
-    show({ ...next, adapterId: to.id, nativeId, model: '', earlier: [...before.earlier, { adapterId, nativeId: old, until: at, whole }], ...(whole || !before.name ? {} : { renamed: true }) });
+    show({ ...next, adapterId: to.id, nativeId, model: '', effort: whole ? before.effort : '', earlier: [...before.earlier, { adapterId, nativeId: old, until: at, whole }], ...(whole || !before.name ? {} : { renamed: true }) });
     return () => show(before);
   }
-  private async moveTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string, model: string) {
+  private async moveTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string, model: string, more: More) {
     const { nativeId, attached } = this.sessions.get(key)!, other = this.keyOf(to.id, nativeId);
     if (other !== key && this.sessions.has(other)) throw new NotPossible('This account has a card of its own for this conversation. Go on there, or remove that one from the list first.');
     if (attached) await from.release(nativeId);
@@ -909,7 +926,7 @@ export class Hub {
     const undo = this.swap(key, to, nativeId, true);
     try {
       await to.attach(nativeId, this.resuming(this.sessions.get(key)!, to));
-      if (model) await to.setModel?.(nativeId, model);
+      await this.choose(to, nativeId, model, more);
       await to.send(nativeId, prompt);
     } catch (e) {
       await to.release(nativeId).catch(() => {});
@@ -917,13 +934,13 @@ export class Hub {
       throw e;
     }
   }
-  private async tellTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string, model: string) {
+  private async tellTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string, model: string, more: More) {
     const items = await this.history(key, 1000), s = this.sessions.get(key)!, was = [...new Set([...s.earlier.map((b) => b.adapterId), s.adapterId])].join(', ');
     const release = this.hold(to);
     let nativeId = '', undo = () => {};
     try {
       // Where the user decided about every step, they still do.
-      nativeId = await to.launch({ cwd: s.cwd, ...(model ? { model } : {}), approvals: s.approvals === 'user' && (to.canAsk ?? true) ? 'ask' : 'native', ...this.toolsOf(s) });
+      nativeId = await to.launch({ cwd: s.cwd, ...(model ? { model } : {}), ...(more.effort ? { effort: more.effort } : {}), approvals: s.approvals === 'user' && (to.canAsk ?? true) ? 'ask' : 'native', ...this.toolsOf(s) });
       if (s.attached) await from.release(s.nativeId);
       undo = this.swap(key, to, nativeId, false);
       this.letIn(to, nativeId);
