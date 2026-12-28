@@ -1,0 +1,14 @@
+{
+  "name": "@acc/campus",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./world": "./src/world/index.ts",
+    "./world/types": "./src/world/types.ts",
+    "./scene": "./src/scene/types.ts",
+    "./engine": "./src/engine/index.ts",
+    "./engine/types": "./src/engine/types.ts",
+    "./engine/colours": "./src/engine/colours.ts"
+  }
+}

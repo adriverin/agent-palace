@@ -11,6 +11,7 @@
     "@acc/adapter-acp": "0.1.0",
     "@acc/adapter-claude": "0.1.0",
     "@acc/adapter-codex": "0.1.0",
+    "@acc/campus": "0.1.0",
     "@acc/core": "0.1.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "ws": "^8.0.0"

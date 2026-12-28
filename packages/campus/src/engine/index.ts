@@ -1,0 +1,662 @@
+// The engine: draws a world and a scene, and moves a character through them. It knows nothing about
+// sessions, the daemon or React.
+//
+// When it draws: only when something changed. While the character or the view moves it draws every frame. While
+// something is celebrated and nothing else moves, twenty times a second. While agents work, four times, which is
+// enough for typing hands; twice if only signs move. Otherwise not at all.
+import type { Mood, PlaceView, Scene } from '../scene/types.ts';
+import { firstOf, type Point, type Rect, type Room } from '../world/types.ts';
+import { drawAll } from './art/index.ts';
+import { roofUp } from './art/building.ts';
+import { dice } from './art/pixels.ts';
+import type { View } from './art/people.ts';
+import { Sheet } from './atlas.ts';
+import { Camera, levelOf, zooms } from './camera.ts';
+import { beaconWide, board, plate, sheet, tag } from './cards.ts';
+import { Crowd, type Seat } from './crowd.ts';
+import { Batch, clear, Painter, plain, shines, tint } from './gl.ts';
+import { listen } from './input.ts';
+import { lay, place, Texts, type Card, type Placed, type Spot, type Taken } from './labels.ts';
+import { buildMap, edge, T, type House } from './map.ts';
+import type { CreateEngine, Engine, Level, Signal, Target, Viewpoint, Where } from './types.ts';
+import { beside, Land } from './walk.ts';
+
+export type * from './types.ts';
+export { levelOf, zooms } from './camera.ts';
+
+/** Tiles in a second. */
+const pace = 5.6, running = 10;
+/** Pictures in a second while only agents move. Even an empty picture costs Chrome 0.4 % of a core each second. */
+const beats = 4;
+/** And while only confetti, letters or somebody on the way to a desk move. Three refreshes of a usual screen each. */
+const festive = 20;
+const nobody: ReadonlySet<string> = new Set();
+type Facing = 'down' | 'up' | 'left' | 'right';
+
+export const createEngine: CreateEngine = async (o) => {
+  const { host, on } = o, canvas = document.createElement('canvas');
+  Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', touchAction: 'none', outline: 'none' });
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
+  if (!gl) { const why = 'This browser cannot draw the campus, because WebGL 2 is switched off or missing.'; on.onFailed?.(why); throw new Error(why); }
+  const drawings = new Sheet();
+  drawAll(drawings);
+  const atlas = drawings.pack(), painter = new Painter(gl, atlas, { w: 2048, h: 1536 }), texts = new Texts(painter), batch = new Batch(8192), get = (n: string) => atlas.get(n);
+  host.append(canvas);
+
+  let { world, scene, dark, still } = o, map = buildMap(world, atlas), land = new Land(world), ground = painter.keep(map.ground);
+  const camera = new Camera(), crowd = new Crowd(atlas);
+  crowd.setMap(map, scene);
+
+  // ---------------------------------------------------------------- state
+  let me: Point = o.view?.at ?? { x: world.spawn.x + 0.5, y: world.spawn.y + 0.5 }, facing: Facing = 'down', gone = 0;
+  let keys = { dx: 0, dy: 0, run: false }, listening = true, way: Point[] = [], speed = pace, /** What one walks to, and where that is. */ aim: { target: Target; to: Place } | null = null;
+  let selected: string | null = null, near: string | null = null, hover: string | null = null, /** The building under the pointer, and the one that one stands at. */ over: string | null = null, by: string | null = null, where = '', night = dark ? 1 : 0, veil = 1, leap: (() => void) | null = null;
+  /** How far the roof of each house is open. */
+  let open: number[] = map.houses.map(() => 0);
+  let cards: Card[] = [], large: Card[] = [], placed: Placed[] = [], written = '', placedAt = 0, stale = true, /** Where the character was when cards last made room for it. */ tried = '';
+  let raf = 0, timer: ReturnType<typeof setTimeout> | undefined, settle: ReturnType<typeof setTimeout> | undefined, last = 0, dead = false, lost: ReturnType<typeof setTimeout> | undefined, inView = true, dirty = true, unsettled = false;
+  const took: number[] = [], gaps: number[] = [];
+  let drawn = 0;
+  interface Place { at: Point; zoom: number; look?: Facing }
+  interface Flight { from: Point; to: Point; began: number; long: number }
+  interface Bit { x: number; y: number; vx: number; vy: number; began: number; long: number; name: string }
+  interface Walker { seat: Seat; way: Point[]; began: number; long: number }
+  let flights: Flight[] = [], bits: Bit[] = [], walkers: Walker[] = [];
+  const away = new Set<string>();
+  const nothing: Omit<PlaceView, 'id' | 'name'> = { objective: '', active: [], counts: {}, progress: null, issues: [] };
+
+  const feet = (): Point => ({ x: me.x * T, y: me.y * T - 10 });
+  const tileAt = (p: Point) => { const { bounds: b } = world, x = Math.floor(p.x) - b.x, y = Math.floor(p.y) - b.y; return x < 0 || y < 0 || x >= b.w || y >= b.h ? -1 : y * b.w + x; };
+  const houseAt = (p: Point): House | null => map.houses[(map.houseAt[tileAt(p)] ?? 0) - 1] ?? null;
+  const roomAt = (p: Point) => map.rooms[(map.roomAt[tileAt(p)] ?? 0) - 1] ?? null;
+  const view = (): Viewpoint => ({ at: { ...me }, zoom: camera.goal, camera: camera.free && { x: camera.free.x / T, y: camera.free.y / T } });
+
+  // ---------------------------------------------------------------- when to draw
+  const awake = () => !dead && !lost && inView && document.visibilityState === 'visible' && camera.w > 1 && camera.h > 1;
+  function wake() {
+    dirty = true;
+    if (raf || !awake()) return;
+    clearTimeout(timer);
+    timer = undefined;
+    raf = requestAnimationFrame(frame);
+  }
+  function rest() {
+    cancelAnimationFrame(raf);
+    clearTimeout(timer);
+    raf = last = 0;
+    timer = undefined;
+  }
+  function frame(now: number) {
+    raf = 0;
+    if (!awake()) { last = 0; return; }
+    const began = performance.now(), gap = last ? now - last : 16;
+    if (last) { gaps.push(gap); if (gaps.length > 60) gaps.shift(); }
+    dirty = false;
+    const moving = move(Math.min(0.05, gap / 1000), now), more = draw(now);
+    took.push(performance.now() - began);
+    if (took.length > 60) took.shift();
+    if (moving || more || dirty) {
+      last = now;
+      raf = requestAnimationFrame(frame);
+      if (moving) { unsettled = true; clearTimeout(settle); settle = undefined; }
+      return;
+    }
+    last = 0;
+    if (unsettled && !settle) settle = setTimeout(() => { settle = undefined; unsettled = false; if (!dead) on.onSettled?.(view()); }, 250);
+    const every = still ? 0 : walkers.length || flights.length || bits.length ? 1000 / festive : lively();
+    // The next frame carries the time of the last refresh of the screen, up to 17 ms ago. Without the margin it
+    // would still belong to the picture before, and each would be drawn twice.
+    if (every) timer = setTimeout(() => { timer = undefined; wake(); }, now - (now % every) + every + 20 - performance.now());
+  }
+  /** After how many ms something in view looks different by itself. 0: nothing does. */
+  function lively(): number {
+    const v = box(0), quick = 1000 / beats;
+    let every = 0;
+    for (const h of map.houses) {
+      if (h.box.x > v.x1 || h.box.x + h.box.w < v.x0 || h.box.y > v.y1 || h.box.y + h.box.h < v.y0) continue;
+      if (open[h.index]! < 0.5) { if (counts(h).need) every = 2 * quick; continue; }
+      for (const s of crowd.byHouse[h.index]!) if (Crowd.moves(s) && s.head.x > v.x0 && s.head.x < v.x1 && s.head.y > v.y0 && s.head.y < v.y1 + 30) { if (s.view!.mood !== 'need') return quick; every = 2 * quick; }
+    }
+    return every;
+  }
+
+  // ---------------------------------------------------------------- moving
+  const stop = () => { way = []; aim = null; };
+  function move(dt: number, now: number): boolean {
+    let busy = false;
+    if (leap) {
+      // Dark for a moment, and then somewhere else.
+      veil = Math.max(0, veil - dt * 9);
+      if (!veil) { leap(); leap = null; }
+      busy = true;
+    } else if (veil < 1) { veil = Math.min(1, veil + dt * 6); busy = true; }
+    const { dx, dy } = keys;
+    if (dx || dy) {
+      stop();
+      const v = ((keys.run ? running : pace) * dt) / Math.hypot(dx, dy), to = land.step(me, dx * v, dy * v);
+      walked(to, dx, dy, dx * v || dy * v);
+      camera.free = null;
+      busy = true;
+    } else if (way.length) {
+      let left = speed * dt;
+      while (left > 0 && way.length) {
+        const p = way[0]!, far = Math.hypot(p.x - me.x, p.y - me.y), k = far <= left ? 1 : left / far;
+        walked({ x: me.x + (p.x - me.x) * k, y: me.y + (p.y - me.y) * k }, p.x - me.x, p.y - me.y, 1);
+        left -= far;
+        if (k === 1) way.shift();
+      }
+      if (camera.free) {
+        // The camera waits for the character to come into view, and then goes along.
+        const at = feet(), v = box(0), mx = (v.x1 - v.x0) * 0.25, my = (v.y1 - v.y0) * 0.25;
+        if (!way.length || (at.x > v.x0 + mx && at.x < v.x1 - mx && at.y > v.y0 + my && at.y < v.y1 - my)) camera.free = null;
+      }
+      if (!way.length) { const to = aim?.to; aim = null; if (to) turn(to); }
+      busy = true;
+    }
+    if (camera.step(dt, feet(), still)) busy = true;
+    const goal = dark ? 1 : 0;
+    if (night !== goal) { night = still ? goal : goal ? Math.min(1, night + dt * 2.2) : Math.max(0, night - dt * 2.2); busy = true; }
+    for (const h of map.houses) {
+      const i = h.index, to = wantsOpen(h) ? 1 : 0, was = open[i]!;
+      if (was === to) continue;
+      open[i] = still || leap ? to : to ? Math.min(1, was + dt * 5) : Math.max(0, was - dt * 5);
+      if (was < 0.5 !== open[i]! < 0.5) stale = true;
+      busy = true;
+    }
+    for (const w of walkers) if (now - w.began > w.long) { away.delete(w.seat.key ?? ''); crowdArrived(w.seat, now); }
+    walkers = walkers.filter((w) => now - w.began <= w.long);
+    for (const f of flights) if (now - f.began > f.long) burst(f.to, now, 'spark', 7);
+    flights = flights.filter((f) => now - f.began <= f.long);
+    bits = bits.filter((b) => now - b.began <= b.long);
+    if (busy) tell();
+    return busy;
+  }
+  const crowdArrived = (s: Seat, now: number) => { s.since = now; };
+  function walked(to: Point, dx: number, dy: number, went: number) {
+    gone += Math.hypot(to.x - me.x, to.y - me.y) || Math.abs(went) * 0.4;
+    // On a diagonal it keeps looking where it looked, as long as that is one of the two directions.
+    const across = dx < 0 ? 'left' : 'right', along = dy < 0 ? 'up' : 'down';
+    if (Math.abs(dx) > Math.abs(dy) * 1.05) facing = across;
+    else if (Math.abs(dy) > Math.abs(dx) * 1.05) facing = along;
+    else if (facing !== across && facing !== along) facing = along;
+    me = to;
+  }
+  /**
+   * Roofs open for who comes near. When the camera is somewhere else, or further up, they open around the
+   * middle of the view, as under a lens. From far away they stay shut and carry the name.
+   */
+  function wantsOpen(h: House): boolean {
+    const z = camera.zoom, r = h.place.rect;
+    if (z < 0.7) return z > 0.45 && !camera.free && houseAt(me) === h;
+    if (!camera.free && z >= 1.5) return Math.hypot(Math.max(r.x - me.x, 0, me.x - r.x - r.w), Math.max(r.y - me.y, 0, me.y - r.y - r.h)) < 3.2;
+    const v = box(0), mx = (v.x1 - v.x0) * 0.2, my = (v.y1 - v.y0) * 0.2;
+    return h.box.x < v.x1 - mx && h.box.x + h.box.w > v.x0 + mx && h.box.y < v.y1 - my && h.box.y + h.box.h > v.y0 + my;
+  }
+  /** Tells the page what is new about where we are. */
+  function tell() {
+    const at = camera.free ? { x: camera.x / T, y: camera.y / T } : me, h = houseAt(at), r = roomAt(at), now: Where = { building: h?.place.id ?? null, room: r && r.room.kind !== 'hall' ? r.room.id : null, level: levelOf(camera.goal) }, text = JSON.stringify(now);
+    if (text !== where) { where = text; on.onWhere?.(now); }
+    const away = (r: Rect) => Math.hypot(Math.max(r.x - me.x, 0, me.x - r.x - r.w), Math.max(r.y - me.y, 0, me.y - r.y - r.h)), closest = map.houses.reduce<House | null>((a, b) => (!a || away(b.place.rect) < away(a.place.rect) ? b : a), null), at_ = closest && away(closest.place.rect) < 7 ? closest.place.id : null;
+    if (at_ !== by) { by = at_; if (now.level === 'campus') stale = true; }
+    let best: string | null = null, least = beside;
+    const room = roomAt(me);
+    if (room) for (const s of crowd.byHouse[room.house.index]!) if (s.view && map.rooms[s.room] === room) {
+      const d = Math.hypot(s.desk.stand.x + 0.5 - me.x, s.desk.stand.y + 0.5 - me.y);
+      if (d < least) { least = d; best = s.key; }
+    }
+    if (best !== near) { near = best; stale = true; on.onNear?.(best); }
+  }
+
+  // ---------------------------------------------------------------- drawing
+  /** What is in view, in pixels of the art. */
+  const box = (more: number) => { const c = camera.origin(), z = camera.zoom; return { x0: -c.x / z - more, y0: -c.y / z - more, x1: (camera.w - c.x) / z + more, y1: (camera.h - c.y) / z + more }; };
+  const counts = (h: House) => viewOf(h.place.id, h.place.name).counts;
+  /** Views of places that have several parts, for this scene. */
+  let parts = new Map<string, PlaceView>();
+  /**
+   * What the page says about a place. It says it once for a project with two houses, or a task with rooms in
+   * both. Then the numbers are divided by where everybody sits, or the wrong roof would call for the user.
+   */
+  function viewOf(id: string, name: string): PlaceView {
+    const own = scene.places.get(id), first = firstOf(id), more = map.parts.get(first);
+    if (own && (first !== id || !more || more.every((m) => scene.places.has(m)))) return own;
+    const was = parts.get(id);
+    if (was) return was;
+    const all = own ?? scene.places.get(first), out: PlaceView = { ...nothing, ...all, id, name: first === id ? all?.name ?? name : name, counts: first === id ? { ...all?.counts } : crowd.count(id) };
+    if (first === id) for (const m of more ?? []) for (const [mood, n] of Object.entries(crowd.count(m)) as [Mood, number][]) { const left = (out.counts[mood] ?? 0) - n; if (left > 0) out.counts[mood] = left; else delete out.counts[mood]; }
+    parts.set(id, out);
+    return out;
+  }
+  /** Beyond the last tile: the mean of the wood there, so that no edge shows. */
+  const back = ((): [number, number, number] => {
+    const p = get('wood15'), sum = [0, 0, 0];
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) for (const c of [0, 1, 2]) sum[c]! += atlas.data[((p.v + y) * atlas.size + p.u + x) * 4 + c]!;
+    return sum.map((v) => v / (255 * p.w * p.h)) as [number, number, number];
+  })();
+
+  function draw(now: number): boolean {
+    const dpr = Math.min(3, devicePixelRatio || 1), w = Math.round(camera.w * dpr), h = Math.round(camera.h * dpr), z = camera.zoom, beat = still ? 0 : Math.floor((now * beats) / 1000);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const c = camera.origin(), scale = z * dpr, ox = Math.round(c.x * dpr), oy = Math.round(c.y * dpr), v = box(0);
+    painter.frame({ w, h, scale, x: ox, y: oy, night: night * 0.9, beat: beat >> 1, veil, back });
+    // The ground: neighbours in the list are drawn with one order.
+    const pieces: [number, number][] = [];
+    for (const p of map.pieces) {
+      if (p.box.x > v.x1 || p.box.x + p.box.w < v.x0 || p.box.y > v.y1 || p.box.y + p.box.h < v.y0) continue;
+      const l = pieces.at(-1);
+      if (l && l[1] === p.from) l[1] = p.to; else pieces.push([p.from, p.to]);
+    }
+    drawn = painter.drawKept(ground, pieces);
+
+    batch.n = 0;
+    const seen = map.houses.filter((h) => h.box.x < v.x1 && h.box.x + h.box.w > v.x0 && h.box.y < v.y1 && h.box.y + h.box.h > v.y0);
+    if (way.length) { const g = way.at(-1)!, pulse = 1 + Math.sin(now / 140) * 0.08; mark('goal', g.x * T, g.y * T, 0xffffff, 0.9, pulse); }
+    for (const [key, colour] of [[selected, 0x7db0ff], [near, 0xffffff], [hover, 0xffffff]] as const) { const s = key ? crowd.byKey.get(key) : undefined; if (s && open[s.house.index]! > 0.5) mark('ring', s.desk.seat.x * T + 8, s.desk.seat.y * T + 13, colour, 1, 1); }
+    const first = Math.floor(v.y0 / T) - 1, lastRow = Math.ceil(v.y1 / T) + map.tall, mine = Math.floor(me.y), alone = z < 0.32;
+    for (let y = first; y <= lastRow; y++) {
+      map.outside.copy(batch, y, v.x0, v.x1, true);
+      for (const h of seen) if (y >= h.rows[0] && y <= h.rows[1] && open[h.index]! > 0) {
+        h.inside.copy(batch, y, v.x0, v.x1, false);
+        crowd.drawRow(batch, h, y, { x0: v.x0, x1: v.x1, beat, now, still, near: camera.free ? null : near, away: away.size ? away : nobody, alpha: open[h.index]! });
+      }
+      for (const k of walkers) stroll(k, now, y);
+      if (y === mine) hero();
+      for (const h of seen) if (y >= h.rows[0] && y <= h.rows[1] && open[h.index]! < 1) {
+        h.roof.copy(batch, y, v.x0, v.x1, false, 1 - open[h.index]!);
+        if (night > 0 && crowd.busy[h.index]) h.lights.copy(batch, y, v.x0, v.x1, false, 1 - open[h.index]!);
+      }
+    }
+    if (night > 0) for (const l of map.lamps) if (l.x + l.r > v.x0 && l.x - l.r < v.x1 && l.y + l.r > v.y0 && l.y - l.r < v.y1) batch.rect(get('glow'), l.x - l.r, l.y - l.r, 2 * l.r, 2 * l.r, tint(l.colour, 0.75), 1, shines);
+    // Above everything: who needs something, what flies, and where the character is.
+    for (const h of seen) if (open[h.index]! > 0.5) for (const s of crowd.byHouse[h.index]!) if (s.view && s.head.x > v.x0 - 20 && s.head.x < v.x1 + 20 && s.head.y > v.y0 - 20 && s.head.y < v.y1 + 60 && !(near === s.key && z >= 1.5) && !away.has(s.key ?? '')) crowd.drawSign(batch, s, z, beat, now, still, Math.abs(s.head.x - me.x * T) < 18 && s.head.y > me.y * T - 24 && s.head.y < me.y * T + 34);
+    for (const f of flights) { const t = progress(now, f), e = t * t * (3 - 2 * t), far = Math.hypot(f.to.x - f.from.x, f.to.y - f.from.y), size = Math.max(1, 1.3 / z); const p = get('letter'); batch.rect(p, f.from.x + (f.to.x - f.from.x) * e - (p.w / 2) * size, f.from.y + (f.to.y - f.from.y) * e - Math.sin(t * Math.PI) * Math.min(60, 16 + far * 0.2) - (p.h / 2) * size, p.w * size, p.h * size, clear, 1); }
+    for (const b of bits) { const t = (now - b.began) / 1000, p = get(b.name), k = Math.max(1, 1 / z); batch.rect(p, b.x + b.vx * t * k - p.ax, b.y + (b.vy * t + 70 * t * t) * k - p.ay, p.w * k, p.h * k, tint(0xffffff, Math.min(1, (1 - (now - b.began) / b.long) * 2)), 1); }
+    write();
+    const split = batch.n;
+    texts.begin();
+    // Cards that are in the way of the character pale. A large one looks for another place.
+    const body = hero_(z), hides = (p: Placed) => p.x < body.x + body.w && p.x + p.card.w > body.x && p.y < body.y + body.h && p.y + p.card.h > body.y;
+    if (tried !== `${me.x}|${me.y}` && placed.some((p) => (p.was || z < 0.7) && hides(p))) { placedAt = 0; write(); tried = `${me.x}|${me.y}`; }
+    const more = texts.draw(batch, placed, { x: c.x, y: c.y, w: camera.w, h: camera.h, dpr, still, veil, pale: (p) => z >= 0.7 && hides(p) });
+    const top = batch.n;
+    for (const p of placed) if (p.card.beacon) {
+      const h = map.houses.find((h) => h.place.id === p.card.id)!, n = counts(h);
+      if (!(n.need || n.fail)) continue;
+      const s = get(n.need ? 'sign-permission' : 'sign-error'), left = p.card.beacon === 'left', k = (left ? 24 : 26) / (20 * z), up = still || !n.need || beat & 2 ? 0 : 2 / z;
+      if (left) batch.rect(s, (p.x + beaconWide / 2) / z - s.ax * k, (p.y + p.card.h / 2) / z - (s.h / 2) * k - up, s.w * k, s.h * k, clear, 1);
+      else batch.rect(s, (p.x + p.card.w / 2) / z - s.ax * k, p.y / z - up - (s.ay - 2) * k, s.w * k, s.h * k, clear, 1);
+    }
+    const covered = open[houseAt(me)?.index ?? -1] ?? 1;
+    if (z < 0.75 || covered < 0.5) { const p = get('here'), k = 0.95 / z; batch.rect(p, me.x * T - p.ax * k, me.y * T - (alone ? 0 : 8) - (p.h - 1) * k, p.w * k, p.h * k, clear, 1); }
+    painter.draw(batch, split, top, w, h);
+    drawn += batch.n;
+    return more;
+  }
+  function mark(name: string, x: number, y: number, colour: number, alpha: number, size: number) { const p = get(name); batch.rect(p, x - p.ax * size, y - p.ay * size, p.w * size, p.h * size, tint(colour, alpha), 1); }
+  /** A frame can carry a time a little before the moment in which something began. */
+  const progress = (now: number, x: { began: number; long: number }) => Math.max(0, Math.min(1, (now - x.began) / x.long));
+  const strides = ['step1', 'stand', 'step2', 'stand'] as const;
+  function hero() {
+    const walking = !!(keys.dx || keys.dy || way.length), side = facing === 'left' || facing === 'right', p: View = side ? 'side' : facing as View;
+    batch.stand(get('shadow'), me.x * T, me.y * T + 2);
+    batch.stand(get(`hero-worker0-${p}-${walking ? strides[Math.floor(gone * 1.9) % 4]! : 'stand'}`), me.x * T, me.y * T + 3, clear, 0.55, plain, facing === 'left');
+  }
+  function stroll(k: Walker, now: number, row: number) {
+    const all = lengths(k.way), t = progress(now, k) * all.at(-1)!;
+    let i = 1;
+    while (i < all.length - 1 && all[i]! < t) i++;
+    const a = k.way[i - 1]!, b = k.way[i]!, f = (t - all[i - 1]!) / Math.max(0.01, all[i]! - all[i - 1]!), x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
+    if (Math.floor(y) !== row || open[k.seat.house.index]! < 0.5) return;
+    const across = Math.abs(b.x - a.x) > Math.abs(b.y - a.y);
+    crowd.walker(batch, k.seat, across ? 'side' : b.y < a.y ? 'up' : 'down', strides[Math.floor(t * 1.9) % 4]!, x * T, y * T + 3, across && b.x < a.x);
+  }
+  const lengths = (p: Point[]) => p.reduce<number[]>((l, q, i) => [...l, i ? l.at(-1)! + Math.hypot(q.x - p[i - 1]!.x, q.y - p[i - 1]!.y) : 0], []);
+
+  // ---------------------------------------------------------------- words
+  /** Where the character is on the screen, in the units of the cards. From afar it is a pin. */
+  const hero_ = (z: number): Rect => (z < 0.7 ? { x: me.x * T * z - 13, y: me.y * T * z - 42, w: 26, h: 42 } : { x: (me.x * T - 9) * z, y: (me.y * T - 26) * z, w: 18 * z, h: 28 * z });
+  /** The zoom that we are on the way to, in steps, so that the cards do not change twice on the way. */
+  const goal_ = () => 2 ** (Math.floor(Math.log2(camera.goal) * 5 + 1e-6) / 5);
+  /** Writes the cards for this level. Only when something about them changed. */
+  function write() {
+    const z = camera.zoom, level = levelOf(z), step = Math.round(Math.log2(z) * (level === 'campus' ? 5 : 3)), key = [level, step, z >= 0.93, dark, near, selected, hover, level === 'campus' && [over, by, goal_()]].join('|');
+    if (stale || key !== written) { cards = compose(level, z); written = key; stale = false; placedAt = 0; }
+    if (placedAt === z) return;
+    // From afar everything makes room for the pin. Close up only what is large does: the rest pales, or it would jump while one walks.
+    const what = taken(level, z), hero: Taken = { ...hero_(z), weight: 12 };
+    placed = place(cards, z, 3, level === 'campus' ? [...what, hero] : what);
+    what.push(hero);
+    for (const c of large) placed = lay(placed, c, z, what);
+    placedAt = z;
+  }
+  /** What no card should cover: whoever needs the user above all, then the others, and from afar roofs and landmarks. */
+  function taken(level: Level, z: number): Taken[] {
+    const out: Taken[] = [], add = (x: number, y: number, w: number, h: number, weight: number, more: Partial<Taken> = {}) => void out.push({ x: x * z, y: y * z, w: w * z, h: h * z, weight, ...more });
+    if (level === 'campus') {
+      for (const { place: p, box: b } of map.houses) {
+        // A small roof is gone under a card, while a large one is still known by the rest.
+        const roofs = p.roofs ?? [p.rect], large = roofs.reduce((n, r) => n + r.w * r.h, 0) * (T * z) ** 2;
+        for (const r of roofs) add(r.x * T, r.y * T - roofUp, r.w * T, r.h * T + roofUp, 14 * Math.min(1, 2800 / large), { part: true });
+        // Right above or below a roof, a card would be taken for that of this building.
+        out.push({ x: b.x * z + 4, y: b.y * z - 20, w: b.w * z - 8, h: b.h * z + 30, weight: 5, of: p.id });
+        // A landmark is so small that hardly any of a card is on it when it is gone. So it counts as a whole.
+        add(p.landmarkAt.x * T + 6, p.landmarkAt.y * T, p.landmarkAt.w * T - 12, p.landmarkAt.h * T - 6, 3);
+        add(p.landmarkAt.x * T + 6, (p.landmarkAt.y + p.landmarkAt.h) * T - 88, p.landmarkAt.w * T - 12, 88, 6, { part: true });
+      }
+      return out;
+    }
+    const size = Math.max(20 * z, 26);
+    for (const h of map.houses) if (open[h.index]! >= 0.5) for (const s of crowd.byHouse[h.index]!) {
+      if (!s.view) continue;
+      const of = `a:${s.key}`, waits = !!s.view.needs || s.view.mood === 'fail' || s.view.mood === 'need', { x, y } = s.head;
+      if (waits && s.key !== near) out.push({ x: x * z - size / 2, y: (y - 13) * z - size, w: size, h: size, weight: 8, of });
+      if (s.view.mood !== 'planned') add(x - 10, y - 12, 20, 34, waits ? 6 : 1.5, { of });
+      add(s.desk.at.x * T, s.desk.at.y * T - 12, 2 * T, T + 12, waits ? 2 : 0.6, { of });
+    }
+    return out;
+  }
+  /** Around a building: above it, in its corners, before it and beside it. `h` has the size of the roof in it. */
+  function around(h: House, w: number, high: number): Spot[] {
+    const { box: b, middle: m } = h;
+    return [
+      [-w / 2, -high - 2, m.x - b.x, m.top - b.y], ...[0.5, 0, 1, 0.25, 0.75].map((k): Spot => [-w * k, -high - 2, b.w * k, 0]), [2, 2, 0, 0], [-w - 2, 2, b.w, 0], [2, -high - 2, 0, b.h], [-w - 2, -high - 2, b.w, b.h],
+      [-w / 2, 3, b.w / 2, 0], [-w / 2, -high / 2, b.w / 2, b.h / 2],
+      ...[0.5, 0, 1, 0.25, 0.75].map((k): Spot => [-w * k, 3, b.w * k, b.h]), ...[0.5, 0.2, 0.8].flatMap((k): Spot[] => [[-w - 3, -high / 2, 0, b.h * k], [3, -high / 2, b.w, b.h * k]]),
+    ];
+  }
+  function compose(level: Level, z: number): Card[] {
+    large = [];
+    return level === 'campus' ? fromAfar(z) : closeUp(level, z);
+  }
+  /**
+   * One remembers a place by its roof and its landmark, so from afar the cards stand beside them. If there is
+   * space for all of what is known, it is there. If not, one line each, and the whole card for the building
+   * that one stands at or points to.
+   */
+  function fromAfar(z: number): Card[] {
+    const px = T * z, all = map.houses.map((h) => {
+      const p = h.place, v = viewOf(p.id, p.name), urgent = (v.counts.need ?? 0) * 3 + (v.counts.fail ?? 0) * 2, size = Math.max(11.5, Math.min(14, 9 + p.rect.w * px * 0.022));
+      const base = { id: p.id, target: { kind: 'building', id: p.id } as const, rank: 60 + Math.min(20, urgent), must: true, beacon: 'left' as const, x: h.box.x, y: h.box.y };
+      const whole = board(v, { most: Math.max(140, Math.min(220, 56 * px)), size, dark, objective: 0, hot: false, archived: p.archived, counts: true, far: true, beacon: true });
+      return { h, v, whole: { ...base, ...whole, spots: around(h, whole.w, whole.h) }, base };
+    });
+    const goal = goal_(), whole = place(all.map((a) => a.whole), goal, 4, taken('campus', goal));
+    if (whole.length === all.length && whole.every((p) => p.loss < 1.5)) return all.map((a) => a.whole);
+    large = [by, over].flatMap((id, i, l) => (id && l.indexOf(id) === i ? all.filter((a) => a.base.id === id) : [])).map((a) => ({ ...a.whole, spots: [], rank: 100 }));
+    return all.map(({ h, v, base }) => { const p = plate(v, 150, dark, h.place.archived); return { ...base, ...p, spots: around(h, p.w, p.h) }; });
+  }
+  function closeUp(level: Level, z: number): Card[] {
+    const out: Card[] = [], px = T * z;
+    for (const h of map.houses) {
+      const p = h.place, v = viewOf(p.id, p.name), shut = open[h.index]! < 0.5, r = p.rect, urgent = (v.counts.need ?? 0) * 3 + (v.counts.fail ?? 0) * 2, m = h.middle, target: Target = { kind: 'building', id: p.id };
+      if (shut) {
+        const b = board(v, { most: Math.max(120, Math.min(260, r.w * px - 12)), size: 13, dark, objective: 2, hot: false, archived: p.archived, counts: true });
+        out.push({ ...b, id: p.id, target, rank: 60 + Math.min(20, urgent), must: true, beacon: 'above', x: m.x, y: m.y, spots: [[-b.w / 2, -b.h / 2]] });
+        continue;
+      }
+      // Open: a plate at its sign, beside the way in.
+      const b = board({ ...v, counts: {} }, { most: 280, size: 13, dark, objective: 0, hot: false, archived: p.archived, counts: false });
+      out.push({ ...b, id: p.id, target, rank: 62, x: (p.sign.x + 0.5) * T, y: (p.sign.y + 0.5) * T, spots: [[-b.w / 2, -b.h / 2], [-b.w / 2, b.h / 2 + 2], [-b.w - 8, -b.h / 2], [8, -b.h / 2]] });
+      for (const { room, house, box } of map.rooms) if (house === h && room.kind !== 'hall') out.push(roomCard(room, box, level, z));
+      for (const s of crowd.byHouse[h.index]!) if (s.view) { const c = agentCard(s, level, z); if (c) out.push(c); }
+    }
+    // The one that one stands by comes last, and so lies on top.
+    large.sort((a, b) => a.rank - b.rank);
+    return out;
+  }
+  /** On the wall above the room. Along it there is nearly always a place between the desks. */
+  function roomCard(room: Room, q: Rect, level: Level, z: number): Card {
+    const v = viewOf(room.id, room.name), wide = q.w * T * z, close = level !== 'building', size = close ? 13 : 11.5;
+    const b = board(v, { most: Math.max(72, Math.min(close ? 330 : 230, wide - 6)), size, dark, objective: close || q.h * T * z > 100 ? 1 : 0, hot: false, archived: room.archived, counts: true });
+    const s = board(v, { most: Math.max(72, Math.min(230, wide - 6)), size, dark, objective: 0, hot: false, archived: room.archived, counts: false });
+    const spots = (w: number, h: number): Spot[] => [[-8, 0], [3, 0], [-8, -28], [-24, 0]].flatMap(([up, more]) => room.parts.flatMap((p) => [0.5, 0, 1, 0.25, 0.75].map((k): Spot => [-w * k + (k === 0 ? 3 : k === 1 ? -3 : 0), -h + more!, (p.x + p.w * k) * T, p.y * T + up!])));
+    const urgent = (v.counts.need ?? 0) * 3 + (v.counts.fail ?? 0) * 2;
+    return { ...b, id: room.id, target: { kind: 'room', id: room.id }, rank: 50 + Math.min(9, urgent), most: 5, x: 0, y: 0, spots: spots(b.w, b.h), small: { ...s, spots: spots(s.w, s.h) } };
+  }
+  function agentCard(s: Seat, level: Level, z: number): Card | null {
+    const a = s.view!, key = s.key!, urgent = a.mood === 'need' || a.mood === 'fail', mine = key === selected;
+    const base = { id: `a:${key}`, target: { kind: 'agent', key } as Target, x: s.head.x, y: s.head.y };
+    // All about it if one stands by it or points to it. While its conversation is open, all that is there already.
+    if ((key === near && !mine) || key === hover) {
+      const b = sheet(a, level === 'desk' ? 244 : 224, dark, true), { w, h } = b, row = (ay: number, up: 0 | 1): Spot[] => [[-w / 2, -h * up, 0, ay], [-w, -h * up, 16, ay], [0, -h * up, -16, ay]];
+      const side = (ax: number): Spot[] => [[0, -h / 2, ax], [-w, -h / 2, -ax], [0, -h, ax, 14], [-w, -h, -ax, 14], [0, 0, ax, -14], [-w, 0, -ax, -14]];
+      large.push({ ...base, ...b, rank: key === near ? 100 : 99, spots: [...row(-13 - Math.max(24, 21 * z) / z, 1), ...side(14), ...row(36, 0), ...row(-52, 1), ...side(34), ...row(52, 0), ...row(-70, 1)] });
+    }
+    if (level === 'desk') { const b = sheet(a, Math.round(Math.max(118, Math.min(230, 41 * z - 6))), dark, mine); return { ...base, ...b, rank: urgent ? 90 : 70, most: urgent ? 99 : 7, spots: [[12 * z, -13 * z], [12 * z, -13 * z - 24], [12 * z, 0]] }; }
+    if (level === 'building' && z < 0.93 && !mine) return null;
+    const deep = level === 'room' ? 1 : 0, b = tag(a, deep, (deep ? Math.max(58, 41 * z) : 62 * z) * (a.role === 'worker' ? 1 : 1.6), dark, mine), under = (s.desk.facing === 'up' ? 31 : 21) * z;
+    return { ...base, ...b, rank: mine ? 95 : urgent ? 90 : a.role !== 'worker' ? 45 : a.mood === 'work' || a.mood === 'good' ? 40 : 30, most: urgent || mine ? 99 : 5, spots: deep ? [[11.5 * z, -7 * z], [11.5 * z, 3 * z], [11.5 * z, -16 * z]] : [[-b.w / 2, under], [-b.w / 2, under + 6], [11 * z, 2 * z], [11 * z, -8 * z], [-b.w - 11 * z, -8 * z]] };
+  }
+
+  // ---------------------------------------------------------------- finding and going
+  /** What is under a point of the screen. */
+  function find(sx: number, sy: number): Target {
+    const c = camera.origin();
+    // The most urgent card lies on top, and it comes first.
+    // Where the small one was counts too, or a card that opened elsewhere would close again under the pointer.
+    const on = (r: Rect) => sx >= r.x + c.x && sx <= r.x + c.x + r.w && sy >= r.y + c.y && sy <= r.y + c.y + r.h;
+    for (const p of placed) if (on({ x: p.x, y: p.y, w: p.card.w, h: p.card.h }) || (p.was && on(p.was))) return p.card.target;
+    const w = camera.toWorld(sx, sy), at = { x: w.x / T, y: w.y / T };
+    for (const h of map.houses) if (open[h.index]! > 0.5) for (const s of crowd.byHouse[h.index]!) {
+      const { desk } = s, top = Math.min(desk.at.y, desk.seat.y) * T - 12, foot = (Math.max(desk.at.y, desk.seat.y) + 1) * T;
+      if (s.view && w.x > desk.at.x * T - 3 && w.x < desk.at.x * T + 35 && w.y > top && w.y < foot) return { kind: 'agent', key: s.key! };
+    }
+    for (const h of map.houses) {
+      const m = h.place.landmarkAt, shut = open[h.index]! < 0.5;
+      if (at.x > m.x && at.x < m.x + m.w && at.y > m.y - 2 && at.y < m.y + m.h) return { kind: 'building', id: h.place.id };
+      if (shut && (houseAt(at) === h || houseAt({ x: at.x, y: at.y + roofUp / T }) === h)) return { kind: 'building', id: h.place.id };
+    }
+    const r = roomAt(at);
+    if (r && levelOf(camera.zoom) === 'building' && r.room.kind !== 'hall') return { kind: 'room', id: r.room.id };
+    return { kind: 'point', at };
+  }
+  /** Where one stands to be at a target, which zoom shows it, and which way one looks then. */
+  function reach(t: Target): Place | null {
+    if (t.kind === 'point') { const at = land.nearest(t.at, 6); return at && { at: land.fits(t.at.x, t.at.y) ? t.at : at, zoom: 0 }; }
+    if (t.kind === 'agent') {
+      const s = crowd.byKey.get(t.key);
+      if (!s) return null;
+      const { stand, seat } = s.desk, at = { x: stand.x + 0.5, y: stand.y + 0.5 };
+      return { at, zoom: 1.5, look: seat.x < stand.x ? 'left' : seat.x > stand.x ? 'right' : seat.y < stand.y ? 'up' : 'down' };
+    }
+    if (t.kind === 'room') {
+      const r = map.rooms.find((r) => r.room.id === t.id), at = r && land.inside(r.room);
+      return at ? { at, zoom: 1.2, look: 'up' } : null;
+    }
+    const h = map.houses.find((h) => h.place.id === t.id), door = h?.place.doors[0];
+    if (!h) return null;
+    const at = land.nearest(door ? { x: door.x + 0.5, y: door.y - 0.5 } : { x: h.place.rect.x, y: h.place.rect.y });
+    return at && { at, zoom: 0.9, look: 'up' };
+  }
+  /** Close enough to see what one goes to. */
+  const show = (zoom: number) => { if (camera.goal < zoom) camera.zoomTo(zoom === 1.5 ? zooms.room : Math.max(zoom, 1)); };
+  const turn = (to: Place) => { if (to.look) facing = to.look; tell(); };
+  function walk(target: Target, to: Place, path: Point[], least = running * 0.85) {
+    way = path;
+    aim = { target, to };
+    // Nobody waits for more than a few seconds, however large the campus is.
+    speed = Math.max(least, lengths([me, ...path]).at(-1)! / 3.5);
+  }
+  /** The world changed on the way. What one walks to may be elsewhere now, or gone, and then one goes to where it was. */
+  function goOn() {
+    if (!aim) return;
+    const { target } = aim, to = reach(target) ?? aim.to, path = land.onward(me, way, to.at);
+    if (path) walk(target, to, path, speed); else stop();
+  }
+  const goTo: Engine['goTo'] = (t, how) => {
+    const to = reach(t);
+    if (!to) return false;
+    const path = how === 'walk' && !still && land.path(me, to.at);
+    if (path) {
+      walk(t, to, path);
+      show(to.zoom);
+      wake();
+      return true;
+    }
+    stop();
+    const land_ = () => {
+      // The world may have changed while it was dark.
+      const now = reach(t) ?? to;
+      me = land.fits(now.at.x, now.at.y) ? now.at : land.nearest(now.at, 40) ?? me;
+      camera.free = null;
+      show(now.zoom);
+      if (camera.goal !== camera.zoom) camera.zoom = camera.goal;
+      camera.snap(feet());
+      turn(now);
+    };
+    if (still) land_(); else leap = land_;
+    unsettled = true;
+    wake();
+    return true;
+  };
+
+  // ---------------------------------------------------------------- what the user does
+  const listening_ = new AbortController(), let_go = listen(canvas, {
+    listening: () => listening && !dead,
+    walk(dx, dy, run) { keys = { dx, dy, run }; if (dx || dy) { if (camera.free) camera.free = null; } wake(); },
+    open() {
+      if (near) { on.onOpen?.({ kind: 'agent', key: near }); return true; }
+      const room = roomAt(me);
+      if (room && room.room.kind !== 'hall') { on.onOpen?.({ kind: 'room', id: room.room.id }); return true; }
+      const h = houseAt(me) ?? map.houses.find(({ place: { doors, landmarkAt: m } }) => doors.some((d) => Math.hypot(d.x + 0.5 - me.x, d.y + 0.5 - me.y) < 3.2) || Math.hypot(Math.max(m.x - me.x, 0, me.x - m.x - m.w), Math.max(m.y - me.y, 0, me.y - m.y - m.h)) < 1.4);
+      if (!h) return false;
+      on.onOpen?.({ kind: 'building', id: h.place.id });
+      return true;
+    },
+    click(x, y) {
+      const t = find(x, y);
+      goTo(t, 'walk');
+      if (t.kind !== 'point') on.onOpen?.(t);
+    },
+    twice(x, y) { const next = levelOf(camera.goal) === 'campus' ? zooms.building : levelOf(camera.goal) === 'building' ? zooms.room : zooms.desk; stop(); camera.zoomTo(next, x, y); wake(); },
+    hover(x, y) {
+      const t = find(x, y), key = t.kind === 'agent' ? t.key : null, house = t.kind === 'building' ? t.id : null;
+      canvas.style.cursor = t.kind === 'point' ? 'default' : 'pointer';
+      if (key !== hover || house !== over) { hover = key; over = house; stale = true; wake(); }
+    },
+    leave() { if (hover || over) { hover = over = null; stale = true; wake(); } },
+    pan(dx, dy) { canvas.style.cursor = 'grabbing'; camera.panBy(dx, dy); unsettled = true; tell(); wake(); },
+    release() { canvas.style.cursor = 'default'; unsettled = true; wake(); },
+    zoom(by, x, y) {
+      // With the pointer at the character, or on the way to it, the camera stays with it.
+      const at = feet(), c = camera.origin(), close = !camera.free && Math.hypot(at.x * camera.zoom + c.x - x, at.y * camera.zoom + c.y - y) < Math.min(camera.w, camera.h) * 0.12;
+      if (close) camera.zoomTo(camera.goal * by); else camera.zoomTo(camera.goal * by, x, y);
+      unsettled = true;
+      wake();
+    },
+  }, listening_.signal), signal = { signal: listening_.signal };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); else rest(); }, signal);
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); rest(); lost ??= setTimeout(() => { if (!dead) on.onFailed?.('The graphics card stopped drawing the campus.'); }, 5000); }, signal);
+  canvas.addEventListener('webglcontextrestored', () => { clearTimeout(lost); lost = undefined; painter.begin(); ground = painter.keep(map.ground); texts.forget(); wake(); }, signal);
+  const size = new ResizeObserver(() => { camera.w = host.clientWidth; camera.h = host.clientHeight; camera.goal = Math.max(camera.goal, camera.least()); if (!camera.free) camera.snap(feet()); wake(); }), watch = new IntersectionObserver((all) => { inView = all.at(-1)!.isIntersecting; if (inView) wake(); else rest(); });
+
+  // ---------------------------------------------------------------- what happened
+  const headOf = (s: Seat): Point => (open[s.house.index]! > 0.5 ? { x: s.head.x, y: s.head.y } : { x: s.house.box.x + s.house.box.w / 2, y: s.house.box.y + s.house.box.h / 2 });
+  function burst(at: Point, now: number, name: string, n: number) {
+    for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (dice(i, now) - 0.5) * 2.6, v = 28 + dice(i, now, 1) * 34; bits.push({ x: at.x, y: at.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 1.4, began: now, long: 700 + dice(i, now, 2) * 500, name: name === 'bit' ? `bit${i % 5}` : name }); }
+  }
+  function signalled(s: Signal) {
+    if (still || !awake()) return;
+    const now = performance.now(), seat = (k: string) => crowd.byKey.get(k), v = box(60), seen = (p: Point) => p.x > v.x0 && p.x < v.x1 && p.y > v.y0 && p.y < v.y1;
+    if (s.kind === 'delegate') {
+      const a = seat(s.from), b = seat(s.to);
+      if (!a || !b) return;
+      const from = headOf(a), to = headOf(b);
+      if (!seen(from) && !seen(to)) return;
+      flights.push({ from, to, began: now, long: 900 + Math.min(900, Math.hypot(to.x - from.x, to.y - from.y) * 1.2) });
+    } else {
+      const a = seat(s.agent);
+      if (!a || !seen(headOf(a))) return;
+      if (s.kind === 'finished') burst(headOf(a), now, 'bit', 22);
+      else if (s.kind === 'failed') burst(headOf(a), now, 'smoke', 6);
+      else if (s.kind === 'asked') a.since = now;
+      else {
+        const door = map.rooms[a.room]!.room.doors[0], from = door && land.nearest({ x: door.x + 0.5, y: door.y + 0.5 }, 3), to = { x: a.desk.stand.x + 0.5, y: a.desk.stand.y + 0.5 }, path = from && land.path(from, to);
+        if (from && path?.length && a.key) { const all = [from, ...path]; walkers.push({ seat: a, way: all, began: now, long: (lengths(all).at(-1)! / 6) * 1000 }); away.add(a.key); }
+      }
+    }
+    wake();
+  }
+
+  // ---------------------------------------------------------------- begin
+  function fit() {
+    const { bounds: b } = world;
+    camera.land = { x: (b.x - edge / 3) * T, y: (b.y - edge / 3) * T, w: (b.w + (2 * edge) / 3) * T, h: (b.h + (2 * edge) / 3) * T };
+  }
+  fit();
+  camera.w = host.clientWidth;
+  camera.h = host.clientHeight;
+  camera.zoom = camera.goal = Math.max(camera.least(), o.view?.zoom ?? zooms.room);
+  if (!land.fits(me.x, me.y)) me = land.nearest(me, 40) ?? { x: world.spawn.x + 0.5, y: world.spawn.y + 0.5 };
+  if (o.view?.camera) camera.free = { x: o.view.camera.x * T, y: o.view.camera.y * T };
+  camera.snap(feet());
+  open = map.houses.map((h) => (wantsOpen(h) ? 1 : 0));
+  size.observe(host);
+  watch.observe(host);
+  tell();
+  wake();
+
+  return {
+    setWorld(w) {
+      if (w === world) return;
+      const same = new Map(map.houses.map((h) => [h.place.id, open[h.index]!])), before = map, free = w.solid === world.solid;
+      world = w;
+      map = buildMap(world, atlas, before);
+      // Usually somebody only sat down, and then the ground on the card is still the right one.
+      if (map.ground !== before.ground) { painter.forget(ground); ground = painter.keep(map.ground); }
+      land = new Land(world);
+      crowd.setMap(map, scene);
+      parts = new Map();
+      open = map.houses.map((h) => same.get(h.place.id) ?? 0);
+      // Who is on the way to a desk goes on, if that is where it was and nothing was built in between.
+      walkers = walkers.flatMap((k) => { const seat = crowd.byKey.get(k.seat.key ?? ''), a = seat?.desk.stand, b = k.seat.desk.stand; return seat && a!.x === b.x && a!.y === b.y && (free || land.clear(k.way[0]!, k.way.slice(1))) ? [{ ...k, seat }] : []; });
+      away.clear();
+      for (const k of walkers) away.add(k.seat.key!);
+      if (!land.fits(me.x, me.y)) me = land.nearest(me, 40) ?? { x: world.spawn.x + 0.5, y: world.spawn.y + 0.5 };
+      goOn();
+      fit();
+      stale = true;
+      tell();
+      wake();
+    },
+    setScene(s) {
+      if (s === scene) return;
+      const places = s.places !== scene.places;
+      scene = s;
+      const changed = crowd.setScene(s, performance.now());
+      if (!changed.length && !places) return;
+      parts = new Map();
+      stale = true;
+      tell();
+      wake();
+    },
+    signal: signalled,
+    setLook(look) {
+      dark = look.dark ?? dark;
+      still = look.still ?? still;
+      if (still) { flights = []; bits = []; walkers = []; away.clear(); }
+      stale = true;
+      wake();
+    },
+    setKeys(yes) { listening = yes; if (!yes) let_go(); },
+    select(a) { if (a !== selected) { selected = a; stale = true; wake(); } },
+    goTo,
+    setLevel(l) { camera.zoomTo(l === 'campus' ? Math.min(zooms.campus, Math.max(camera.least(), 0.12)) : zooms[l]); unsettled = true; tell(); wake(); },
+    setInsets(i) { camera.insets = { ...i }; camera.goal = Math.max(camera.goal, camera.least()); wake(); },
+    view,
+    stats: () => ({ fps: raf && gaps.length ? Math.round(1000 / (gaps.reduce((a, b) => a + b, 0) / gaps.length)) : 0, frameMs: took.length ? took.reduce((a, b) => a + b, 0) / took.length : 0, drawn, agents: crowd.byKey.size, sleeping: !raf && timer === undefined, cards: placed.map((p) => { const c = camera.origin(); return { id: p.card.id, x: p.x + c.x, y: p.y + c.y, w: p.card.w, h: p.card.h, large: !!p.was }; }) }),
+    destroy() {
+      if (dead) return;
+      dead = true;
+      rest();
+      clearTimeout(settle);
+      clearTimeout(lost);
+      listening_.abort();
+      size.disconnect();
+      watch.disconnect();
+      painter.forget(ground);
+      painter.end();
+      canvas.remove();
+    },
+  };
+};
