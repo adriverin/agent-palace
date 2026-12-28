@@ -211,7 +211,7 @@ try {
   await check('the story: on a phone it takes the screen, and gives it back', async () => {
     const p = await phone(), sheet = p.getByRole('dialog', { name: 'Story of shop' });
     await p.getByRole('button', { name: /^Project: / }).tap();
-    await p.locator('.project-list').getByRole('button', { name: 'shop' }).tap();
+    await p.locator('.project-list').getByRole('button', { name: /^shop/ }).tap();
     await p.waitForTimeout(350);
     await shot('projects-10-phone', p);
     await p.getByRole('button', { name: 'Summary and history of shop' }).tap();

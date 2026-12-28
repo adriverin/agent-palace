@@ -72,16 +72,17 @@ export function bucket(s: Session): Bucket {
 export const bucketLabel = (b: Bucket, n: number) => countOf(b === 'review' ? 'good' : b, n);
 
 const matches = (query: string, ...of: string[]) => { const text = of.join(' ').toLowerCase(); return query.toLowerCase().split(/\s+/).every((w) => text.includes(w)); };
-/** `open`: all that is not done. `next`: planned, so there is no agent yet. */
-export type Filter = 'open' | 'next' | Exclude<Bucket, 'fail'>;
-export function visible(s: Session, filter: Filter, query: string, code = ''): boolean {
+/** `open`: all that is not done. */
+export type Filter = 'open' | Kind;
+/** With `w`, those are also found that wait for another agent. */
+export function visible(s: Session, filter: Filter, query: string, code = '', w: World = nothing, now = Date.now()): boolean {
   // Without a query everything matches, and this is asked for every session at each change.
-  if (filter === 'next' || (query.trim() && !matches(query, code, s.name, s.task, s.project, s.branch, s.prompt, s.activity, agentName(s.adapterId), s.key))) return false;
-  const b = bucket(s);
-  if (filter === 'done') return b === 'done';
+  if (query.trim() && !matches(query, code, s.name, s.task, s.project, s.branch, s.prompt, s.activity, agentName(s.adapterId), s.key)) return false;
+  const done = s.taskState === 'done' && !atWork(s);
+  if (filter === 'done') return done;
   // Terminals that were closed elsewhere are history, not open work.
-  if (b === 'done' || (s.connection === 'stored' && s.origin !== 'app')) return false;
-  return filter === 'open' || b === filter || (filter === 'need' && b === 'fail');
+  if (done || !counts(s)) return false;
+  return filter === 'open' || standing(s, w, now).kind === filter;
 }
 
 const noProject = 'No project';
@@ -383,10 +384,6 @@ export function progress(s: Session): Progress | null {
   return { done, total: s.plan.length, now: (s.plan.find((p) => p.state === 'doing') ?? s.plan.find((p) => p.state === 'todo'))?.text ?? '' };
 }
 
-/** Counts per bucket, without the empty ones. */
-export const split = (all: Session[]): { bucket: Bucket; n: number }[] =>
-  buckets.map((b) => ({ bucket: b, n: all.filter((s) => bucket(s) === b).length })).filter((x) => x.n);
-
 // --- writing to several agents ---------------------------------------------
 
 /** A session's key, `project:` and a name, `task:` with a project and a name, `all`, or `chat:` and a project. */
@@ -462,20 +459,10 @@ export function endOf(key: string, { sessions, planned }: Pick<Ends, 'sessions' 
 /** It waits for a word from the user. One that has nothing before it just stands there until it is wanted. */
 export const plannedNeeds = (p: Planned, links: Link[]) => p.state === 'failed' || (p.state === 'ready' && before(p.key, links).length > 0);
 
-const both = (names: string[]) => (names.length > 2 ? `${names.length} others` : names.join(' and '));
-/** Its state in words, and what is to happen. */
-export function plannedStatus(p: Planned, links: Link[], ends: Pick<Ends, 'sessions' | 'planned'>): { tone: Tone; label: string } {
-  const asked = p.asked && (ends.sessions.get(p.asked.key)?.session.name || 'The agent before it');
-  switch (p.state) {
-    case 'starting': return { tone: 'work', label: 'Starting' };
-    case 'failed': return { tone: 'fail', label: 'Could not start' };
-    case 'deciding': return { tone: 'idle', label: `${asked} decides` };
-    case 'declined': return { tone: 'idle', label: `${asked} did not start it` };
-    case 'ready': if (before(p.key, links).length) return { tone: 'need', label: 'Can start' };
-  }
-  if (!before(p.key, links).length) return { tone: 'idle', label: 'Not started' };
-  const open = before(p.key, links).flatMap((l) => { const e = endOf(l.from, ends); return e && !met(l, e) ? [e] : []; }), held = open.filter((e) => e.state === 'held'), rests = open.length > 0 && open.every((e) => e.state === 'finished');
-  return { tone: 'idle', label: held.length ? `Held up by ${both(held.map((e) => e.name))}` : rests ? `Waits for more from ${both(open.map((e) => e.name))}` : open.length ? `Waits for ${both(open.map((e) => e.name))}` : 'Starts next' };
+/** Its state in words. With all that the state of the page has, others are called by their codes. */
+export function plannedStatus(p: Planned, links: Link[], ends: Pick<Ends, 'sessions' | 'planned'> & Partial<World>): { tone: Tone; label: string } {
+  const at = standing(p, { ...nothing, ...ends, links }, Date.now());
+  return { tone: tones[at.kind], label: inWords(at) };
 }
 /** What happens once those before it have finished. */
 export function plannedRule(p: Planned, links: Link[], ends: Pick<Ends, 'sessions' | 'planned'>): string {
@@ -484,6 +471,7 @@ export function plannedRule(p: Planned, links: Link[], ends: Pick<Ends, 'session
   const from = before(p.key, links).flatMap((l) => endOf(l.from, ends) ?? []);
   return from.length === 1 ? `if ${from[0]!.name} says so` : 'if the agent before it says so';
 }
-export function visiblePlan(p: Planned, filter: Filter, query: string, links: Link[], code = ''): boolean {
-  return (filter === 'open' || filter === 'next' || (filter === 'need' && plannedNeeds(p, links))) && matches(query, code, p.name, p.task, p.project, p.prompt, agentName(p.adapterId));
+export function visiblePlan(p: Planned, filter: Filter, query: string, w: World, code = '', now = Date.now()): boolean {
+  // That it has not started is true of each of them, whomever it waits for.
+  return (filter === 'open' || filter === 'planned' || standing(p, w, now).kind === filter) && matches(query, code, p.name, p.task, p.project, p.prompt, agentName(p.adapterId));
 }

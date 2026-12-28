@@ -4,6 +4,7 @@ import { App } from './app.tsx';
 import { connection } from './connection.ts';
 import './style.css';
 import './tasks.css';
+import './standing.css';
 
 void connection.start();
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

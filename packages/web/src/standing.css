@@ -1,0 +1,71 @@
+/* The states that are not among the colours of style.css, and the counts of all of them. Each
+   state has a colour, a sign (icons.tsx) and words (standing.ts), so none of them stands alone. */
+:root {
+  --limit: light-dark(#a8317f, #d264ad);
+  --limit-text: light-dark(#8f2468, #ff9fd6);
+  --limit-card: light-dark(#f0b4dc, #7a2a63);
+  /* Lighter than the one above, because some eyes see these two hues as the same. */
+  --wait: light-dark(#4f91b0, #47819a);
+  --wait-text: light-dark(#235a73, #9fd0e4);
+}
+.avatar.limit { --tone: var(--limit); } .avatar.wait { --tone: var(--wait); } .avatar.planned { --tone: var(--idle); } .avatar.done { --tone: var(--off); }
+.avatar.done .mark { stroke: var(--text); color: var(--text); opacity: .55; }
+/* Nobody is behind it yet, so it is only drawn. */
+.avatar.to-come .shape, :is(.tile, .panel).planned .avatar.to-come .shape { fill: none; stroke: var(--tone); stroke-width: 2.5; stroke-dasharray: 5 3.5; }
+.avatar.to-come .mark { stroke: var(--tone); color: var(--tone); }
+.avatar.quiet .dots circle { animation-play-state: paused; opacity: .8; }
+i.limit { background: var(--limit); } i.wait { background: var(--wait); }
+.dot.planned { background: none; box-shadow: inset 0 0 0 1.5px var(--idle); }
+.split-bar i.planned { background: none; box-shadow: inset 0 0 0 1.5px var(--idle); }
+.dot.off, .split-bar i.off, .dot.done { background: var(--off); }
+.status > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.status.limit { color: var(--limit-text); } .status.wait { color: var(--wait-text); }
+.tile.limit, .entry.limit { --tone: var(--limit); --label: var(--limit-text); --tinted: var(--limit-card); }
+.tile.wait { --tone: var(--wait); --label: var(--wait-text); }
+.states .limit { background: var(--limit-card); }
+
+/* The button for the whole card would get the light grey of a small one. */
+.lead-card .lead-main:hover { background: none; }
+
+/* `2 working · 1 waits for you`: each of them shows only those. */
+.tally { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; font-size: 13px; }
+.tally .split-bar { margin-right: 10px; }
+.tally button { flex: none; gap: 5px; padding: 2px 7px; font-size: inherit; font-weight: 400; color: var(--muted); background: none; font-variant-numeric: tabular-nums; }
+.tally button:hover:not(:disabled) { background: var(--fill); color: var(--text); }
+.tally button[aria-pressed='true'] { background: var(--fill-strong); color: var(--text); }
+.tally.packed .in-words { display: none; }
+.tally.packed button { padding: 2px 5px; }
+/* The name of the task goes before the words. */
+.task-head .tally { flex: none; flex-wrap: nowrap; font-size: 12.5px; }
+.task-head h4 { flex: 0 1 auto; min-width: 5ch; }
+@container (max-width: 800px) { .task-head .in-words { display: none; } .task-head .tally button { padding: 2px 5px; } }
+.pills button { gap: 6px; }
+.pills.packed button:not(:first-child, [aria-pressed='true']) .label { display: none; }
+.pills.packed button { padding-inline: 9px; }
+/* In a narrow lane the counts stand in the second line. The most urgent come first, so the end is what may be cut. */
+@container (max-width: 490px) {
+  .task-head .task-summary > .task-progress { grid-column: 1; }
+  .task-head .task-summary > .task-progress progress { display: none; }
+  .task-head .task-summary > .task-progress + .tally { grid-column: 2; }
+  .task-head .tally { margin-left: -5px; overflow: hidden; }
+  .task-head .tally button { padding-block: 0; }
+}
+@media (max-width: 760px) {
+  .task-head { height: auto; min-height: 60px; padding-block: 8px; }
+  .task-head .tally { flex-wrap: wrap; }
+  .task-head .tally button { min-height: 34px; min-width: 34px; padding-inline: 5px; }
+  /* Too many for the room beside the buttons, so those go below. */
+  .task-head:has(.tally.packed) { flex-wrap: wrap; justify-content: flex-end; row-gap: 0; }
+  .task-head:has(.tally.packed) .task-summary { flex: 1 1 100%; }
+}
+
+.go-on { gap: 3px; }
+.go-on svg { width: 16px; height: 16px; }
+.acts .icon.go-on { color: var(--text); background: var(--fill); }
+
+.project-list .entry-of { display: grid; border-radius: 9px; }
+.project-list .entry-of:has(.tally):not(.now):hover { background: var(--fill); }
+.project-list .entry-of.now { background: var(--fill-strong); }
+.project-list .entry-of.now > button { background: none; }
+.project-list .tally { padding: 0 6px 5px 33px; gap: 0; font-size: 12px; margin-top: -3px; }
+.project-list .tally button { display: inline-flex; grid-template-columns: none; gap: 5px; padding: 1px 5px; border-radius: 99px; font-weight: 400; }

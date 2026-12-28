@@ -12,7 +12,7 @@ import { Hub, icons } from './icons.tsx';
 import { Inbox } from './inbox.tsx';
 import { Launch } from './launch.tsx';
 import { Limits } from './limits.tsx';
-import { chatScope, chatTarget, isLead, isWorker, projectOf, sortInbox, storedProject, type Filter, type Item, type Target } from './model.ts';
+import { chatScope, chatTarget, isLead, isWorker, projectOf, sortInbox, storedProject, type Item, type Target } from './model.ts';
 import { More } from './more.tsx';
 import { NewProject } from './new-project.tsx';
 import { ThenSheet } from './next.tsx';
@@ -71,8 +71,8 @@ export function App() {
   const single = useMedia('(max-width: 999px)') || (!campus && narrow);
   /** The agent that was opened last, wherever that was. The character goes there, too. */
   const [turned, setTurned] = useState<Turn | null>(null), left = useRef<string | null>(null);
-  /** How the cards were filtered and scrolled, for when they come back. */
-  const cards = useRef({ query: '', filter: 'open' as Filter, project, scroll: 0 });
+  /** How the cards were scrolled, for when they come back. */
+  const cards = useRef({ project, scroll: 0 });
   const restored = useRef(false);
   useEffect(() => {
     if (!available) return;

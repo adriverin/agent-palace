@@ -33,7 +33,7 @@ async function steps(page: Page, agent: 'Claude' | 'Codex', model: string) {
   fs.mkdirSync(cwd);
   await page.goto((await c.call('login_link')).url);
   const panel = page.getByRole('complementary');
-  const settled = () => page.waitForFunction(() => ['Finished', 'Idle', 'Asked a question', 'Failed'].includes(document.querySelector('.panel .status > span')?.textContent ?? ''), undefined, { timeout: 40_000 });
+  const settled = () => page.waitForFunction(() => ['Finished', 'Idle', 'Waits for you: an answer', 'Failed'].includes(document.querySelector('.panel .status > span')?.textContent ?? ''), undefined, { timeout: 40_000 });
   const say = async (text: string) => { await panel.getByLabel('Prompt').fill(text); await panel.getByLabel('Prompt').press('Enter'); };
 
   await page.getByRole('button', { name: 'New agent', exact: true }).click();
@@ -64,7 +64,7 @@ async function steps(page: Page, agent: 'Claude' | 'Codex', model: string) {
   check(`${agent}: redirecting a running turn works`, true);
 
   await say('Ask me one question: tabs or spaces? Use plain text, no tools, and end with a question mark.');
-  await panel.getByText('Asked a question').waitFor();
+  await panel.getByText('Waits for you: an answer').waitFor();
   await page.getByRole('button', { name: /^Notifications/ }).click();
   check(`${agent}: a question in plain text reaches the inbox`, (await page.getByRole('region', { name: 'Notifications' }).getByRole('listitem').filter({ has: page.getByLabel('Your answer') }).count()) >= 1);
 
