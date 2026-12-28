@@ -28,7 +28,7 @@ The pictures are taken with reduced motion. Append part of a filename such as `h
 
 With no `tasks` parameter, workers are shared between projects. `case=rest` sends everyone to rest and `case=one` gives one worker a request for permission. `seed=7` changes the layout. `wait` lets the checks delay the page's reply to a travel request.
 
-WASD or the arrows walk. Shift runs. E or Enter opens what is near. The movement keys go by their physical position on the keyboard. E goes by its letter because the hint says “E”. Click to walk, drag to pan, wheel or pinch to zoom at the pointer. A movement key brings the camera back. In the lab, 1 to 4 choose the map, town, building and desk. N switches between day and night.
+WASD or the arrows walk. Shift runs. E or Enter opens what is near. The movement keys go by their physical position on the keyboard. E goes by its letter because the hint says “E”. Click to walk, drag to pan, wheel or pinch to zoom at the pointer. A movement key brings the camera back. After a click the picture stands still. In the lab, 1 to 4 choose the map, town, building and desk. N switches between day and night.
 
 ## Why plain WebGL2
 
@@ -77,6 +77,18 @@ We chose plain WebGL2. The small graphics program in `gl.ts` keeps pixel edges s
 The places depend on the zoom but not on the camera, so that nothing jumps while you walk. `stats().cards` says where each card is. The checks use that.
 
 **Paths** use a search called A*. Each step considers the distance already walked and a lower bound for the rest. We estimate the remaining cost from straight and diagonal steps at the cheapest tile price. Looking first at the smallest sum finds the cheapest route without exploring the entire world. A path costs a little less per step than grass, so the character favours roads when the detour is short.
+
+## When the picture moves
+
+Only when the user asks for it:
+
+- **Dragging and zooming** move it as they always did.
+- **Walking with the keys** takes the camera along. If the character is somewhere else in the picture, or outside of it, the camera comes back softly over about half a second.
+- **A jump** goes there at once: a search, a notification, the small map, or `goTo` from the page in general. With `walk` the camera waits until the character comes into view and then goes along.
+
+Nothing else moves it. After a click the character walks to the agent, the desk, the building or the ground, and the picture stands still, also if the character leaves it. It stands still when a panel opens. Whether the page calls `setInsets` or the canvas itself gets narrower, `Camera.reframe` keeps every point of the world where it was on the page. It is drawn again in the same moment, so that nothing is stretched. The same holds when something is built or an agent joins. Only a change of the size of the window keeps the middle in the middle.
+
+`Viewpoint.camera` is null while the camera is with the character, and has the middle of the picture otherwise. `Where.building` is the building of the character. After the user has moved the picture it is the one in its middle.
 
 ## Where the character goes
 

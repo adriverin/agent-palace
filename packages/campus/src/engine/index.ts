@@ -54,6 +54,8 @@ export const createEngine: CreateEngine = async (o) => {
   let waiting: string | null = null, nearby: Target | null = null, deskHover: string | null = null, siteHover = false;
   let me: Point = saved?.at ?? centre(world.spawn), facing: Facing = 'down', gone = 0;
   let keys = { dx: 0, dy: 0, run: false }, listening = true, way: Point[] = [], speed = pace, /** What one walks to, and where that is. */ aim: { target: Target; to: Place } | null = null;
+  /** The view is about the middle of the picture, because the user moved it there. Otherwise it is about the character, even if that is not in the picture. */
+  let aside = !!saved?.camera, /** The camera goes along on this walk. */ along = false, /** The page has seen a picture. */ shown = false;
   let selected: string | null = null, near: string | null = null, hover: string | null = null, /** The building under the pointer, and the one that one stands at. */ over: string | null = null, by: string | null = null, /** What the card of the page is about. */ held: string | null = null, /** Where the pointer rests on the canvas. */ pointer: Point | null = null, /** What the page heard about it last, and for which view that was worked out. */ hovered = 'null', seenFrom = '', where = '', night = dark ? 1 : 0, veil = 1, leap: (() => void) | null = null;
   /** How far the roof of each house is open. */
   let open: number[] = map.houses.map(() => 0);
@@ -75,7 +77,7 @@ export const createEngine: CreateEngine = async (o) => {
   const levelAt = (z: number): Level => levelOf(z, world.place === theMap);
   const overview = () => world.place === theMap ? zooms.map : zooms.town;
   const portal = (p: Point) => world.exits.some(r => contains(r, p)) ? theMap : world.towns.find(t => contains(t.gate, p))?.id;
-  const view = (): Viewpoint => ({ place: world.place, at: { ...me }, zoom: camera.goal, camera: camera.free && { x: camera.free.x / T, y: camera.free.y / T } });
+  const view = (): Viewpoint => ({ place: world.place, at: { ...me }, zoom: camera.goal, camera: camera.free && { x: camera.x / T, y: camera.y / T } });
 
   // ---------------------------------------------------------------- when to draw
   const awake = () => !dead && !lost && inView && document.visibilityState === 'visible' && camera.w > 1 && camera.h > 1;
@@ -95,6 +97,7 @@ export const createEngine: CreateEngine = async (o) => {
   function frame(now: number) {
     raf = 0;
     if (!awake()) { last = 0; return; }
+    shown = true;
     const began = performance.now(), gap = last ? now - last : 16;
     if (last) { gaps.push(gap); if (gaps.length > 60) gaps.shift(); }
     dirty = false;
@@ -152,7 +155,7 @@ export const createEngine: CreateEngine = async (o) => {
       stop();
       const v = ((keys.run ? running : pace) * dt) / Math.hypot(dx, dy), to = land.step(me, dx * v, dy * v);
       walked(to, dx, dy, dx * v || dy * v);
-      camera.free = null;
+      if (camera.free) { aside = false; camera.follow(); }
       const into = portal(me);
       if (into) travel(into);
       busy = true;
@@ -168,10 +171,10 @@ export const createEngine: CreateEngine = async (o) => {
         left -= far;
         if (k === 1) way.shift();
       }
-      if (camera.free) {
+      if (along && camera.free) {
         // The camera waits for the character to come into view, and then goes along.
         const at = feet(), v = box(0), mx = (v.x1 - v.x0) * 0.25, my = (v.y1 - v.y0) * 0.25;
-        if (!way.length || (at.x > v.x0 + mx && at.x < v.x1 - mx && at.y > v.y0 + my && at.y < v.y1 - my)) camera.free = null;
+        if (!way.length || (at.x > v.x0 + mx && at.x < v.x1 - mx && at.y > v.y0 + my && at.y < v.y1 - my)) camera.follow();
       }
       if (!way.length) { const to = aim?.to; aim = null; if (to) { turn(to); if (to.enter) travel(to.enter); } }
       busy = true;
@@ -217,7 +220,7 @@ export const createEngine: CreateEngine = async (o) => {
   }
   /** Tells the page what is new about where we are. */
   function tell() {
-    const at = camera.free ? { x: camera.x / T, y: camera.y / T } : me;
+    const at = camera.free && aside ? { x: camera.x / T, y: camera.y / T } : me;
     const now: Where = { place: world.place, building: houseAt(at)?.place.id ?? null, level: levelAt(camera.goal) };
     const text = JSON.stringify(now);
     if (text !== where) { where = text; on.onWhere?.(now); }
@@ -319,7 +322,7 @@ export const createEngine: CreateEngine = async (o) => {
       map.outside.copy(batch, y, v.x0, v.x1, true);
       for (const h of seen) if (y >= h.rows[0] && y <= h.rows[1] && open[h.index]! > 0) {
         h.inside.copy(batch, y, v.x0, v.x1, false);
-        crowd.drawRow(batch, h, y, { x0: v.x0, x1: v.x1, beat, now, still, near: camera.free ? null : near, away: away.size ? away : nobody, alpha: open[h.index]! });
+        crowd.drawRow(batch, h, y, { x0: v.x0, x1: v.x1, beat, now, still, near, away: away.size ? away : nobody, alpha: open[h.index]! });
       }
       for (const k of walkers) stroll(k, now, y);
       if (y === mine) hero();
@@ -569,8 +572,9 @@ export const createEngine: CreateEngine = async (o) => {
   }
   const show = (zoom: number) => { if (camera.goal < zoom) camera.zoomTo(zoom); };
   const turn = (to: Place) => { if (to.look) facing = to.look; tell(); };
-  function walk(target: Target, to: Place, path: Point[], least = running * 0.85) {
+  function walk(target: Target, to: Place, path: Point[], follow: boolean, least = running * 0.85) {
     way = path;
+    along = follow;
     aim = { target, to };
     // Nobody waits for more than a few seconds, however large the campus is.
     speed = Math.max(least, lengths([me, ...path]).at(-1)! / 3.5);
@@ -581,17 +585,20 @@ export const createEngine: CreateEngine = async (o) => {
     const { target } = aim, to = reach(target, !!aim.to.enter);
     if (!to) { stop(); return; }
     const path = land.onward(me, way, to.at);
-    if (path) walk(target, to, path, speed); else stop();
+    if (path) walk(target, to, path, along, speed); else stop();
   }
-  const goTo: Engine['goTo'] = (t, how) => {
+  /** `follow`: the camera goes there too. It does if the page asks for it, and does not after a click on the picture. */
+  const goTo = (t: Target, how: 'walk' | 'jump', follow = true): boolean => {
     const to = reach(t);
     if (!to) return false;
+    aside = false;
+    if (!follow) camera.stay();
     waiting = null;
     leap = null;
     const path = how === 'walk' && !still && land.path(me, to.at);
     if (path) {
-      walk(t, to, path);
-      show(to.zoom);
+      walk(t, to, path, follow);
+      if (follow) show(to.zoom);
       wake();
       return true;
     }
@@ -600,15 +607,17 @@ export const createEngine: CreateEngine = async (o) => {
       // The world may have changed while it was dark.
       const now = reach(t) ?? to;
       me = land.fits(now.at.x, now.at.y) ? now.at : land.nearest(now.at, 40) ?? me;
-      camera.free = null;
-      show(now.zoom);
-      if (camera.goal !== camera.zoom) camera.zoom = camera.goal;
-      camera.snap(feet());
+      if (follow) {
+        camera.free = null;
+        show(now.zoom);
+        if (camera.goal !== camera.zoom) camera.zoom = camera.goal;
+        camera.snap(feet());
+      }
       turn(now);
       const into = t.kind === 'point' && portal(me);
       if (into) travel(into);
     };
-    if (still) land_(); else leap = land_;
+    if (still || !follow) land_(); else leap = land_;
     unsettled = true;
     wake();
     return true;
@@ -621,14 +630,16 @@ export const createEngine: CreateEngine = async (o) => {
     const path = !still && Math.hypot(me.x - to.at.x, me.y - to.at.y) < 18 && land.path(me, to.at);
     if (!path || lengths([me, ...path]).at(-1)! > 18) { travel(id); return; }
     leap = null;
-    walk(t, to, path);
+    aside = false;
+    camera.stay();
+    walk(t, to, path, false);
     wake();
   }
 
   // ---------------------------------------------------------------- what the user does
   const listening_ = new AbortController(), let_go = listen(canvas, {
     listening: () => listening && !dead && !waiting,
-    walk(dx, dy, run) { keys = { dx, dy, run }; if (dx || dy) { if (camera.free) camera.free = null; } wake(); },
+    walk(dx, dy, run) { keys = { dx, dy, run }; if (dx || dy) { aside = false; if (camera.free) camera.follow(); } wake(); },
     open() {
       if (nearby) { on.onOpen?.(nearby); return true; }
       const next = ahead(world, me);
@@ -641,9 +652,9 @@ export const createEngine: CreateEngine = async (o) => {
       if (waiting) return;
       const t = find(x, y);
       if (t.kind === 'town') return enter(t, t.id);
-      if (goTo(t, 'walk') && t.kind !== 'point') on.onOpen?.(t);
+      if (goTo(t, 'walk', false) && t.kind !== 'point') on.onOpen?.(t);
     },
-    twice(x, y) { if (waiting) return; stop(); camera.zoomTo(camera.goal < 1.15 ? zooms.building : zooms.desk, x, y); wake(); },
+    twice(x, y) { if (waiting) return; stop(); aside = true; camera.zoomTo(camera.goal < 1.15 ? zooms.building : zooms.desk, x, y); wake(); },
     hover(x, y) {
       pointer = { x, y };
       const t = find(x, y), key = t.kind === 'agent' ? t.key : null, house = t.kind === 'building' || t.kind === 'town' ? t.id : null;
@@ -655,12 +666,12 @@ export const createEngine: CreateEngine = async (o) => {
       point();
     },
     leave() { pointer = null; if (hover || over || deskHover || siteHover) { siteHover = false; deskHover = hover = over = null; stale = true; point(); wake(); } },
-    pan(dx, dy) { if (hover || over) { hover = over = null; stale = true; point(); } pointer = null; canvas.style.cursor = 'grabbing'; camera.panBy(dx, dy); unsettled = true; tell(); wake(); },
+    pan(dx, dy) { if (hover || over) { hover = over = null; stale = true; point(); } pointer = null; canvas.style.cursor = 'grabbing'; camera.panBy(dx, dy); aside = true; along = false; unsettled = true; tell(); wake(); },
     release() { canvas.style.cursor = 'default'; unsettled = true; wake(); },
     zoom(by, x, y) {
       // With the pointer at the character, or on the way to it, the camera stays with it.
       const at = feet(), c = camera.origin(), close = !camera.free && Math.hypot(at.x * camera.zoom + c.x - x, at.y * camera.zoom + c.y - y) < Math.min(camera.w, camera.h) * 0.12;
-      if (close) camera.zoomTo(camera.goal * by); else camera.zoomTo(camera.goal * by, x, y);
+      if (close) camera.zoomTo(camera.goal * by); else { camera.zoomTo(camera.goal * by, x, y); aside = true; along = false; }
       unsettled = true;
       wake();
     },
@@ -668,7 +679,19 @@ export const createEngine: CreateEngine = async (o) => {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); else rest(); }, signal);
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); rest(); lost ??= setTimeout(() => { if (!dead) on.onFailed?.('The graphics card stopped drawing the campus.'); }, 5000); }, signal);
   canvas.addEventListener('webglcontextrestored', () => { clearTimeout(lost); lost = undefined; painter.begin(); ground = painter.keep(map.ground); texts.forget(); wake(); }, signal);
-  const size = new ResizeObserver(() => { camera.w = host.clientWidth; camera.h = host.clientHeight; camera.goal = Math.max(camera.goal, camera.least()); if (!camera.free) camera.snap(feet()); wake(); }), watch = new IntersectionObserver((all) => { inView = all.at(-1)!.isIntersecting; if (inView) wake(); else rest(); });
+  /** Where the picture is on the page, and how large the window is. */
+  const spread = () => { const r = host.getBoundingClientRect(); return { x: r.left, y: r.top, w: innerWidth, h: innerHeight }; };
+  let framed = spread();
+  const size = new ResizeObserver(() => {
+    const now = spread(), was = framed, fill = () => { camera.w = host.clientWidth; camera.h = host.clientHeight; };
+    framed = now;
+    if (camera.w === host.clientWidth && camera.h === host.clientHeight && now.x === was.x && now.y === was.y) return;
+    // A panel opened at the side: what one sees stays where it is on the page. If the window has another size, it stays in the middle.
+    if (shown && now.w === was.w && now.h === was.h) camera.reframe(fill, now.x - was.x, now.y - was.y);
+    else { fill(); camera.goal = Math.max(camera.goal, camera.least()); if (!camera.free) camera.snap(feet()); }
+    // At once, or the old picture would be stretched for a moment.
+    if (shown && awake()) { cancelAnimationFrame(raf); clearTimeout(timer); timer = undefined; frame(performance.now()); } else wake();
+  }), watch = new IntersectionObserver((all) => { inView = all.at(-1)!.isIntersecting; if (inView) wake(); else rest(); });
 
   // ---------------------------------------------------------------- what happened
   const headOf = (s: Seat): Point => (open[s.house.index]! > 0.5 ? { x: s.head.x, y: s.head.y } : { x: s.house.box.x + s.house.box.w / 2, y: s.house.box.y + s.house.box.h / 2 });
@@ -753,12 +776,18 @@ export const createEngine: CreateEngine = async (o) => {
         const door = inside?.doors[0], back = world.towns.find(t => t.id === previous);
         const to = arrive?.at && reach(arrive.at);
         const outside = !leaving && smaller && door ? { x: door.x + 0.5, y: door.y + 1.5 } : null;
+        const stays = !leaving && !arrive?.at;
         me = to?.at ?? (outside ? land.reachable(outside, world.spawn) : centre(back?.stand ?? world.spawn));
         facing = to?.look ?? (back ? 'down' : 'up');
-        camera.free = null;
-        camera.zoomTo(Math.max(camera.goal, to?.zoom ?? 0));
-        camera.zoom = camera.goal;
-        camera.snap(feet());
+        aside = false;
+        // Whoever was in a building that is gone stands before its door now, and that is in view already.
+        if (stays) camera.stay();
+        else {
+          camera.free = null;
+          camera.zoomTo(Math.max(camera.goal, to?.zoom ?? 0));
+          camera.zoom = camera.goal;
+          camera.snap(feet());
+        }
         unsettled = true;
       }
       open = map.houses.map(h => leaving ? Number(wantsOpen(h)) : same.get(h.place.id) ?? 0);
@@ -773,7 +802,7 @@ export const createEngine: CreateEngine = async (o) => {
       walkers = walkers.flatMap((k) => { const seat = crowd.byKey.get(k.seat.key ?? ''), a = seat?.desk.stand, b = k.seat.desk.stand; return seat && a!.x === b.x && a!.y === b.y && (free || land.clear(k.way[0]!, k.way.slice(1))) ? [{ ...k, seat }] : []; });
       away.clear();
       for (const k of walkers) away.add(k.seat.key!);
-      if (!land.fits(me.x, me.y)) me = land.reachable(me, world.spawn);
+      if (!land.fits(me.x, me.y)) { me = land.reachable(me, world.spawn); camera.stay(); }
       goOn();
       stale = true;
       tell();
@@ -803,9 +832,16 @@ export const createEngine: CreateEngine = async (o) => {
     setKeys(yes) { listening = yes; if (!yes) let_go(); },
     select(a) { if (a !== selected) { selected = a; stale = true; wake(); } },
     hold(k) { if (k !== held) { held = k; stale = true; wake(); } },
-    goTo,
+    goTo: (t, how) => goTo(t, how),
     setLevel(l) { camera.zoomTo(zooms[l]); unsettled = true; tell(); wake(); },
-    setInsets(i) { camera.insets = { ...i }; camera.goal = Math.max(camera.goal, camera.least()); wake(); },
+    setInsets(i) {
+      const { insets: o } = camera;
+      if (i.left === o.left && i.right === o.right && i.top === o.top && i.bottom === o.bottom) return;
+      const set = () => { camera.insets = { ...i }; };
+      if (shown) camera.reframe(set);
+      else { set(); camera.goal = Math.max(camera.goal, camera.least()); if (!camera.free) camera.snap(feet()); }
+      wake();
+    },
     view,
     stats: () => ({ fps: raf && gaps.length ? Math.round(1000 / (gaps.reduce((a, b) => a + b, 0) / gaps.length)) : 0, frameMs: took.length ? took.reduce((a, b) => a + b, 0) / took.length : 0, drawn, agents: crowd.byKey.size, sleeping: !raf && timer === undefined, cards: placed.map((p) => { const c = camera.origin(); return { id: p.card.id, x: p.x + c.x, y: p.y + c.y, w: p.card.w, h: p.card.h, large: !!p.was }; }) }),
     destroy() {

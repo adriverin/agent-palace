@@ -37,9 +37,10 @@ async function onScreen(x: number, y: number) {
   c.w = box.width; c.h = box.height; c.insets = { top: 56, bottom: 128, left: covered ? 296 : 0, right: 0 };
   c.land = { x: (b.x - edge / 3) * T, y: (b.y - edge / 3) * T, w: (b.w + (2 * edge) / 3) * T, h: (b.h + (2 * edge) / 3) * T };
   c.zoom = c.goal = v.zoom;
-  c.free = v.camera ? { x: v.camera.x * T, y: v.camera.y * T } : null;
-  // The engine centres the picture ten pixels above the character's feet.
-  c.snap({ x: v.at.x * T, y: v.at.y * T - 10 });
+  // After a click the picture stays where it is, also if that is a little over the edge of the land.
+  if (v.camera) { c.x = v.camera.x * T; c.y = v.camera.y * T; }
+  // Otherwise the engine centres it ten pixels above the character's feet.
+  else c.snap({ x: v.at.x * T, y: v.at.y * T - 10 });
   const o = c.origin();
   return { x: box.x + o.x + x * T * v.zoom, y: box.y + o.y + y * T * v.zoom };
 }
@@ -340,7 +341,7 @@ try {
     await says('Add a project');
     await page.waitForFunction(({ x, y }) => {
       const v: Viewpoint = JSON.parse(localStorage.getItem('acc-campus-position')!);
-      return !v.camera && Math.hypot(v.at.x - x - 0.5, v.at.y - y - 0.5) < 0.2;
+      return Math.hypot(v.at.x - x - 0.5, v.at.y - y - 0.5) < 0.2;
     }, v.stand);
     await click(v.sign.x + 0.5, v.sign.y - 1);
     await seen(dialog.getByText('New project'));

@@ -196,6 +196,26 @@ test('what is under the pointer stays there while one zooms', () => {
   assert.equal(c.zoom, 3.3);
   assert(Math.hypot(now.x - at.x, now.y - at.y) < 0.01);
 });
+test('the picture stays where it is on the page when a panel opens, and comes back softly to the character', () => {
+  const c = camera(), at = { x: 900, y: 700 };
+  come(c, at);
+  const corner = c.origin();
+  c.reframe(() => { c.w = 620; c.insets = { left: 0, right: 0, top: 0, bottom: 80 }; });
+  assert.deepEqual(c.origin(), corner, 'a panel on the right');
+  c.reframe(() => { c.w = 400; }, 220);
+  assert.deepEqual([c.origin().x + 220, c.origin().y], [corner.x, corner.y], 'a column on the left');
+  assert.equal(c.step(0.016, { x: 3000, y: 2000 }, false), false);
+  assert.deepEqual([c.origin().x + 220, c.origin().y], [corner.x, corner.y], 'the character walks away');
+  c.follow();
+  const far = () => Math.hypot(c.x - 3000, c.y - 2000), was = far();
+  c.step(0.016, { x: 3000, y: 2000 }, false);
+  assert(far() < was && far() > was * 0.9, 'it begins softly');
+  come(c, { x: 3000, y: 2000 });
+  assert(far() < 1);
+  // Something is built, so that there is more land. Nobody asked for the picture to move.
+  c.land = { x: -500, y: -500, w: 5000, h: 4000 };
+  assert.equal(c.step(0.016, { x: 3000, y: 2000 }, false), false);
+});
 test('the camera does not leave the land, nor zoom without end', () => {
   const c = camera();
   c.panBy(1e6, 1e6);

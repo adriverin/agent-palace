@@ -124,6 +124,39 @@ async function walking() {
     assert(far((await p.view()).at, { x: start.x + 2, y: start.y }) < 0.2, JSON.stringify(await p.view()));
     assert.deepEqual(await p.heard('open'), []);
   });
+  await check('the picture does not move after a click, also not when the character leaves it, a panel opens or a building grows', async () => {
+    const { page } = p;
+    await p.go({ kind: 'point', at: start });
+    await p.level('building');
+    await wait(900);
+    // The corner of the world on the page. As long as that and the zoom stay, so does everything one sees.
+    const shift = () => p.run((l) => { const v = l.engine.view(), r = document.querySelector('canvas')!.getBoundingClientRect(), c = v.camera ?? { x: v.at.x, y: v.at.y - 10 / 16 }; return [v.zoom, Math.round(r.left + r.width / 2 - c.x * 16 * v.zoom), Math.round(r.top + r.height / 2 - c.y * 16 * v.zoom)]; });
+    const stays = async (before: number[], what: string) => { for (let i = 0; i < 6; i++) { await wait(130); const now = await shift(); assert(now.every((n, k) => Math.abs(n - before[k]!) <= 1), `${what}: ${JSON.stringify([before, now])}`); } };
+    const before = await shift(), [x, y] = await p.screen(start.x - 5, start.y);
+    await page.mouse.click(x, y);
+    await stays(before, 'after a click on the ground');
+    assert(far((await p.view()).at, start) > 3, 'it did not walk');
+    for (const side of ['0 380px 0 0', '0', '0 0 0 380px', '0']) {
+      await page.evaluate((side) => { document.getElementById('campus')!.style.inset = side; }, side);
+      await stays(before, `with a panel, inset ${side}`);
+    }
+    // Away from the character, and a click there: it comes walking from outside of the picture.
+    await page.mouse.move(300, 200);
+    await page.mouse.down();
+    await page.mouse.move(1350, 850, { steps: 5 });
+    await page.mouse.up();
+    const there = await shift();
+    await page.mouse.click(720, 450);
+    await stays(there, 'while it comes from outside');
+    await stays(there, 'when it has arrived');
+    await p.run((l) => { l.made.world = l.invent(1, 60, 'rest', 5, 6).world; l.engine.setWorld(l.made.world); });
+    await stays(there, 'when something was built');
+    // With the keys it comes back to the character.
+    await p.hold('KeyS', 200);
+    await wait(1500);
+    assert.equal((await p.view()).camera, null);
+    await p.run((l) => { l.made.world = l.invent(1, 42, 'rest', 5, 5).world; l.engine.setWorld(l.made.world); });
+  });
   await check('a walk to a building ends where a jump does: in it and beside nobody, so that E opens the building', async () => {
     const rooms = [...new Set(who.map((w) => w.building))], ends: Viewpoint['at'][] = [];
     const arrived = async (id: string, at?: Viewpoint['at']) => {
@@ -230,11 +263,12 @@ async function looking() {
     await wait(700);
     assert.equal((await p.heard('where')).at(-1).level, 'building');
   });
-  await check('columns at the sides: the character stays in the middle of what is left', async () => {
+  await check('columns at the sides: with the next step the character is in the middle of what is left', async () => {
     await p.go({ kind: 'point', at: start });
     await p.level('building');
     await p.run((l) => l.engine.setInsets({ left: 400, right: 0, top: 0, bottom: 0 }));
-    await wait(1200);
+    await p.hold('KeyD', 60);
+    await wait(1500);
     // The middle is 200 to the right now, so a click there on the ground is a click on where one stands.
     const v = await p.view();
     await page.mouse.click(920 + 3 * 16 * v.zoom, 450 + 10 * v.zoom);

@@ -128,10 +128,9 @@ export const Campus = memo(function Campus({ selected, project, turn, bar, cover
         if (town) addTask(town.project);
         else latest.current.acts.project();
       } else if (target.kind === 'building') {
-        // The key asks about the building where one is. A click on one further away leads in, and there one sees everybody.
+        // The key asks about the building where one is. A click on one further away leads in, and the picture stays as it is.
         const next = ahead(world, made!.view().at);
         if (next && 'building' in next && next.building === target.id) show(target.id);
-        else if (latest.current.level === 'town' || latest.current.level === 'map') made!.setLevel('building');
       }
     }
     const goes = (place: string) => { if (!stop.signal.aborted) latest.current.onTravel(projectIn(connection.getState().campus!, place)); };
