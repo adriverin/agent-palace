@@ -1,8 +1,9 @@
 // Plays with the engine in Chrome and checks what it does: node scripts/campus-lab-check.ts
-// Invented agents on a page of its own. The pages run side by side, which takes about half a minute.
+// Invented agents on a page of its own. The pages run side by side, which takes about half a minute. Names of parts, such as
+// `pointing travel`, run only those.
 import assert from 'node:assert/strict';
 import { chromium, type Page } from 'playwright-core';
-import type { Engine, Signal, Target, Viewpoint } from '../packages/campus/src/engine/types.ts';
+import type { Engine, Over, Signal, Target, Viewpoint } from '../packages/campus/src/engine/types.ts';
 import { openLab } from './campus-lab.ts';
 import type { Made } from './campus-lab-scene.ts';
 
@@ -639,7 +640,90 @@ async function adding() {
   await page.close();
 }
 
-await Promise.all([travel(), adding(), walking(), looking(), reading(), living(), trouble(), without()]);
+/** What the page hears about the pointer, for a card of its own. */
+async function pointing() {
+  const p = await open('projects=2&tasks=5&agents=42&still&hover'), { page } = p, who = await workers(p), one = who[0]!;
+  type Told = Over | null;
+  const last = async () => (await p.heard('hover')).at(-1) as Told, holds = (o: Told, x: number, y: number) => !!o && x >= o.box.x && y >= o.box.y && x <= o.box.x + o.box.w && y <= o.box.y + o.box.h;
+  const large = () => p.run((l) => l.engine.stats().cards.filter((c) => c.large).map((c) => c.id));
+  await p.go({ kind: 'building', id: one.building });
+  await p.level('building');
+  await p.sleeps();
+  const at = await p.screen(one.seat.x + 0.5, one.seat.y + 0.3);
+  await check('an agent under the pointer is told once with its box, and the engine opens no large card', async () => {
+    await page.mouse.move(at[0], at[1]);
+    await p.sleeps();
+    await page.mouse.move(at[0] + 2, at[1]);
+    await p.sleeps();
+    const all = await p.heard('hover') as Told[];
+    assert.deepEqual(all.at(-1)!.target, { kind: 'agent', key: one.key });
+    assert(holds(all.at(-1)!, ...at), JSON.stringify([all.at(-1), at]));
+    assert.equal(all.filter((o) => o).length, 1);
+    assert.deepEqual(await large(), []);
+  });
+  await check('its box is told again when the view changes, and one that moved away from under the pointer is gone', async () => {
+    const before = (await last())!;
+    await p.run((l) => l.engine.setLevel('desk'));
+    await p.sleeps();
+    const after = await last();
+    assert.notDeepEqual(after, before);
+    assert(!after || holds(after, ...at));
+    await p.level('building');
+    await p.go({ kind: 'point', at: await spawn(p) });
+    await p.sleeps();
+    assert.equal(await last(), null);
+    await p.go({ kind: 'building', id: one.building });
+    await p.sleeps();
+    assert.equal(await last(), null, 'it comes back without the pointer moving');
+  });
+  await check('hold keeps the mark while the pointer is on the card of the page', async () => {
+    await page.mouse.move(at[0], at[1]);
+    await p.sleeps();
+    assert.equal((await last())!.target.kind, 'agent');
+    await page.evaluate(() => document.querySelector('canvas')!.dispatchEvent(new PointerEvent('pointerleave')));
+    assert.equal(await last(), null);
+    await p.sleeps();
+    const clip = { x: at[0] - 60, y: at[1] - 60, width: 120, height: 120 }, plain = await page.screenshot({ clip });
+    await p.run((l, k: string) => l.engine.hold(k), one.key);
+    await p.sleeps();
+    assert.deepEqual(await large(), []);
+    const marked = await page.screenshot({ clip });
+    assert(!marked.equals(plain), 'no mark');
+    await p.run((l) => l.engine.hold(null));
+    await p.sleeps();
+    assert(plain.equals(await page.screenshot({ clip })), 'the mark stays');
+  });
+  await check('nothing is under the pointer while one drags', async () => {
+    await page.mouse.move(at[0], at[1]);
+    await p.sleeps();
+    assert(await last());
+    await page.mouse.down();
+    await page.mouse.move(at[0] + 30, at[1] + 30, { steps: 4 });
+    assert.equal(await last(), null);
+    await page.mouse.up();
+    await p.sleeps();
+    assert.equal(await last(), null);
+  });
+  for (const place of ['town', 'map'] as const) await check(place === 'town' ? 'a building in the overview' : 'a town on the map', async () => {
+    if (place === 'map') await p.run((l) => l.travel('map'));
+    await p.go({ kind: 'point', at: await spawn(p) });
+    await p.level(place);
+    await p.run((l) => l.engine.setLevel('town'));
+    await p.sleeps();
+    const cards = await p.run((l) => l.engine.stats().cards), c = cards.find((c) => c.id.startsWith(place === 'map' ? 't:' : 'b:') && c.x > 4 && c.y > 4 && c.x + c.w < 1436 && c.y + c.h < 896)!;
+    const mid = [c.x + c.w / 2, c.y + c.h / 2] as const;
+    await page.mouse.move(...mid);
+    await p.sleeps();
+    const told = (await last())!;
+    assert.deepEqual(told.target, { kind: place === 'map' ? 'town' : 'building', id: c.id });
+    assert(holds(told, ...mid) && told.box.w > c.w && told.box.h > c.h, JSON.stringify([told, c]));
+    assert((await large()).every((id) => id !== c.id));
+  });
+  await page.close();
+}
+
+const parts = { travel, adding, walking, looking, reading, living, trouble, without, pointing }, wanted = process.argv.slice(2);
+await Promise.all(Object.entries(parts).map(([name, part]) => (!wanted.length || wanted.includes(name) ? part() : undefined)));
 await browser.close();
 lab.close();
 if (errors.length) { failed++; console.log(`FAIL  no errors in the console\n      ${[...new Set(errors)].join('\n      ')}`); }

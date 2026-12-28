@@ -2,7 +2,7 @@
 import { generate } from '../packages/campus/src/world/generate.ts';
 import { Land } from '../packages/campus/src/engine/walk.ts';
 import { fixture } from '../packages/campus/test/engine-fixture.ts';
-import { createEngine, type Engine, type Level } from '../packages/campus/src/engine/index.ts';
+import { createEngine, type Engine, type Level, type Over } from '../packages/campus/src/engine/index.ts';
 import { change, dice, invent, type Case } from './campus-lab-scene.ts';
 
 const q = new URLSearchParams(location.search), n = (k: string, or: number) => Number(q.get(k) ?? or);
@@ -17,7 +17,7 @@ function travel(place: string) {
 }
 async function open(): Promise<void> {
   const began = performance.now();
-  engine = await createEngine({ host, world: made.world, scene, dark, still: q.has('still'), on: { onTravel: place => { say('travel', place); if (!q.has('wait')) travel(place); }, onNear: (a) => say('near', a), onOpen: (t) => say('open', t), onWhere: (w) => say('where', w), onSettled: (v) => say('settled', v), onFailed: (w) => say('failed', w) } });
+  engine = await createEngine({ host, world: made.world, scene, dark, still: q.has('still'), on: { onTravel: place => { say('travel', place); if (!q.has('wait')) travel(place); }, onNear: (a) => say('near', a), onOpen: (t) => say('open', t), onWhere: (w) => say('where', w), onSettled: (v) => say('settled', v), onFailed: (w) => say('failed', w), ...(q.has('hover') ? { onHover: (o: Over | null) => say('hover', o) } : {}) } });
   await new Promise(requestAnimationFrame);
   readyMs = performance.now() - began;
 }
