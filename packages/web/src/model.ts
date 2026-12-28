@@ -1,7 +1,7 @@
 // What to show and in which order. No React and no network, so it can be tested.
 import type { Command, InboxItem, ModelChoice, Session, Usage } from '@acc/core';
 import { codeOf, isDefault } from '@acc/core/codes';
-import { finishedAt, stageOf, type Stage } from '@acc/core/finished';
+import { atWork, finishedAt, stageOf, type Stage } from '@acc/core/finished';
 import { usedUp } from '@acc/core/limits';
 import type { Abilities, AgentBrief, Board, BoardTask, Brief, Link, Planned, Project, ProjectBrief, Task, TaskRef } from '@acc/daemon/hub';
 
@@ -83,10 +83,8 @@ export const buckets: Bucket[] = ['fail', 'need', 'work', 'review', 'idle', 'don
 export const bucketNames: Record<Bucket, string> = { fail: 'failed', need: 'need you', work: 'working', review: 'finished', idle: 'idle', done: 'done' };
 export const bucketTone: Record<Bucket, Tone> = { fail: 'fail', need: 'need', work: 'work', review: 'good', idle: 'idle', done: 'off' };
 
-/** At work, or held up in it. */
-export const busy = (s: Session) => s.connection === 'live' && s.execution !== 'idle' && s.execution !== 'unknown';
 export function bucket(s: Session): Bucket {
-  if (s.taskState === 'done' && !busy(s)) return 'done';
+  if (s.taskState === 'done' && !atWork(s)) return 'done';
   const { tone } = status(s, 0);
   return tone === 'good' ? 'review' : tone === 'off' ? 'idle' : tone;
 }
@@ -147,7 +145,7 @@ export function workOn(project: string, name: string, sessions: Iterable<Item>, 
   return { items, planned: later, done: items.filter((i) => bucket(i.session) === 'done').length, total: items.length + later.length };
 }
 /** The column of an agent. One that was marked as done but is at work again is not done yet. */
-export const columnOf = (s: Session): Stage => { const at = stageOf(s); return at === 'done' && busy(s) ? 'doing' : at; };
+export const columnOf = (s: Session): Stage => { const at = stageOf(s); return at === 'done' && atWork(s) ? 'doing' : at; };
 /** What dropping a card on another column does, or null if that is not for the user to say: apart from "done", the column follows from the agent. */
 export function moveTo(from: Stage, to: Stage, isPlan: boolean): 'start' | 'done' | 'reopen' | null {
   if (from === to) return null;
@@ -334,10 +332,10 @@ export function successors(s: Session, adapters: { id: string; provider: string;
 export const goOn = 'Go on where this stopped.';
 /** What it means to go on with this one, or why that is not possible now. */
 export function handing(s: Session, to: Successor): { ok: boolean; note: string } {
-  if (s.connection === 'live' && !s.attached && busy(s) && s.evidence === 'observed') return { ok: false, note: 'It is at work in another program. Stop it there first.' };
+  if (!s.attached && atWork(s)) return { ok: false, note: 'It is at work in another program. Stop it there first.' };
   return { ok: true, note: [
     to.whole ? 'It gets the whole conversation.' : 'It is told what was said and done so far, as text. Long conversations are shortened.',
-    s.attached && busy(s) && s.evidence === 'observed' ? 'What runs now is interrupted.' : '',
+    s.attached && atWork(s) ? 'What runs now is interrupted.' : '',
     s.approvals === 'user' && !to.canAsk ? 'Its own settings decide when it asks you.' : '',
   ].filter(Boolean).join(' ') };
 }

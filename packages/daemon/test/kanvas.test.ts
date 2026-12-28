@@ -164,6 +164,25 @@ test('a question on the board needs the user once, until it is answered there', 
   await a.stop();
 });
 
+test('a question on the board of an agent that was marked as done does not come back after a restart', async () => {
+  const w = await workspace('done'), a = await w.boot(), key = await a.hub.launch('fake', { cwd: w.dir, prompt: 'hello', boardTask: 'API-1' });
+  const open = (d: typeof a) => [...d.hub.inbox.values()].map((i) => i.kind), refresh = (d: typeof a) => (d.hub as unknown as { boards: Boards }).boards.refresh();
+  const ask = (text: string) => { const all = tasks(); all[1]!.notes!.push({ by: 'claude', at: '', text: `Question: ${text}` }); save(w.dir, all); };
+  ask('Which page size?');
+  await refresh(a);
+  assert.deepEqual(open(a), ['finished', 'attention']);
+  a.hub.edit(key, { taskState: 'done' });
+  assert.deepEqual(open(a), []);
+  await a.stop();
+  const b = await w.boot();
+  b.adapter.emit(b.hub.sessions.get(key)!.nativeId, { kind: 'info', info: { model: 'other' } });
+  assert.deepEqual([b.hub.sessions.get(key)!.connection, open(b)], ['live', []]);
+  ask('And the order?');
+  await refresh(b);
+  assert.deepEqual(open(b), ['attention'], 'a new one counts');
+  await b.stop();
+});
+
 test('agents are added to and removed from the configuration', () => {
   const home = path.join(root, 'home');
   setUp(home);

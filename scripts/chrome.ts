@@ -37,7 +37,15 @@ export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOption
     card: (text: string) => agents.getByRole('button').filter({ hasText: text }),
     seen: (l: Locator) => l.first().waitFor(),
     gone: (l: Locator) => l.first().waitFor({ state: 'hidden' }),
-    shot: async (name: string, p = page) => { if (shots) await p.screenshot({ path: path.join(shots, `${name}.png`) }); },
+    async shot(name: string, p = page) {
+      if (!shots) return;
+      // Nothing half faded in. What moves without an end, such as the dots of an agent at work, is not waited for.
+      await p.evaluate(async () => {
+        const moving = () => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity);
+        for (let n = 0, all = moving(); n < 5 && all.length; n++, all = moving()) await Promise.allSettled(all.map((a) => a.finished));
+      });
+      await p.screenshot({ path: path.join(shots, `${name}.png`) });
+    },
     projects,
     /** What the column at the side shows. */
     tab: async (name: 'Projects' | 'Notifications', p = page) => p.getByRole('group', { name: 'In this column' }).getByRole('button', { name: new RegExp(`^${name}`) }).click(),

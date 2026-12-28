@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyEvent, newSession, type AgentEventBody, type InboxItem, type Session } from '@acc/core';
 import type { Abilities, AgentBrief, Board, Brief, Link, Planned, Task, TaskRef } from '@acc/daemon/hub';
-import { agentName, ago, byDay, byTask, chatOf, chatScope, chatTarget, columnOf, compose, delivery, dependencies, duration, findProjects, goal, groups, handing, inOrder, isChat, isLead, isWorker, matching, modelGroups, modelName, moveTo, news, onBoard, plainStep, plannedNeeds, plannedRule, plannedStatus, progress, projectFolders, projectTabs, receivers, repeats, shortName, sortInbox, split, status, successors, targetName, taskKey, taskTarget, typedCommand, visible, visiblePlan, workOn, type Filter } from '../src/model.ts';
+import { agentName, ago, bucket, byDay, byTask, chatOf, chatScope, chatTarget, columnOf, compose, delivery, dependencies, duration, findProjects, goal, groups, handing, inOrder, isChat, isLead, isWorker, matching, modelGroups, modelName, moveTo, news, onBoard, plainStep, plannedNeeds, plannedRule, plannedStatus, progress, projectFolders, projectTabs, receivers, repeats, shortName, sortInbox, split, status, successors, targetName, taskKey, taskTarget, typedCommand, visible, visiblePlan, workOn, type Filter } from '../src/model.ts';
 
 const make = (over: Partial<Session> = {}): Session => ({ ...newSession('codex', 'n', 'app', 0), connection: 'live', attached: true, sinceExact: true, execution: 'idle', ...over });
 const yes = { ok: true } as const, no = { ok: false, why: 'open elsewhere' } as const;
@@ -42,6 +42,17 @@ test('a silent agent is shown as silent, unless we only see its state', () => {
   const s = make({ execution: 'working', lastEventAt: 0 });
   assert.equal(status(s, 180_000).time, 'nothing new for 3 min');
   assert.equal(status({ ...s, attached: false }, 180_000).time, 'for 3 min');
+});
+
+test('marked as done, one that only stopped is done, also while its program is connected', () => {
+  const done = (over: Partial<Session>) => make({ taskState: 'done', prompt: 'Fix it', ...over });
+  const failed = done({ execution: 'failed', lastTurn: { endedAt: 5, outcome: 'failed', error: 'Usage limit reached.' } }), asked = done({ execution: 'waiting_input', evidence: 'inferred' });
+  for (const s of [failed, asked]) assert.deepEqual([bucket(s), columnOf(s), visible(s, 'open', ''), visible(s, 'need', ''), visible(s, 'done', '')], ['done', 'done', false, false, true]);
+  const held = done({ execution: 'waiting_permission' }), works = done({ execution: 'working' });
+  for (const s of [held, works]) assert.deepEqual([bucket(s) === 'done', columnOf(s), visible(s, 'open', '')], [false, 'doing', true]);
+  // Nothing runs that could be in the way of another agent.
+  const to = { id: 'claude', name: 'Claude', whole: false, canAsk: true, spent: false };
+  assert.deepEqual([handing({ ...failed, attached: false }, to).ok, handing(failed, to).note.includes('interrupted'), handing(works, to).note.includes('interrupted')], [true, false, true]);
 });
 
 test('filters: what needs the user, what works, what is finished', () => {

@@ -1,11 +1,12 @@
 // The conversation about a project as a whole. It belongs to the message bar and stands
 // above that. It is no card, because it is not one of the agents that do the work.
 import type { ReactNode } from 'react';
+import { atWork } from '@acc/core/finished';
 import { IconButton, Problem, StatusLine, useActs, useAction, useStore } from './bits.tsx';
 import { connection } from './connection.ts';
 import { Conversation } from './conversation.tsx';
 import { Avatar, Bubble, icons } from './icons.tsx';
-import { agentName, busy as atWork, type Item } from './model.ts';
+import { agentName, type Item } from './model.ts';
 import { Request } from './request.tsx';
 
 export const talkName = (project: string) => project || 'All projects';
@@ -29,7 +30,7 @@ export function Talk({ project, item, asked, agent, onAsk, onClose }: {
 }) {
   const { link } = useStore(), { open } = useActs(), { run, busy, error } = useAction();
   const s = item?.session, title = talkName(project);
-  const running = !!s && s.connection === 'live' && atWork(s) && s.evidence === 'observed';
+  const running = !!s && atWork(s);
   const head = (sign: ReactNode, state: ReactNode, tools: ReactNode) => (
     <header>
       {sign}<span className="who"><strong>{title}</strong>{state}</span>

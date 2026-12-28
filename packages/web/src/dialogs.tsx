@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { chosenTask, defaultTask, isDefault } from '@acc/core/codes';
+import { atWork } from '@acc/core/finished';
 import type { Settings } from '@acc/daemon/hub';
 import { IconButton, Problem, useActs, useAction, useNow, useStore } from './bits.tsx';
 import { connection, here } from './connection.ts';
 import { Avatar, Hub, icons, Kind } from './icons.tsx';
 import { least, Meter, shortly } from './limits.tsx';
 import { ModelField } from './models.tsx';
-import { agentName, busy as atWork, duration, projectFolders, visible } from './model.ts';
+import { agentName, duration, projectFolders, visible } from './model.ts';
 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);

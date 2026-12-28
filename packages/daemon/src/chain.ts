@@ -7,10 +7,13 @@
 // events, so that nothing is missed while the app is closed.
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { excerpt, finishedAt, NotPossible, sign, signApp, withPassed, type Passed, type Session } from '@acc/core';
+import { atWork, excerpt, finishedAt, NotPossible, sign, signApp, withPassed, type Passed, type Session } from '@acc/core';
 import type { Hub } from './hub.ts';
 import type { Link, Planned, Store } from './store.ts';
 import { begin } from './unseen.ts';
+
+/** For the parts of the daemon that take it from here. */
+export { atWork };
 
 export const taskKey = (project: string, name: string) => `task:${project}\n${name}`;
 const readTask = (key: string) => { const m = /^task:([^\n]*)\n([\s\S]+)$/.exec(key); return m && { project: m[1]!, name: m[2]! }; };
@@ -41,8 +44,6 @@ const cutOff = 'The app was closed while this was under way. It may or may not h
 const starting = 10_000;
 export const firstLine = (prompt: string) => begin(prompt.split('\n')[0]!, 80);
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max).trimEnd()}\n[shortened]` : s);
-/** Or held up in it. A question in its last words is not: it has stopped. */
-export const atWork = (s: Session) => s.connection === 'live' && (s.execution === 'working' || (s.execution.startsWith('waiting_') && s.evidence === 'observed'));
 
 /**
  * The links that close a circle: with one of them, something would wait for itself and never start. Without them,

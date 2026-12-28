@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  addEvent, applyEvent, chosenTask, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, newSession, NotPossible, sessionKey, suggestPrefix, survivesRestart, withTold,
+  addEvent, applyEvent, atWork, chosenTask, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, newSession, NotPossible, sessionKey, suggestPrefix, survivesRestart, withTold,
   type AdapterHealth, type AgentEvent, type Answer, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Session, type TaskState, type Usage,
 } from '@acc/core';
 import { projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
@@ -16,7 +16,7 @@ import { chatInstructions, Control, instructions } from './control.ts';
 import { changes, fileDiff, log, type ChangedFile, type Changes, type FileDiff, type Scope } from './git.ts';
 import { merge, readme, type Past, type Step } from './past.ts';
 import { Boards, findBoard, readTask, taskAfter, type Board, type BoardTask, type TaskDetail, type TaskRef } from './kanvas.ts';
-import { atWork, Chain, Lines, taskKey, type Plan } from './chain.ts';
+import { Chain, Lines, taskKey, type Plan } from './chain.ts';
 import { Helper } from './helper.ts';
 import { Limits, type Ages } from './limits.ts';
 import { retell } from './retell.ts';
@@ -194,10 +194,14 @@ export class Hub {
     this.giveCodes();
     for (const key of this.sessions.keys()) this.nameAfter(key);
     for (const i of inbox) {
+      // Marking an agent as done did not always close these, so some can be left from then.
+      const settled = i.kind !== 'finished' && this.sessions.get(i.sessionKey)?.taskState === 'done';
       // A request from before is not answerable any more. If it still stands, the adapter reports it again.
-      if (survivesRestart(i.kind)) this.inbox.set(i.key, i);
-      else this.store.closeItem(i.key, 'restart');
+      if (survivesRestart(i.kind) && !settled) this.inbox.set(i.key, i);
+      else this.store.closeItem(i.key, settled ? 'done' : 'restart');
     }
+    // What such an agent asked on its board can still stand there, and is not news.
+    for (const s of sessions) if (s.taskState === 'done') this.asked.set(s.key, this.boardQuestion(s.key) ?? '');
     await Promise.all([...this.adapters.values()].map(async (a) => {
       const follow = sessions.filter((s) => s.adapterId === a.id && attached.includes(s.key)).map((s) => s.nativeId);
       try {
@@ -473,11 +477,15 @@ export class Hub {
     this.tell({ type: 'board', board });
     for (const [key, t] of this.boardTasks) if (t.board === board.path) this.checkQuestion(key);
   }
+  private boardQuestion(key: string) {
+    const ref = this.boardTasks.get(key);
+    return ref && this.boards.all().find((b) => b.path === ref.board)?.tasks.find((t) => t.id === ref.id)?.question;
+  }
   /** An agent can ask on the board and then stop without a question in its last message. */
   private checkQuestion(key: string) {
     const ref = this.boardTasks.get(key), s = this.sessions.get(key), item = `${key}#board`;
     if (!ref || !s) return;
-    const question = this.boards.all().find((b) => b.path === ref.board)?.tasks.find((t) => t.id === ref.id)?.question;
+    const question = this.boardQuestion(key);
     if (!question) {
       this.asked.delete(key);
       return this.close(item, 'answered');
@@ -1012,7 +1020,11 @@ export class Hub {
     // Nobody is left there: the task itself stays where its last agent was.
     if (moves && left && was && !this.workersOf(left).some((o) => this.layout.has(o.key))) this.saveTask({ ...left, x: was.x, y: was.y });
     if (moves && left) this.dropUnused(left);
-    if (e.taskState === 'done') for (const i of [...this.inbox.values()]) if (i.sessionKey === key && i.kind === 'finished') this.close(i.key, 'done');
+    if (e.taskState === 'done') {
+      // The user has dealt with how it ended and with what it asked then. If it is held up in its work, that still needs an answer.
+      const over: InboxItem['kind'][] = atWork(this.sessions.get(key)!) ? ['finished', 'failed'] : ['finished', 'failed', 'question', 'attention'];
+      for (const i of [...this.inbox.values()]) if (i.sessionKey === key && over.includes(i.kind)) this.close(i.key, 'done');
+    }
   }
 
   unplace(key: string) {

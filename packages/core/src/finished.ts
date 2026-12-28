@@ -10,6 +10,9 @@ export type Stage = 'todo' | 'doing' | 'review' | 'done';
 export const stageOf = (s: Pick<Session, 'taskState' | 'prompt' | 'lastTurn' | 'execution' | 'question'>): Stage =>
   s.taskState === 'done' ? 'done' : s.taskState === 'needs_review' && !s.question ? 'review' : s.prompt || s.lastTurn || s.execution === 'working' ? 'doing' : 'todo';
 
+/** At work, or held up in it. One that failed is not, and neither is one with a question in its last words: they have stopped, although their program may still be connected. */
+export const atWork = (s: Session) => s.connection === 'live' && (s.execution === 'working' || (s.execution.startsWith('waiting_') && s.evidence === 'observed'));
+
 /**
  * When it finished what it was asked, or null if it has not: its last turn ended
  * without an error, and nothing it asked is open. `evenAsking`: also with a question
@@ -17,6 +20,5 @@ export const stageOf = (s: Pick<Session, 'taskState' | 'prompt' | 'lastTurn' | '
  */
 export function finishedAt(s: Session, evenAsking = false): number | null {
   if (s.lastTurn?.outcome !== 'completed' || s.requests.length || (s.question && !evenAsking)) return null;
-  const held = s.execution.startsWith('waiting_') && s.evidence === 'observed';
-  return s.connection === 'live' && (s.execution === 'working' || held) ? null : s.lastTurn.endedAt;
+  return atWork(s) ? null : s.lastTurn.endedAt;
 }

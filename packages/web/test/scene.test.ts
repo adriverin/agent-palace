@@ -67,6 +67,12 @@ test('only an open notification needs the user, and what was dismissed only stil
   assert.deepEqual([soon.signals, sample({ ...asks, inbox: inbox(['a#1', 'permission']) }, world, soon).signals], [[], [{ kind: 'asked', agent: 'a' }]]);
 });
 
+test('one that failed and was marked as done is nobody with an error, although its program is still connected', () => {
+  const s = state(), as = (taskState: Session['taskState']) => ({ ...s, sessions: new Map(s.sessions).set('a', work('a', { execution: 'failed', taskState })) });
+  const before = sample({ ...as('active'), inbox: inbox(['a#turn', 'failed']) }, world), f = sample(as('done'), world, before), a = f.scene.agents.get('a')!, p = f.scene.places.get('orders')!;
+  assert.deepEqual([a.mood, a.status, a.needs, p.counts, p.issues, p.progress, f.signals], ['done', 'Done', null, { done: 1, planned: 1 }, [], { done: 1, total: 2 }, []]);
+});
+
 test('a card from a campus file says that it was imported', () => {
   const s = state(), of = (id: string, more: Partial<Planned>) => new Map([[id, { ...s.planned.get('next/b')!, ...more }]]);
   assert.equal(sample(s, world).scene.agents.get('next/b')!.status, 'Not started');

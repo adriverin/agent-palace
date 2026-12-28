@@ -111,6 +111,43 @@ test('restart: unread results survive, answered and dismissed ones do not return
   await b.stop();
 });
 
+test('marked as done: what the last turn left open is closed and stays closed, and what still waits for an answer stays', async () => {
+  const boot = world(), a = await boot(), open = (d: typeof a) => [...d.hub.inbox.values()].map((i) => `${d.hub.sessions.get(i.sessionKey)!.prompt || 'terminal'}: ${i.kind}`);
+  const [failed, ...others] = [await a.hub.launch('fake', { cwd: dir, prompt: 'fail' }), await a.hub.launch('fake', { cwd: dir, prompt: 'ask' }), await a.hub.launch('fake', { cwd: dir, prompt: 'run make' }), await a.hub.launch('fake', { cwd: dir, prompt: 'choose' })] as [string, ...string[]];
+  // One that is held up in a terminal: it has no request to answer here, but it does wait.
+  a.adapter.emit('t', { kind: 'info', info: { cwd: dir } });
+  a.adapter.emit('t', { kind: 'connection', connection: 'live' });
+  a.adapter.emit('t', { kind: 'execution', execution: 'waiting_permission' });
+  assert.deepEqual(open(a), ['fail: failed', 'ask: question', 'run make: permission', 'choose: question', 'terminal: attention']);
+  const left = [...a.hub.inbox.values()][0]!;
+  for (const key of [failed, ...others, 'fake/t']) a.hub.edit(key, { taskState: 'done' });
+  assert.deepEqual(open(a), ['run make: permission', 'choose: question', 'terminal: attention']);
+  assert.throws(() => a.hub.dismiss([...a.hub.inbox.keys()][0]!), /waiting for this/);
+  // As Codex does it: the turn has a name, and is reported again when the app is back.
+  const id = a.hub.sessions.get(others[0]!)!.nativeId, turn = { kind: 'turn_ended', outcome: 'failed', error: 'Usage limit reached.', turnId: 't1' } as const;
+  a.adapter.emit(id, { kind: 'execution', execution: 'working' });
+  a.adapter.emit(id, turn);
+  a.adapter.emit(id, { kind: 'execution', execution: 'idle' });
+  assert.ok(open(a).includes('ask: failed'));
+  a.hub.edit(others[0]!, { taskState: 'done' });
+  assert.ok(!open(a).includes('ask: failed'));
+  // Marked as done by an earlier version, which left it open.
+  a.store.openItem(left);
+  await a.stop();
+
+  const b = await boot();
+  b.adapter.emit(id, turn);
+  assert.deepEqual([failed, others[0]!].map((k) => { const s = b.hub.sessions.get(k)!; return [s.connection, s.execution, s.taskState]; }), [['live', 'failed', 'done'], ['live', 'failed', 'done']]);
+  assert.deepEqual(open(b).toSorted(), ['choose: question', 'run make: permission']);
+  // Asked again, it is at work again, and what comes of that is news.
+  await b.hub.send(failed, 'hang');
+  assert.deepEqual([b.hub.sessions.get(failed)!.execution, b.hub.sessions.get(failed)!.taskState], ['working', 'active']);
+  await b.hub.interrupt(failed);
+  await b.hub.send(failed, 'fail');
+  assert.ok(open(b).includes('fail: failed'));
+  await b.stop();
+});
+
 test('commands refuse what makes no sense', async () => {
   const a = await world()();
   await assert.rejects(a.hub.launch('fake', { cwd: '/does/not/exist' }), /Not a folder/);

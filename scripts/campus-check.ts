@@ -158,6 +158,31 @@ try {
     await close();
   });
 
+  await check('one that failed and is marked as done is done and needs nobody, although its program is still connected', async () => {
+    const urgent = page.locator('.campus-actions .urgent'), n = Number.parseInt(await urgent.innerText(), 10), reads = (count: number) => urgent.filter({ hasText: new RegExp(`^${count}\\D`) });
+    const failed = await demo.hub.launch('codex', { cwd: folder, project: 'website', name: 'Out of usage', prompt: 'fail' });
+    await seen(reads(n + 1));
+    await find('Out of usage');
+    await seen(dialog.getByRole('listitem').locator('.status.fail'));
+    // Opened from the list, because it may not have a desk to jump to yet.
+    await dialog.getByRole('listitem').getByRole('button', { name: /^Open/ }).click();
+    await panel.getByRole('button', { name: 'Mark as done' }).click();
+    await seen(reads(n));
+    const { connection, execution } = demo.hub.sessions.get(failed)!;
+    assert.deepEqual([connection, execution], ['live', 'failed']);
+    await key('Escape');
+    await gone(panel);
+    await find('Out of usage');
+    await seen(dialog.getByRole('listitem').getByText(/· Done$/));
+    assert.equal(await dialog.locator('.status.fail').count(), 0);
+    await shot('campus-done');
+    await dialog.getByLabel('Find a project, task or agent').fill('');
+    await close();
+    await tab('Notifications');
+    assert.equal(await entry('Out of usage').count(), 0);
+    await tab('Projects');
+  });
+
   await check('search finds an agent by its code, jumps there, and a reload stays there', async () => {
     await find('REL-1');
     await key('Enter');
