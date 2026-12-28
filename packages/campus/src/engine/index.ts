@@ -687,7 +687,7 @@ export const createEngine: CreateEngine = async (o) => {
     framed = now;
     if (camera.w === host.clientWidth && camera.h === host.clientHeight && now.x === was.x && now.y === was.y) return;
     // A panel opened at the side: what one sees stays where it is on the page. If the window has another size, it stays in the middle.
-    if (shown && now.w === was.w && now.h === was.h) camera.reframe(fill, now.x - was.x, now.y - was.y);
+    if (shown && now.w === was.w && now.h === was.h) { camera.reframe(fill, now.x - was.x, now.y - was.y); unsettled = true; }
     else { fill(); camera.goal = Math.max(camera.goal, camera.least()); if (!camera.free) camera.snap(feet()); }
     // At once, or the old picture would be stretched for a moment.
     if (shown && awake()) { cancelAnimationFrame(raf); clearTimeout(timer); timer = undefined; frame(performance.now()); } else wake();
@@ -838,7 +838,7 @@ export const createEngine: CreateEngine = async (o) => {
       const { insets: o } = camera;
       if (i.left === o.left && i.right === o.right && i.top === o.top && i.bottom === o.bottom) return;
       const set = () => { camera.insets = { ...i }; };
-      if (shown) camera.reframe(set);
+      if (shown) { camera.reframe(set); unsettled = true; }
       else { set(); camera.goal = Math.max(camera.goal, camera.least()); if (!camera.free) camera.snap(feet()); }
       wake();
     },
