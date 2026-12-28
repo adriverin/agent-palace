@@ -28,7 +28,7 @@ The pictures are taken with reduced motion. Append part of a filename such as `h
 
 With no `tasks` parameter, workers are shared between projects. `case=rest` sends everyone to rest and `case=one` gives one worker a request for permission. `seed=7` changes the layout. `wait` lets the checks delay the page's reply to a travel request.
 
-WASD or the arrows walk. Shift runs. E or Enter opens what is near. The movement keys go by their physical position on the keyboard. E goes by its letter because the hint says “E”. Click to walk, drag to pan, wheel or pinch to zoom at the pointer. A movement key brings the camera back. In the lab, 1 to 4 choose the map, town, building and desk. N switches between day and night.
+WASD or the arrows walk. Shift runs. E or Enter opens what is near. The movement keys go by their physical position on the keyboard. E goes by its letter because the hint says “E”. Click to walk, drag to pan, wheel or pinch to zoom at the pointer. A movement key brings the camera back. After a click the picture stands still. In the lab, 1 to 4 choose the map, town, building and desk. N switches between day and night.
 
 ## Why plain WebGL2
 
@@ -63,13 +63,13 @@ We chose plain WebGL2. The small graphics program in `gl.ts` keeps pixel edges s
 
 **Scenery.** The generator chooses the trees. The engine picks colours for the ground and foliage and how much light to keep after sunset. Each channel of the drawing is multiplied by a factor. A midpoint value of 128 gives roughly one, leaving room for the factor to brighten a colour. For snow the blue channel can reach 2.4 times the original, since the grass starts with very little blue. The forest beyond the last walkable tile gets a matching background. The snow caps on firs and the arms of desert cacti are drawings in their own right.
 
-**Miniatures.** The world supplies the positions of the houses, gate and landmark. The same material and hue as on a task roof go on a little cottage, with its front, roof and lit windows drawn separately. A hedge and a low stone wall show where the ground stops being walkable. Little roads painted inside the wall are part of the model. The castle is a working building with towers, battlements and a clock.
+**Miniatures.** The world supplies the positions of the houses, gate and landmark. The style and hue of a task building go on a little cottage, with its front and roof drawn separately. A hedge and a low stone wall show where the ground stops being walkable. Little roads painted inside the wall are part of the model. The castle is a working building with towers, battlements and a clock.
 
-**Roofs** follow the outline of each building. The nearest edge to a tile determines its slope and shade. The label layout uses `Building.roofs` to keep the roof visible.
+**No building has a roof**, on any level and also not in a town that one looks at from afar. One always sees the floor, the desks and who sits there. Only the cottages on the map have roofs, because they stand for a town and nobody sits in them. What tells buildings apart from above is the colour on top of their walls (`wallColour`, the hue mixed with that of the style), the outer wall of that style on the side of the street, the awning over the door and the floor. The castle has battlements and its four towers around the open hall. The label layout uses the pieces in `Building.roofs`, which is the outline of a building, to keep them in sight.
 
 **Words** are written once at the resolution of the display and then moved like everything else, so they are as sharp as on the rest of the page. The layout in `labels.ts` minimises a cost. Whatever should stay in sight has a weight. Each card has a list of possible places. The most urgent card chooses first and takes the place where it obscures the least.
 
-- What weighs most is the sign of somebody who waits for you, then that person, then the others and their desks. From afar it is the roofs and the landmarks, because one remembers a place by them, and the pin of the character.
+- What weighs most is the sign of somebody who waits for you, then that person, then the others and their desks. From afar it is the buildings and the landmarks, because one remembers a place by them, and the pin of the character.
 - A card that would cover too much becomes smaller, or is left out. Those who wait for you choose first, so they are the last to be left out.
 - The large card of whoever is near, or under the pointer, opens over the others. It does not lie on the character if there is another place, the others stay where they are, and those that would look out from under it are hidden meanwhile.
 - A card that the character walks behind turns pale.
@@ -77,6 +77,18 @@ We chose plain WebGL2. The small graphics program in `gl.ts` keeps pixel edges s
 The places depend on the zoom but not on the camera, so that nothing jumps while you walk. `stats().cards` says where each card is. The checks use that.
 
 **Paths** use a search called A*. Each step considers the distance already walked and a lower bound for the rest. We estimate the remaining cost from straight and diagonal steps at the cheapest tile price. Looking first at the smallest sum finds the cheapest route without exploring the entire world. A path costs a little less per step than grass, so the character favours roads when the detour is short.
+
+## When the picture moves
+
+Only when the user asks for it:
+
+- **Dragging and zooming** move it as they always did.
+- **Walking with the keys** takes the camera along. If the character is somewhere else in the picture, or outside of it, the camera comes back softly over about half a second.
+- **A jump** goes there at once: a search, a notification, the small map, or `goTo` from the page in general. With `walk` the camera waits until the character comes into view and then goes along.
+
+Nothing else moves it. After a click the character walks to the agent, the desk, the building or the ground, and the picture stands still, also if the character leaves it. It stands still when a panel opens. Whether the page calls `setInsets` or the canvas itself gets narrower, `Camera.reframe` keeps every point of the world where it was on the page. It is drawn again in the same moment, so that nothing is stretched. The same holds when something is built or an agent joins. Only a change of the size of the window keeps the middle in the middle.
+
+`Viewpoint.camera` is null while the camera is with the character, and has the middle of the picture otherwise. `Where.building` is the building of the character. After the user has moved the picture it is the one in its middle.
 
 ## Where the character goes
 
@@ -99,11 +111,33 @@ A finished or failed agent can be far away. The page should include `town: townI
 | Level | Default zoom | What one sees |
 |---|---|---|
 | `map` | 0.72 | Miniatures and the castle with names, counts and warnings |
-| `town` | 0.75 | Task roofs, the hall, landmark, gate and fenced site |
+| `town` | 0.75 | Every building from above with those who sit in it and their states, the hall, landmark, gate and fenced site |
 | `building` | 2 | Objective, progress and desk tags, with more detail as space allows |
 | `desk` | 4 | Current activity and plan steps, with a larger card near the character or pointer |
 
 Below 1.15 the place determines which overview is shown. Zooming on the castle works just like zooming on a task. At 3 the desk view begins. At very small scales a compact plate replaces the counts and pointing to it opens the full card. The number of people without a desk, such as **+14**, has space reserved even when the name is shortened.
+
+### What an agent does, on every level
+
+Each mood has a colour, an outline and a mark of its own, so that nobody has to go by the colour alone.
+
+| Mood | Sign | At the desk |
+|---|---|---|
+| `need` | orange, a point or a triangle with **!**, **?** or a start arrow | waves, orange screen, the sign moves and glows |
+| `fail` | red square with a cross | slumped, smoke, red screen |
+| `work` | blue circle with moving dots | types or reads, lit screen |
+| `waits` | teal diamond with an hourglass | thinks, hourglass on the screen |
+| `limit` | violet octagon with a pause | slumped, pause on the screen |
+| `good` | green circle with a tick | sits, tick on a green screen |
+| `idle` | small grey dash | sits before a dark prompt |
+| `off` | small grey question mark | grey and asleep, screen off |
+| `planned` | pale clock with a dashed ring | pale and half see-through, screen off, a card on the desk |
+
+- From 1.15 the figures and screens show it, and a sign stands above whoever is not simply at work. Cards say it in words.
+- Between 0.5 and 1.15 everybody has a sign. Who calls the user has it above the head, and larger. The others have it on the free half of the desk, where it covers neither them nor their screen.
+- Below 0.5 nobody could be made out, so the floor has only the desks, and on each the sign of who sits there (`Crowd.drawState`), up to 17 pixels large.
+
+Who has not started sits at its desk already. When it starts it comes alive there with a few sparks. It does not come in by the door, even if the session has another key than the planned one (`Seat.woke`). Its look goes by its code and stays the same.
 
 ## When it draws
 

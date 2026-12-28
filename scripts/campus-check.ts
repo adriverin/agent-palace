@@ -313,7 +313,7 @@ try {
     await says('Add a project');
     await page.waitForFunction(({ x, y }) => {
       const v: Viewpoint = JSON.parse(localStorage.getItem('acc-campus-position')!);
-      return !v.camera && Math.hypot(v.at.x - x - 0.5, v.at.y - y - 0.5) < 0.2;
+      return Math.hypot(v.at.x - x - 0.5, v.at.y - y - 0.5) < 0.2;
     }, v.stand);
     await click(v.sign.x + 0.5, v.sign.y - 1);
     await seen(dialog.getByText('New project'));

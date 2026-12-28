@@ -21,13 +21,13 @@ export interface Viewpoint {
   /** The character, in tiles, not always whole. */
   at: Point;
   zoom: number;
-  /** Null while the camera follows the character. */
+  /** The middle of the picture. Null while the camera is with the character, as after walking with the keys or a jump. */
   camera: Point | null;
 }
 export interface Where {
   /** The `place` of the world. */
   place: string;
-  /** The building that the character is in or that the view is about. */
+  /** The building that the character is in, or the one in the middle of the picture after the user moved that. */
   building: string | null;
   level: Level;
 }
@@ -105,11 +105,14 @@ export interface Engine {
    * is on that card and no longer on the canvas. Null when the card closes. Another world lets go of it by itself.
    */
   hold(key: string | null): void;
-  /** Brings the character there. `walk`: along a path that it finds. `jump`: at once, with a short fade. False if there is no such place in this world: the page then sets the right world first. */
+  /** Brings the character there, and the camera with it. `walk`: along a path that it finds. `jump`: at once, with a short fade. False if there is no such place in this world: the page then sets the right world first. */
   goTo(target: Target, how: 'walk' | 'jump'): boolean;
   /** Zooms to one level, around the character or where the camera is. For `map`, or away from it, the page changes the world. */
   setLevel(level: Level): void;
-  /** Covered on the left and right by columns and panels, in CSS pixels, so that the character stays in the visible part. */
+  /**
+   * Covered on the left and right by columns and panels, in CSS pixels. What one sees stays where it is on the page, and the same when the
+   * canvas itself gets another size because a panel opened beside it. From the next walk with the keys on, the character is in the middle of what is left.
+   */
   setInsets(insets: { left: number; right: number; top: number; bottom: number }): void;
   view(): Viewpoint;
   /** For the benchmark and the checks. */
