@@ -7,6 +7,7 @@ import type { Engine, Level, Target, Viewpoint, Where } from '@acc/campus/engine
 import { buildingId, generate, theMap, townId, type World } from '@acc/campus/world';
 import { useActs, useMedia } from './bits.tsx';
 import { Controls, occupied } from './campus-controls.tsx';
+import type { Pointing } from './campus-hover.tsx';
 import { freeDesk, placeOf, projectIn, worldOf } from './campus-lookup.ts';
 import { connection } from './connection.ts';
 import { sample, type Frame } from './scene.ts';
@@ -62,7 +63,7 @@ export const Campus = memo(function Campus({ selected, project, turn, bar, cover
   latest.current = { level: where.level, covered, project, onTravel, acts };
   /** The engine as it is now, also between two renders. */
   const running = useRef<Running | undefined>(undefined), refresh = useRef(() => {});
-  const coming = useRef<Arrival | null>(null);
+  const coming = useRef<Arrival | null>(null), pointing = useRef<Pointing | null>(null);
   /** An agent whose desk the character is at, or on the way to, because the engine opened it. */
   const opening = useRef('');
   /** A task that was just made from here. The character goes to its first desk once it is built. */
@@ -102,7 +103,7 @@ export const Campus = memo(function Campus({ selected, project, turn, bar, cover
 
   useEffect(() => {
     const el = host.current!, stop = new AbortController(), on = { signal: stop.signal };
-    let made: Engine | undefined, wanted = 0, cheered = -rare, pressed: Element | null = null;
+    let made: Engine | undefined, wanted = 0, passes: number | undefined, cheered = -rare, pressed: Element | null = null;
     const keep = (v: Viewpoint) => { localStorage.setItem(position, JSON.stringify(v)); setView(v); };
     /** Who types or reads elsewhere needs the keys there. Asked before each key, so nothing has to be watched in between. */
     const keys = (e?: Event) => {
@@ -138,7 +139,7 @@ export const Campus = memo(function Campus({ selected, project, turn, bar, cover
     async function start() {
       let state = connection.getState(), world = generate(state.campus!, worldOf(state.campus!, latest.current.project)), frame = sample(state);
       const view = saved(world);
-      const engine = await createEngine({ host: el, world, scene: frame.scene, ...(view ? { view } : {}), dark, still, on: { onOpen, onTravel: goes, onWhere: setWhere, onNear: setNear, onFailed: fail, onSettled: keep } });
+      const engine = await createEngine({ host: el, world, scene: frame.scene, ...(view ? { view } : {}), dark, still, on: { onOpen, onTravel: goes, onWhere: setWhere, onNear: setNear, onHover: (over) => pointing.current?.over(over), onTap: (over) => pointing.current?.tap(over) ?? false, onFailed: fail, onSettled: keep } });
       if (stop.signal.aborted) return engine.destroy();
       made = engine;
       engine.setInsets(insets(latest.current.covered));
@@ -155,9 +156,12 @@ export const Campus = memo(function Campus({ selected, project, turn, bar, cover
         const next = connection.getState(), before = frame;
         if (!next.campus || document.hidden) return;
         const place = worldOf(next.campus, latest.current.project), leaves = place !== world.place;
-        if (next === state && !leaves) return;
+        // The limit of a plan passes without a word from anybody.
+        const passed = before.until !== null && before.until <= Date.now();
+        if (next === state && !leaves && !passed) return;
         const built = leaves || state.campus !== next.campus ? generate(next.campus, place) : undefined;
-        if (next !== state) frame = sample(next, before);
+        if (next !== state || passed) frame = sample(next, before);
+        wait();
         state = next;
         if (built && leaves) {
           const then = coming.current;
@@ -179,6 +183,7 @@ export const Campus = memo(function Campus({ selected, project, turn, bar, cover
         if (built || frame.scene !== before.scene || state.tasks !== before.state.tasks) publish();
         if (leaves) setView(engine.view());
       };
+      const wait = () => { clearTimeout(passes); if (frame.until !== null) passes = window.setTimeout(later, Math.min(2 ** 31 - 1, Math.max(1000, frame.until - Date.now() + 1000))); };
       const now = () => { try { refresh.current(); } catch (e) { fail((e as Error).message); } };
       const later = () => { if (!wanted && !document.hidden) wanted = requestAnimationFrame(now); };
       stop.signal.addEventListener('abort', connection.subscribe(later));
@@ -189,6 +194,7 @@ export const Campus = memo(function Campus({ selected, project, turn, bar, cover
       addEventListener('keydown', keys, { ...on, capture: true });
       addEventListener('focusin', keys, on);
       addEventListener('focusout', () => queueMicrotask(keys), on);
+      wait();
       now(); // what was reported, or chosen, while the engine was starting
     }
     void start().catch((e: Error) => { if (!stop.signal.aborted) fail(e.message); });
@@ -196,6 +202,7 @@ export const Campus = memo(function Campus({ selected, project, turn, bar, cover
       stop.abort();
       connection.onDelegated = undefined;
       cancelAnimationFrame(wanted);
+      clearTimeout(passes);
       refresh.current = () => {};
       running.current = undefined;
       if (!made) return;
@@ -242,7 +249,7 @@ export const Campus = memo(function Campus({ selected, project, turn, bar, cover
     <section className="campus" aria-label="Game Visualisation">
       <div className="campus-world" ref={host} tabIndex={0} onPointerDown={focus} />
       {error ? <p role="alert" className="problem">{error} The cards still work: press Dashboard.</p>
-        : live && <Controls {...live} bar={bar} view={view} near={near} where={where} project={project} place={place} show={show} reach={reach} leave={onTravel} addTask={addTask} addAgent={addAgent} focus={focus} />}
+        : live && <Controls {...live} pointing={pointing} bar={bar} view={view} near={near} where={where} project={project} place={place} show={show} reach={reach} leave={onTravel} addTask={addTask} addAgent={addAgent} focus={focus} />}
     </section>
   );
 });

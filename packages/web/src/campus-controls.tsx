@@ -1,6 +1,6 @@
 // What lies over the campus: where one is, what needs the user, what one can do right here, the search, the small map
 // and the keys. It opens the panels, sheets and actions of the dashboard and has none of its own.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ahead } from '@acc/campus/engine/reach';
 import type { Engine, Level, Target, Viewpoint, Where } from '@acc/campus/engine/types';
@@ -8,7 +8,9 @@ import type { Scene } from '@acc/campus/scene';
 import { castle, theMap, townId, type Rect, type World } from '@acc/campus/world';
 import { IconButton, Problem, useAction, useActs, useMedia } from './bits.tsx';
 import { details, directory, find, isOpen, nearestTown, nextOf, projectIn, type Result } from './campus-lookup.ts';
+import { HoverCard } from './campus-cards.tsx';
 import { hide } from './campus-hidden.tsx';
+import { Hover, type Pointing } from './campus-hover.tsx';
 import { Settings, type Page } from './campus-settings.tsx';
 import { Sheet } from './campus-sheets.tsx';
 import { Dialog } from './dialogs.tsx';
@@ -115,7 +117,7 @@ export function MiniMap({ world, scene, go, names = false, children }: { world: 
 }
 
 interface Props {
-  bar: HTMLElement | null; engine: Engine; world: World; frame: Frame; view: Viewpoint | undefined; near: Target | null; where: Where;
+  bar: HTMLElement | null; engine: Engine; /** What the engine says about the pointer goes there. */ pointing: RefObject<Pointing | null>; world: World; frame: Frame; view: Viewpoint | undefined; near: Target | null; where: Where;
   /** The one in the address. If it has no town, the map is shown. */
   project: string | null;
   place: string | null; show: (id: string | null) => void; focus: () => void;
@@ -131,7 +133,7 @@ const unchanged: Change = { id: null, page: 'Customise', mover: null };
 /** Who was visited last with the key for the next one, so that it goes on from there also after a hidden one. */
 let visited: string | null = null;
 
-export function Controls({ bar, engine, world, frame, view, near, where, project, place, show, reach, leave, addTask, addAgent, focus }: Props) {
+export function Controls({ bar, engine, pointing, world, frame, view, near, where, project, place, show, reach, leave, addTask, addAgent, focus }: Props) {
   const acts = useActs(), { scene, state } = frame, config = state.campus!, touch = useMedia('(hover: none)'), onMap = world.place === theMap;
   const [box, setBox] = useState<'search' | 'needs' | 'help' | 'settings' | null>(null), [change, setChange] = useState<Change>(unchanged);
   const [gate, setGate] = useState<string | null>(null), hiding = useAction();
@@ -243,6 +245,9 @@ export function Controls({ bar, engine, world, frame, view, near, where, project
       {notice && <div role="status" className="campus-notice"><span>{notice.says}</span>{notice.does && <button className="primary" disabled={hiding.busy} onClick={notice.run}>{notice.does}</button>}<IconButton label="Close this message" onClick={dismiss}>{icons.close}</IconButton></div>}
       {hiding.error && <div className="campus-notice"><Problem onClose={() => hiding.setError('')}>{hiding.error}</Problem></div>}
     </div>
+    <Hover engine={engine} pointing={pointing} place={world.place} focus={focus}>
+      {(target, shut, finger) => <HoverCard target={target} frame={frame} finger={finger} close={shut} open={talk} look={look} enter={(id) => leave(projectIn(config, id))} addTask={addTask} addAgent={addAgent} />}
+    </Hover>
     {bar && createPortal(
       <div className="campus-actions">
         <button aria-label="Search campus" title="Find a project, task or agent (/)" onClick={() => setBox('search')}>{icons.search}<span>Search campus</span><kbd>/</kbd></button>

@@ -143,3 +143,62 @@
 .campus-hide label span { min-width: 0; overflow-wrap: anywhere; }
 .campus-hide label small { margin-left: auto; flex: none; }
 .campus-hide label.gone { color: var(--muted); cursor: default; }
+
+/* --- the looks of the states that only the campus has. As in the picture, and as a sign that can be told without its colour. --- */
+.campus, .campus dialog { --waits: light-dark(#0b7285, #7fd8e6); --limit: light-dark(#5b5470, #bdb4d6); }
+.dot.waits { background: none; box-shadow: inset 0 0 0 2.5px var(--waits); }
+.dot.limit { background: var(--limit); border-radius: 2px; }
+.dot.planned { background: none; box-shadow: inset 0 0 0 1.5px var(--idle); }
+.dot.off { background: var(--off); }
+.status.waits { color: var(--waits); }
+.status.limit { color: var(--limit); }
+
+/* --- the card beside what the pointer is on --- */
+.campus-over { position: absolute; z-index: 2; inset: 0 0 0 var(--cover); pointer-events: none; }
+.campus-card { position: absolute; pointer-events: auto; width: min(372px, calc(100% - 20px)); display: flex; background: var(--surface); box-shadow: var(--floating); border-radius: 18px; overflow: hidden; animation: campus-card .13s ease-out; }
+@keyframes campus-card { from { opacity: 0; } }
+/* So that the pointer finds the way over the gap. */
+.campus-card > section { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.campus-card header { flex: none; display: flex; align-items: center; gap: 11px; padding: 12px 14px 8px; }
+.campus-card header .who { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.campus-card header .row { gap: 7px; min-width: 0; }
+.campus-card header .row:first-child { align-items: baseline; }
+.campus-card header .icon { width: 26px; height: 26px; }
+.campus-card.finger header .icon { width: 36px; height: 36px; }
+.campus-card .status { white-space: normal; flex-wrap: wrap; gap: 0 6px; overflow-wrap: anywhere; }
+.campus-card .task-progress { margin-left: auto; }
+.campus-card header .row > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.campus-card .body { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; gap: 11px; padding: 2px 14px 12px; }
+.campus-card > section > .problem { flex: none; margin: 0 14px 10px; }
+.campus-card footer { flex: none; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.campus-card footer button:not(.icon) { padding: 5px 12px 5px 9px; }
+.campus-card footer .icon { width: 30px; height: 30px; background: var(--fill); color: var(--text); }
+.campus-card.finger footer button { min-height: 36px; }
+.campus-card footer svg { width: 16px; height: 16px; }
+.campus-sign { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--fill); color: var(--muted); }
+.campus-kind { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font-size: 12.5px; align-items: baseline; }
+.campus-kind .branch { max-width: 100%; }
+.fact { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; min-width: 0; justify-items: start; font-size: 13px; }
+.fact > h4 { font-size: 12px; font-weight: 600; color: var(--muted); }
+.fact > h4 small { margin-left: 7px; font-size: 12px; }
+.fact > :is(p, ul, .steps-bar) { width: 100%; }
+.fact > .link { padding: 0; font-size: 12.5px; }
+.fact .summarise { margin-top: 4px; }
+.campus-long { overflow: hidden; -webkit-box-orient: vertical; overflow-wrap: anywhere; white-space: pre-line; line-height: 1.42; }
+.campus-long.failed { color: var(--fail-text); }
+.campus-card .asks { display: grid; gap: 8px; }
+.campus-card .entry { animation: none; box-shadow: none; border-radius: 13px; padding: 11px; font-size: 13px; }
+.campus-waiting li button { width: 100%; justify-content: flex-start; align-items: baseline; gap: 9px; padding: 5px 9px; border-radius: 9px; background: var(--need-tint); text-align: left; font-size: 13px; }
+.campus-waiting li button:hover:not(:disabled) { background: color-mix(in srgb, var(--need) 22%, var(--surface)); }
+.campus-waiting li + li { margin-top: 4px; }
+.campus-waiting span { min-width: 0; }
+.campus-waiting :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; }
+.campus-waiting strong { font-weight: 600; }
+.campus-name { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.campus-name > span { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.campus-name strong { min-width: 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.campus-name input[type='text'] { padding: 3px 8px; font-weight: 600; font-size: 15px; }
+.campus-name .icon { opacity: .55; }
+.campus-name:hover .icon, .campus-name .icon:focus-visible { opacity: 1; }
+h2 .campus-name strong { font-size: inherit; font-weight: inherit; letter-spacing: inherit; -webkit-line-clamp: 3; }
+h2 .campus-name input[type='text'] { font-size: 17px; }

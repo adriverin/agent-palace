@@ -28,7 +28,8 @@ export function Inbox() {
   );
 }
 
-function Entry({ item: i }: { item: InboxItem }) {
+/** `bare`: without saying whose it is, for where that stands above it already. */
+export function Entry({ item: i, bare = false }: { item: InboxItem; bare?: boolean }) {
   const { sessions, boards, boardTasks, adapters, tasks } = useStore(), { open } = useActs(), code = useCode();
   const agent = sessions.get(i.sessionKey), session = agent?.session;
   const on = i.key.endsWith('#board') ? onBoard(i.sessionKey, boards, boardTasks) : null;
@@ -43,13 +44,13 @@ function Entry({ item: i }: { item: InboxItem }) {
   const others = i.kind === 'failed' && session.cwd ? successors(session, adapters, now).filter((o) => !o.spent && handing(session, o).ok).slice(0, 3) : [];
   return (
     <li className={`entry ${i.kind}`} {...meant}>
-      <div className="row">
+      {!bare && <div className="row">
         <button className="from" onClick={() => open(i.sessionKey)} title="Open the conversation">
           <Avatar session={session} size={32} />
           <span className="who"><strong>{session.name || 'Untitled'}</strong><span>{[code(session), session.project, chosenTask(session, tasks), agentName(session.adapterId), ago(now - i.openedAt)].filter(Boolean).join(' · ')}</span></span>
         </button>
         {!i.request && <IconButton label="Dismiss" disabled={busy} onClick={() => void run(() => connection.call('dismiss', { item: i.key }))}>{icons.close}</IconButton>}
-      </div>
+      </div>}
       {!asking && i.kind !== 'finished' && <p className="what">{i.title}</p>}
       {i.request ? <Request sessionKey={i.sessionKey} request={i.request} />
         : question && !answerable ? <><p className="detail">{question.text}</p><p className="why">Answer it in its terminal, or open the conversation to continue here.</p></>

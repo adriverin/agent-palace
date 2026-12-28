@@ -6,7 +6,7 @@ export interface Hands {
   walk(dx: number, dy: number, run: boolean): void;
   /** The key to open what is near. False: nothing is, and the key goes on to the page. */
   open(): boolean;
-  click(x: number, y: number): void;
+  click(x: number, y: number, finger: boolean): void;
   twice(x: number, y: number): void;
   hover(x: number, y: number): void;
   leave(): void;
@@ -88,7 +88,7 @@ export function listen(canvas: HTMLCanvasElement, hands: Hands, signal: AbortSig
     const now = e.timeStamp;
     if (now - last.t < 350 && Math.hypot(e.offsetX - last.x, e.offsetY - last.y) < 12) { last.t = 0; return hands.twice(e.offsetX, e.offsetY); }
     last = { t: now, x: e.offsetX, y: e.offsetY };
-    hands.click(e.offsetX, e.offsetY);
+    hands.click(e.offsetX, e.offsetY, e.pointerType === 'touch');
   };
   canvas.addEventListener('pointerup', up, on);
   canvas.addEventListener('pointercancel', up, on);

@@ -4,7 +4,7 @@ import { distance } from '@acc/campus/engine/reach';
 import type { Target } from '@acc/campus/engine/types';
 import type { AgentView, Counts, Mood } from '@acc/campus/scene';
 import { deskId, sizes, theMap, townId, type BuildingPlace, type CampusConfig, type Point, type TownPlace, type World } from '@acc/campus/world';
-import { bucketLabel, projectOf, storedProject, type Bucket } from './model.ts';
+import { countOf, projectOf, storedProject, type Standing } from './model.ts';
 import { urgency, type Frame } from './scene.ts';
 
 type Shown = Pick<CampusConfig, 'towns' | 'buildings' | 'desks'>;
@@ -42,9 +42,11 @@ export const nearestTown = (world: World, at: Point): string | undefined => worl
 
 export const label = (a: AgentView) => [a.code, a.name].filter(Boolean).join(' · ');
 export const details = (a: AgentView) => [a.role === 'manager' ? 'Orchestrator' : a.role === 'guide' ? 'Project conversation' : '', a.harnessName, a.model, a.status].filter(Boolean).join(' · ');
-const buckets: [Mood, Bucket | null][] = [['fail', 'fail'], ['need', 'need'], ['work', 'work'], ['good', 'review'], ['idle', 'idle'], ['off', 'idle'], ['planned', null]];
-/** Such as "1 needs you · 2 working · 1 not started". */
-export const tally = (c: Counts) => buckets.flatMap(([mood, bucket]) => { const n = c[mood]; return n ? [bucket ? bucketLabel(bucket, n) : `${n} not started`] : []; }).join(' · ');
+const moods: [Mood, Standing['kind']][] = [['fail', 'fail'], ['need', 'need'], ['limit', 'limit'], ['work', 'work'], ['waits', 'wait'], ['good', 'good'], ['idle', 'idle'], ['off', 'off'], ['planned', 'planned']];
+/** Each state that somebody is in, with how many, most urgent first. */
+export const counted = (c: Counts) => moods.flatMap(([mood, kind]) => { const n = c[mood]; return n ? [{ mood, says: countOf(kind, n) }] : []; });
+/** Such as "1 waits for you · 2 working · 1 not started". */
+export const tally = (c: Counts) => counted(c).map((x) => x.says).join(' · ');
 
 export interface Result {
   target: Target;

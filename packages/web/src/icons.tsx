@@ -39,6 +39,7 @@ export const icons = {
   again: <Line size={16}><path d="M15.8 10a5.8 5.8 0 1 1-1.9-4.3M14.3 2.8v3.3H11" /></Line>,
   slash: <Line><rect x="3.2" y="3.2" width="13.6" height="13.6" rx="3.4" /><path d="m11.6 6.6-3.2 6.8" /></Line>,
   meter: <Line><path d="M3.4 13.6a7 7 0 1 1 13.2 0M10 11.4l3-3.6" /></Line>,
+  pencil: <Line size={15}><path d="m4 16 .7-3.4L13.3 4a1.7 1.7 0 0 1 2.4 0l.3.3a1.7 1.7 0 0 1 0 2.4L7.4 15.3zM11.8 5.5l2.7 2.7" /></Line>,
   hide: <Line><path d="M4.4 7.2A11.7 11.7 0 0 0 2.6 10s2.7 4.8 7.4 4.8c1 0 1.9-.2 2.7-.5M8.2 5.4A8 8 0 0 1 10 5.2c4.7 0 7.4 4.8 7.4 4.8a12 12 0 0 1-1.9 2.4M4 4l12 12" /></Line>,
   next: <Line size={16}><path d="M4 10h11.5M11 5.5l4.5 4.5-4.5 4.5" /></Line>,
 };

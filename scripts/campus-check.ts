@@ -6,18 +6,14 @@ import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { generate, theMap, townId, type CampusConfig, type CampusFile } from '@acc/campus/world';
 import type { Viewpoint } from '@acc/campus/engine/types';
-import { edge, T } from '../packages/campus/src/engine/map.ts';
-import { Camera } from '../packages/campus/src/engine/camera.ts';
 import { hues } from '@acc/campus/engine/colours';
+import { handsOn } from './campus-hands.ts';
 import { openDemo } from './chrome.ts';
 
 const { demo, folder, keys, page, browser, check, quiet, end, signIn, shot, panel, card, dock, show, tab, entry, projects, seen, gone, listen, phone } = await openDemo();
 const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
 const map = page.locator('.campus canvas').first(), hint = page.locator('.campus-hint'), trail = page.getByRole('navigation', { name: 'Where you are' });
 const dialog = page.getByRole('dialog'), key = (s: string) => page.keyboard.press(s), message = dock.getByRole('textbox');
-/** Where the character came to rest last. */
-const viewpoint = () => page.evaluate(() => JSON.parse(localStorage.getItem('acc-campus-position')!) as Viewpoint);
-const position = async () => (await viewpoint()).at;
 const moved = (from: { x: number; y: number }) => page.waitForFunction((a) => { const b = JSON.parse(localStorage.getItem('acc-campus-position')!).at; return a.x !== b.x || a.y !== b.y; }, from);
 const layout = (): CampusConfig => demo.hub.campus.config;
 const find = async (q: string) => {
@@ -28,31 +24,8 @@ const find = async (q: string) => {
 const close = async () => { await key('Escape'); await page.locator('dialog').waitFor({ state: 'detached' }); };
 const enter = async () => { await key('g'); await seen(trail); };
 
-/** Where a tile is on the screen, worked out as the engine does it. */
-async function onScreen(x: number, y: number) {
-  // The camera follows the last step and writes the position 250 ms after it stops.
-  await page.waitForTimeout(1200);
-  const v = await viewpoint(), world = generate(layout(), v.place), box = (await page.locator('.campus-world').boundingBox())!, covered = await page.locator('.side').count(), c = new Camera();
-  const b = world.bounds;
-  c.w = box.width; c.h = box.height; c.insets = { top: 56, bottom: 128, left: covered ? 296 : 0, right: 0 };
-  c.land = { x: (b.x - edge / 3) * T, y: (b.y - edge / 3) * T, w: (b.w + (2 * edge) / 3) * T, h: (b.h + (2 * edge) / 3) * T };
-  c.zoom = c.goal = v.zoom;
-  c.free = v.camera ? { x: v.camera.x * T, y: v.camera.y * T } : null;
-  // The engine centres the picture ten pixels above the character's feet.
-  c.snap({ x: v.at.x * T, y: v.at.y * T - 10 });
-  const o = c.origin();
-  return { x: box.x + o.x + x * T * v.zoom, y: box.y + o.y + y * T * v.zoom };
-}
-/** Drags the picture until the place is in the open part. */
-async function locate(x: number, y: number) {
-  for (let n = 0; ; n++) {
-    const p = await onScreen(x, y), dx = p.x < 340 ? 380 - p.x : p.x > 1240 ? 1200 - p.x : 0, dy = p.y < 200 ? 240 - p.y : p.y > 740 ? 700 - p.y : 0;
-    if ((!dx && !dy) || n > 5) return p;
-    const by = (d: number, most: number) => Math.max(-most, Math.min(most, d));
-    await page.mouse.move(860, 440); await page.mouse.down(); await page.mouse.move(860 + by(dx, 480) / 2, 440 + by(dy, 230) / 2); await page.mouse.move(860 + by(dx, 480), 440 + by(dy, 230)); await page.mouse.up();
-  }
-}
-const click = async (x: number, y: number) => { const p = await locate(x, y); await page.mouse.click(p.x, p.y); };
+const { viewpoint, onScreen, locate, click } = handsOn(page, () => layout());
+const position = async () => (await viewpoint()).at;
 
 const world = (project: string) => generate(layout(), townId(project));
 const jump = async (q: string, how = 'Enter') => { await find(q); await key(how); };

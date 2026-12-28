@@ -637,9 +637,10 @@ export const createEngine: CreateEngine = async (o) => {
       else on.onOpen?.({ kind: 'building', id: next.building });
       return true;
     },
-    click(x, y) {
+    click(x, y, finger) {
       if (waiting) return;
       const t = find(x, y);
+      if (finger && on.onTap && (t.kind === 'agent' || t.kind === 'building' || t.kind === 'town')) { const box = boxOn(t); if (box && on.onTap({ target: t, box })) return; }
       if (t.kind === 'town') return enter(t, t.id);
       if (goTo(t, 'walk') && t.kind !== 'point') on.onOpen?.(t);
     },

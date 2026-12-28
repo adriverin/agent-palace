@@ -61,6 +61,8 @@ export interface EngineEvents {
    * Whoever listens shows a card of its own. The engine then draws no large one for what is under the pointer, only the mark.
    */
   onHover(over: Over | null): void;
+  /** A finger tapped on it. That points at nothing first, so the page may show its card now: true if it did, and then the tap does nothing else. */
+  onTap(over: Over): boolean;
   /** The character walked through a gate: into this town, or out to `theMap`. The page answers with `setWorld`. */
   onTravel(place: string): void;
   /** The character or the camera came to another place. Not for every step. */

@@ -1,0 +1,257 @@
+// The cards beside what the pointer is on, in the campus: what stands on them, what their buttons do, and when they come and go.
+// With scripted agents. Pass --shots <folder> to keep pictures, and --only <words> to run only the checks with these words in their name.
+import assert from 'node:assert/strict';
+import { generate, townId, theMap, type CampusConfig } from '@acc/campus/world';
+import { handsOn } from './campus-hands.ts';
+import { openDemo } from './chrome.ts';
+
+const { demo, keys, page, browser, listen, check: run, quiet, end, signIn, shot, panel, show, seen, gone } = await openDemo();
+const at = process.argv.indexOf('--only'), only = at < 0 ? '' : process.argv[at + 1]!;
+const check = async (what: string, f: () => Promise<unknown>) => { if (what.includes(only)) await run(what, f); };
+const layout = (): CampusConfig => demo.hub.campus.config, world = (project: string) => generate(layout(), townId(project));
+const { onScreen, locate } = handsOn(page, layout);
+const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true }), dialog = page.getByRole('dialog');
+const over = page.locator('.campus-card'), about = (name: string) => page.getByRole('region', { name: `About ${name}` }), trail = page.getByRole('navigation', { name: 'Where you are' });
+const session = (key: string) => demo.hub.sessions.get(key)!, wait = (ms: number) => page.waitForTimeout(ms);
+/** Goes to an agent and gives the place of its seat on the screen. */
+async function to(key: string) {
+  await away();
+  const s = demo.hub.sessions.get(key) ?? demo.hub.chain.planned.get(key)!;
+  await page.keyboard.press('/');
+  await dialog.getByLabel('Find a project, task or agent').fill(s.name);
+  await dialog.getByRole('button', { name: `Walk to`, exact: false }).first().waitFor();
+  await page.keyboard.press('Enter');
+  await page.locator('dialog').waitFor({ state: 'detached' });
+  await wait(500);
+  const spot = demo.hub.campus.config.desks.find((d) => d.agent === key)!, desk = world(s.project).buildings.flatMap((b) => b.desks).find((d) => d.agent === key)!;
+  assert(spot && desk, 'it has a desk');
+  // Its head. Lower down, the label of a neighbour can lie beside it.
+  return locate(desk.seat.x + 0.5, desk.seat.y - 0.5);
+}
+/** Off everything. */
+const away = async () => { await page.mouse.move(700, 20); await gone(over); };
+const point = async (p: { x: number; y: number }) => { await page.mouse.move(p.x - 3, p.y - 3); await page.mouse.move(p.x, p.y); };
+const until = async (what: () => unknown, ms = 4000) => { for (const end = Date.now() + ms; !what(); await wait(30)) if (Date.now() > end) throw new Error(`waited for ${what}`); };
+
+try {
+  await signIn();
+  await show('shop');
+  await button('Game Visualisation').click();
+  await seen(trail);
+
+  await check('pointing at an agent shows its card after a moment, and it goes with the pointer or Escape', async () => {
+    const p = await to(keys.finished), card = about('Find the refund rounding bug');
+    await point(p);
+    assert.equal(await over.count(), 0);
+    await seen(card);
+    for (const text of ['Finished', 'Claude', 'fix/refund-rounding', 'Asked']) await seen(card.getByText(text, { exact: false }));
+    await shot('card-finished');
+    await away();
+    await point(p);
+    await seen(card);
+    await page.keyboard.press('Escape');
+    await gone(over);
+    // The same one does not come back by itself.
+    await page.mouse.move(p.x + 2, p.y + 2);
+    await wait(700);
+    assert.equal(await over.count(), 0);
+  });
+
+  await check('the card stays while the pointer is on its way to it and on it, and marks as done with a way back', async () => {
+    const p = await to(keys.finished), card = about('Find the refund rounding bug');
+    await point(p);
+    await seen(card);
+    const box = (await over.boundingBox())!, done = card.getByRole('button', { name: 'Mark as done' }), b = (await done.boundingBox())!;
+    assert(box.x > p.x || box.x + box.width < p.x, 'it does not cover what it is about');
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 25 });
+    await wait(900);
+    await done.click();
+    await until(() => session(keys.finished).taskState === 'done');
+    await seen(card.getByText('Done', { exact: true }));
+    await shot('card-done');
+    // The pointer may leave, and there is still time to take it back.
+    await page.mouse.move(700, 20);
+    await wait(1200);
+    await card.getByRole('button', { name: 'Undo' }).click();
+    await until(() => session(keys.finished).taskState === 'needs_review');
+    await seen(card.getByRole('button', { name: 'Mark as done' }));
+    await away();
+  });
+
+  await check('a request shows all that would be allowed, and Allow once answers it', async () => {
+    const p = await to(keys.permission), card = about('Release the shop package');
+    await point(p);
+    await seen(card);
+    await seen(card.getByText('npm publish --access public --tag next', { exact: true }));
+    await seen(card.getByText(/^Waits for you: permission/));
+    await shot('card-permission');
+    const allow = card.getByRole('button', { name: 'Allow once' }), b = (await allow.boundingBox())!;
+    await page.mouse.move(b.x + 9, b.y + 9, { steps: 20 });
+    await allow.click();
+    await until(() => !session(keys.permission).requests.length);
+    await gone(card.getByRole('button', { name: 'Allow once' }));
+    await away();
+  });
+
+  await check('one at work can be interrupted, and then told to go on', async () => {
+    const p = await to(keys.working), card = about('Run the full test suite');
+    await point(p);
+    await seen(card.getByText('Working'));
+    await shot('card-working');
+    const stop = card.getByRole('button', { name: 'Interrupt' });
+    await stop.hover();
+    await stop.click();
+    await until(() => session(keys.working).execution !== 'working');
+    await shot('card-interrupted');
+    await away();
+  });
+
+  await check('one that has not started has a desk and a card with Start, which goes on as the card of the agent', async () => {
+    const shop = session(keys.finished), id = demo.hub.chain.plan({ cwd: shop.cwd, project: 'shop', name: 'Translate the manual', task: 'Write the manual', adapter: 'claude', prompt: 'say Translated.', after: [] });
+    await until(() => layout().desks.some((d) => d.agent === id));
+    const p = await to(id), card = about('Translate the manual');
+    await point(p);
+    await seen(card.getByText('Not started'));
+    await seen(card.getByText('say Translated.'));
+    await shot('card-planned');
+    const start = card.getByRole('button', { name: 'Start', exact: true });
+    await start.hover();
+    await start.click();
+    await until(() => !demo.hub.chain.planned.has(id));
+    await seen(card.getByText('Finished'));
+    await shot('card-started');
+    await away();
+  });
+
+  await check('a question can be answered on the card, and typing neither closes it nor moves the character', async () => {
+    await show('payments-api');
+    const p = await to(keys.choose), card = about('Set up storage for receipts'), was = await page.evaluate(() => localStorage.getItem('acc-campus-position'));
+    await point(p);
+    await seen(card);
+    await shot('card-question');
+    const field = card.getByPlaceholder(/Something else|Your answer/).first();
+    await field.click();
+    await page.keyboard.type('wasd e n g');
+    await page.mouse.move(700, 20);
+    await wait(1000);
+    assert.equal(await field.inputValue(), 'wasd e n g');
+    assert.equal(await page.evaluate(() => localStorage.getItem('acc-campus-position')), was);
+    await field.fill('');
+    await card.getByRole('button', { name: 'Open' }).click();
+    await gone(over);
+    await seen(panel);
+    await page.keyboard.press('Escape');
+    await gone(panel);
+  });
+
+  await check('a building shows its task, who is in it and what waits, and gets another name by a double-click', async () => {
+    await show('shop');
+    demo.hub.editTask('shop', 'Ship version 2.4', 'Ship version 2.4', 'Everything on the list, and the notes for it.');
+    const of = () => demo.hub.tasks.get('shop\nShip version 2.4') ?? demo.hub.tasks.get('shop\nShip version 3')!, prefix = of().prefix, place = () => layout().buildings.find((b) => b.prefix === prefix && b.town === townId('shop'))!, plot = place().plot;
+    await page.getByRole('group', { name: 'Zoom' }).getByRole('button', { name: 'Town' }).click();
+    const b = world('shop').buildings.find((x) => x.prefix === prefix)!, p = await locate(b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2), card = over.getByRole('region');
+    await point(p);
+    await seen(about('Ship version 2.4'));
+    for (const t of ['Everything on the list', 'Not written yet', prefix]) await seen(card.getByText(t));
+    await shot('card-building');
+    await card.getByText('Ship version 2.4', { exact: true }).first().dblclick();
+    const name = card.getByRole('textbox', { name: 'Name of the task' });
+    await name.fill('Something else');
+    await page.keyboard.press('Escape');
+    await gone(name);
+    await seen(about('Ship version 2.4'));
+    await card.getByRole('button', { name: 'Rename the task' }).click();
+    await name.fill('Ship version 3');
+    await page.keyboard.press('Enter');
+    await seen(about('Ship version 3'));
+    assert.deepEqual([of().name, of().prefix, place().plot], ['Ship version 3', prefix, plot]);
+    // Another task has this name already, and what was typed is still there.
+    await card.getByRole('button', { name: 'Rename the task' }).click();
+    await name.fill('Refund total is off by a cent');
+    await page.keyboard.press('Enter');
+    await seen(card.getByText(/has a task .* already/));
+    await page.keyboard.press('Escape');
+    await away();
+  });
+
+  await check('on the map a town shows its project, and Go in leads there', async () => {
+    await show();
+    await page.waitForFunction((p) => JSON.parse(localStorage.getItem('acc-campus-position') ?? '{}').place === p, theMap);
+    await page.getByRole('group', { name: 'Zoom' }).getByRole('button', { name: 'Map' }).click();
+    const t = generate(layout()).towns.find((t) => t.project === 'shop')!, p = await onScreen(t.rect.x + t.rect.w / 2, t.rect.y + t.rect.h / 2);
+    await point(p);
+    const card = about('shop');
+    await seen(card);
+    await shot('card-town');
+    const go = card.getByRole('button', { name: 'Go in' });
+    await go.hover();
+    await go.click();
+    await gone(over);
+    await seen(trail.getByRole('button', { name: 'shop', exact: true }));
+  });
+
+  await check('across a row of desks no card comes up, and an open one does not change on the way', async () => {
+    await show('payments-api');
+    const p = await to(keys.edit), desks = world('payments-api').buildings.flatMap((b) => b.desks).filter((d) => d.agent), own = desks.find((d) => d.agent === keys.edit)!, next = desks.find((d) => d.seat.y === own.seat.y && d !== own)!;
+    const q = { x: p.x + (next.seat.x - own.seat.x) * 32, y: p.y }, side = Math.sign(q.x - p.x);
+    await page.evaluate(() => {
+      const w = window as unknown as { seen: string[] };
+      w.seen = [];
+      new MutationObserver(() => { const now = document.querySelector('.campus-card section')?.getAttribute('aria-label') ?? ''; if (now !== (w.seen.at(-1) ?? '')) w.seen.push(now); }).observe(document.querySelector('.campus')!, { childList: true, subtree: true });
+    });
+    const names = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+    for (let i = 0; i < 3; i++) for (const to of [q, p]) await page.mouse.move(to.x, to.y, { steps: 14 });
+    await page.mouse.move(700, 20, { steps: 5 });
+    await wait(500);
+    assert.deepEqual(await names(), []);
+    // From the one on the far side to its card, over the other one.
+    const [far, near] = side > 0 ? [p, q] : [q, p], [first, other] = [far, near].map((at) => session((at === p ? own : next).agent!).name);
+    await point(far);
+    await seen(about(first!));
+    const box = (await over.boundingBox())!, to_ = { x: box.x + 40, y: box.y + 60 };
+    await page.mouse.move(near.x, near.y, { steps: 12 });
+    await page.mouse.move(to_.x, to_.y, { steps: 12 });
+    await wait(700);
+    assert.deepEqual(await names(), [`About ${first}`]);
+    // Whoever rests on the other one means that.
+    await page.mouse.move(near.x, near.y);
+    await seen(about(other!));
+    await away();
+  });
+
+  await check('with a finger, the first tap shows the card and the second one opens it', async () => {
+    const pad = await (await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true, colorScheme: 'dark' })).newPage();
+    pad.setDefaultTimeout(4000);
+    listen(pad);
+    await pad.goto((await (await demo.client()).call('login_link')).url);
+    await show('shop', pad);
+    await pad.getByRole('button', { name: 'Game Visualisation' }).click();
+    await seen(pad.locator('.campus-hint'));
+    const hands = handsOn(pad, layout), desk = world('shop').buildings.flatMap((b) => b.desks).find((d) => d.agent === keys.finished)!;
+    await pad.locator('.campus-world').focus();
+    await pad.keyboard.press('/');
+    await pad.getByRole('dialog').getByLabel('Find a project, task or agent').fill('Find the refund rounding bug');
+    await pad.keyboard.press('Enter');
+    const p = await hands.onScreen(desk.seat.x + 0.5, desk.seat.y - 0.5), its = pad.getByRole('region', { name: 'About Find the refund rounding bug' });
+    await pad.touchscreen.tap(p.x, p.y);
+    await seen(its);
+    await wait(700);
+    await shot('card-finger', pad);
+    await seen(its);
+    assert.equal(await pad.getByRole('complementary').count(), 0);
+    await its.getByRole('button', { name: 'Close' }).tap();
+    await gone(its);
+    await wait(400);
+    await pad.touchscreen.tap(p.x, p.y);
+    await seen(its);
+    await wait(500);
+    await pad.touchscreen.tap(p.x, p.y);
+    await seen(pad.getByRole('complementary'));
+    await gone(its);
+    await pad.close();
+  });
+
+  await quiet();
+} finally {
+  await end();
+}

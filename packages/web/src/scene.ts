@@ -1,12 +1,13 @@
-// One sample of the dashboard, taken at most once per frame. No clock, network or drawing here.
+// One sample of the dashboard, taken at most once per frame. No network or drawing here. How somebody stands, and
+// whom it waits for, is said by standing.ts in the same words as on the dashboard. Here it only gets a look.
 import type { Signal } from '@acc/campus/engine/types';
-import type { AgentView, Counts, Doing, PlaceView, Scene } from '@acc/campus/scene';
+import type { AgentView, Counts, Doing, Mood, PlaceView, Scene } from '@acc/campus/scene';
 import { sizes } from '@acc/campus/world';
 import { buildingId, castle, townId } from '@acc/campus/world/types';
 import type { Session } from '@acc/core';
 import type { Planned } from '@acc/daemon/hub';
 import type { State } from './connection.ts';
-import { agentName, briefOf, bucket, counts, goal, isChat, isLead, modelName, news, onBoard, plannedStatus, progress, projectBrief, shortName, status, visible, type Item } from './model.ts';
+import { agentName, before, briefOf, bucket, counts, goal, inWords, isChat, isLead, modelName, news, onBoard, progress, projectBrief, shortName, standing, taskBrief, visible, type Item, type Standing } from './model.ts';
 
 type Source = Pick<State, 'campus' | 'sessions' | 'planned' | 'inbox' | 'links' | 'tasks' | 'boards' | 'boardTasks' | 'briefs' | 'adapters'>;
 export interface Frame {
@@ -16,6 +17,8 @@ export interface Frame {
   members: Map<string, AgentView[]>;
   /** Including workers without a desk. */
   home: Map<string, string>;
+  /** At this time something changes by itself, because the limit of a plan passes. */
+  until: number | null;
 }
 
 // Claude writes "Bash: npm test", Codex only "npm test", and others a title of their own.
@@ -51,20 +54,22 @@ function waiting({ inbox, sessions, planned }: Source): Map<string, Needs> {
   }
   return all;
 }
-function person(of: Item | Planned, state: Source, needs: Needs): AgentView {
+export const looks: Record<Standing['kind'], Mood> = { fail: 'fail', need: 'need', limit: 'limit', work: 'work', wait: 'waits', good: 'good', idle: 'idle', planned: 'planned', off: 'off', done: 'off' };
+/** Who has not started sits there and does not work, whatever it waits for. Nobody knows how one is whose connection was lost, so that is for the user to look at. */
+const moodOf = (of: Item | Planned, { kind }: Standing): Mood => ('session' in of ? (kind === 'off' && of.session.connection === 'disconnected' ? 'fail' : looks[kind]) : kind === 'wait' ? 'planned' : looks[kind]);
+function person(of: Item | Planned, state: Source, needs: Needs, at: Standing): AgentView {
   const s = 'session' in of ? of.session : of;
   const harness = state.adapters.find((a) => a.id === s.adapterId)?.provider ?? s.adapterId.split('-')[0]!;
   const common = { key: s.key, name: s.name || 'Untitled', code: shortName(s, state), harness, harnessName: agentName(s.adapterId), model: modelName([], s.model) };
   if (!('session' in of)) {
-    const { label, tone } = plannedStatus(of, state.links, state);
-    return { ...common, role: 'worker', goal: short(of.prompt), line: short(of.error), mood: tone === 'idle' ? 'planned' : tone,
-      status: of.imported ? `${label}, imported` : label, needs, doing: null, progress: null };
+    return { ...common, role: 'worker', goal: short(of.prompt), line: short(of.error), mood: moodOf(of, at),
+      status: of.imported ? `${inWords(at)}, imported` : inWords(at), needs, doing: null, progress: null };
   }
   const { session } = of, brief = briefOf(session, state.briefs), steps = progress(session);
-  const { tone: mood, label } = status(session, 0);
+  const mood = moodOf(of, at);
   return { ...common, role: isChat(of) ? 'guide' : isLead(of) ? 'manager' : 'worker',
     goal: short(goal(session, onBoard(session.key, state.boards, state.boardTasks), brief)), line: short(news(session, brief)),
-    mood, status: label, doing: mood === 'work' ? doing(session) : null,
+    mood, status: inWords(at), doing: mood === 'work' ? doing(session) : null,
     needs, progress: steps && { done: steps.done, total: steps.total } };
 }
 
@@ -85,9 +90,10 @@ function keep<T>(old: T | undefined, next: T): T {
   return old && JSON.stringify(old) === JSON.stringify(next) ? old : next;
 }
 
-export function sample(state: Source, last?: Frame): Frame {
+export function sample(state: Source, last?: Frame, now = Date.now()): Frame {
   const old = last?.state, agents = new Map<string, AgentView>(), places = new Map<string, PlaceView>();
   const members = new Map<string, AgentView[]>(), signals: Signal[] = [], waits = waiting(state);
+  let until: number | null = null;
   const same = old && old.tasks === state.tasks && old.adapters === state.adapters && old.boards === state.boards;
   // Group from the dashboard, not from the desks of the currently drawn world.
   const tasks = new Map(state.tasks.map((t) => [t.project + '\n' + t.name, t]));
@@ -103,9 +109,16 @@ export function sample(state: Source, last?: Frame): Frame {
   };
   function add(key: string, of: Item | Planned, unchanged: boolean) {
     const prev = last?.scene.agents.get(key), needs = waits.get(key) ?? null;
-    const a = same && unchanged && prev?.needs === needs ? prev : keep(prev, person(of, state, needs));
-    agents.set(key, a);
     const s = 'session' in of ? of.session : of;
+    // What it waits for can change although it does not itself.
+    const waitsStill = prev?.mood === 'waits' || prev?.mood === 'limit' || old?.links !== state.links || before(key, state.links).length > 0 || ('directs' in s && s.directs !== null);
+    let a = prev;
+    if (!a || !same || !unchanged || waitsStill || a.needs !== needs) {
+      const at = standing(s, state, now);
+      if (at.waits?.for === 'limit' && at.waits.until) until = Math.min(until ?? Infinity, at.waits.until);
+      a = keep(prev, person(of, state, needs, at));
+    }
+    agents.set(key, a);
     const directs = 'directs' in s ? s.directs : null;
     const project = directs ?? s.project, town = directs === '' ? undefined : townId(project);
     const id = !town ? castle : buildingId(project, directs === null ? taskOf(s)?.prefix ?? '?' : '');
@@ -144,9 +157,9 @@ export function sample(state: Source, last?: Frame): Frame {
   }
   for (const b of state.campus?.buildings ?? []) if (!b.closed) {
     const task = byId.get(b.id);
-    group(b.id, b.label ?? task?.name ?? b.name, task?.about ?? '', !b.prefix);
+    group(b.id, b.label ?? task?.name ?? b.name, (task && (taskBrief(state, task.project, task.name)?.body.headline || task.about)) ?? '', !b.prefix);
   }
   const equal = <T>(a: Map<string, T>, b: ReadonlyMap<string, T>) => a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
   const scene = last && equal(agents, last.scene.agents) && equal(places, last.scene.places) ? last.scene : { agents, places };
-  return { state, scene, signals, members, home };
+  return { state, scene, signals, members, home, until };
 }
