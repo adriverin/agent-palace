@@ -370,12 +370,12 @@ export class Store {
   closeItem(key: string, reason: string) {
     this.db.prepare('UPDATE inbox_items SET closed_at = ?, closed_reason = ? WHERE key = ?').run(Date.now(), reason, key);
   }
-  /** What the agents of a project came to, latest first: for each agent and day the last result. The day is that of this Mac. */
-  results(project: string, limit: number): Result[] {
+  /** What the agents of a project, or of one task in it, came to, latest first: for each agent and day the last result. The day is that of this Mac. */
+  results(project: string, limit: number, task?: string): Result[] {
     // With max(), SQLite takes the other columns from the row that has the maximum.
     return this.db.prepare(`SELECT session_key, max(opened_at) AS at, kind, title, detail, count(*) AS turns FROM inbox_items
-      WHERE kind IN ('finished', 'failed', 'question') AND session_key IN (SELECT key FROM sessions WHERE project = ?) AND session_key NOT IN (SELECT session_key FROM orchestrators)
-      GROUP BY session_key, date(opened_at / 1000, 'unixepoch', 'localtime') ORDER BY at DESC LIMIT ?`).all(project, limit)
+      WHERE kind IN ('finished', 'failed', 'question') AND session_key IN (SELECT key FROM sessions WHERE project = ?1 AND (?3 IS NULL OR task = ?3)) AND session_key NOT IN (SELECT session_key FROM orchestrators)
+      GROUP BY session_key, date(opened_at / 1000, 'unixepoch', 'localtime') ORDER BY at DESC LIMIT ?2`).all(project, limit, task ?? null)
       .map((r: any): Result => ({ key: r.session_key, at: r.at, kind: r.kind, text: r.kind === 'question' ? r.title : r.detail || r.title, turns: r.turns }));
   }
   logDecision(sessionKey: string, requestId: string, title: string, detail: string, answer: Answer, by = '') {
@@ -466,6 +466,9 @@ export class Store {
   }
   dropRecord(key: string) {
     this.db.prepare('DELETE FROM campus_records WHERE key = ?').run(key);
+  }
+  dropBrief(subject: string) {
+    this.db.prepare('DELETE FROM briefs WHERE subject = ?').run(subject);
   }
   setBrief(subject: string, b: Brief) {
     this.db.prepare('INSERT INTO briefs VALUES (?, ?, ?, ?) ON CONFLICT(subject) DO UPDATE SET body = excluded.body, made_at = excluded.made_at, made_by = excluded.made_by').run(subject, JSON.stringify(b.body), b.madeAt, b.by);
