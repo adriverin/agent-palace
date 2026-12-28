@@ -25,7 +25,7 @@ export interface Seat {
 }
 
 /** The colours of the states, as light. */
-export const lights: Record<Mood, number> = { need: 0xf08a1d, work: 0x4a8bff, good: 0x25bf92, fail: 0xe0404a, idle: 0x9a9aa2, off: 0x55555c, planned: 0x9a7bff };
+export const lights: Record<Mood, number> = { need: 0xf08a1d, work: 0x4a8bff, waits: 0x2fb3c4, limit: 0x8a7f9e, good: 0x25bf92, fail: 0xe0404a, idle: 0x9a9aa2, off: 0x55555c, planned: 0x9a7bff };
 /** From the harness, which can also be one that nobody knew when this was written. */
 export function kindOf(harness: string): Exclude<Kind, 'hero'> {
   const h = harness.toLowerCase();

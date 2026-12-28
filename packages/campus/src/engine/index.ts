@@ -19,7 +19,7 @@ import { listen } from './input.ts';
 import { lay, place, Texts, type Card, type Placed, type Spot, type Taken } from './labels.ts';
 import { buildMap, edge, T, type House } from './map.ts';
 import { ahead, beside, contains, distance, door, fromTile } from './reach.ts';
-import type { CreateEngine, Engine, Level, Signal, Target, Viewpoint, Where } from './types.ts';
+import type { CreateEngine, Engine, Level, Over, Signal, Target, Viewpoint, Where } from './types.ts';
 import { Land } from './walk.ts';
 
 export type * from './types.ts';
@@ -54,7 +54,7 @@ export const createEngine: CreateEngine = async (o) => {
   let waiting: string | null = null, nearby: Target | null = null, deskHover: string | null = null, siteHover = false;
   let me: Point = saved?.at ?? centre(world.spawn), facing: Facing = 'down', gone = 0;
   let keys = { dx: 0, dy: 0, run: false }, listening = true, way: Point[] = [], speed = pace, /** What one walks to, and where that is. */ aim: { target: Target; to: Place } | null = null;
-  let selected: string | null = null, near: string | null = null, hover: string | null = null, /** The building under the pointer, and the one that one stands at. */ over: string | null = null, by: string | null = null, where = '', night = dark ? 1 : 0, veil = 1, leap: (() => void) | null = null;
+  let selected: string | null = null, near: string | null = null, hover: string | null = null, /** The building under the pointer, and the one that one stands at. */ over: string | null = null, by: string | null = null, /** What the card of the page is about. */ held: string | null = null, /** Where the pointer rests on the canvas. */ pointer: Point | null = null, /** What the page heard about it last, and for which view that was worked out. */ hovered = 'null', seenFrom = '', where = '', night = dark ? 1 : 0, veil = 1, leap: (() => void) | null = null;
   /** How far the roof of each house is open. */
   let open: number[] = map.houses.map(() => 0);
   let cards: Card[] = [], large: Card[] = [], placed: Placed[] = [], written = '', placedAt = 0, stale = true, /** Where the character was when cards last made room for it. */ tried = '';
@@ -99,6 +99,7 @@ export const createEngine: CreateEngine = async (o) => {
     if (last) { gaps.push(gap); if (gaps.length > 60) gaps.shift(); }
     dirty = false;
     const moving = move(Math.min(0.05, gap / 1000), now), more = draw(now);
+    point();
     took.push(performance.now() - began);
     if (took.length > 60) took.shift();
     if (moving || more || dirty) {
@@ -246,6 +247,41 @@ export const createEngine: CreateEngine = async (o) => {
     }
   }
 
+  /** A building or a town of this world, in pixels of the art. */
+  function placeOn(id: string | null): Rect | undefined {
+    const r = world.towns.find((t) => t.id === id)?.rect;
+    return r ? { x: r.x * T, y: r.y * T, w: r.w * T, h: r.h * T } : map.houses.find((h) => h.place.id === id)?.box;
+  }
+  /** Where a thing with its card is on the screen, as far as it is in view. */
+  function boxOn(t: Over['target']): Rect | null {
+    const c = camera.origin(), z = camera.zoom, id = t.kind === 'agent' ? `a:${t.key}` : t.id, all: Rect[] = [];
+    const add = (x0: number, y0: number, x1: number, y1: number) => void all.push({ x: x0 * z, y: y0 * z, w: (x1 - x0) * z, h: (y1 - y0) * z });
+    if (t.kind === 'agent') {
+      const s = crowd.byKey.get(t.key);
+      if (!s?.view) return null;
+      const r = reachOf(s);
+      add(r.x, r.y, r.x + r.w, r.y + r.h);
+    } else if (z < 1.15) { const r = placeOn(t.id); if (!r) return null; add(r.x, r.y, r.x + r.w, r.y + r.h); }
+    for (const p of placed) if (p.card.id === id) all.push({ x: p.x, y: p.y, w: p.card.w, h: p.card.h });
+    if (!all.length) return null;
+    const x = Math.max(0, Math.floor(Math.min(...all.map((r) => r.x)) + c.x)), y = Math.max(0, Math.floor(Math.min(...all.map((r) => r.y)) + c.y));
+    const w = Math.min(camera.w, Math.ceil(Math.max(...all.map((r) => r.x + r.w)) + c.x)) - x, h = Math.min(camera.h, Math.ceil(Math.max(...all.map((r) => r.y + r.h)) + c.y)) - y;
+    return w > 0 && h > 0 ? { x, y, w, h } : null;
+  }
+  /** Tells the page what is under the pointer. */
+  function point() {
+    const from = `${camera.x}|${camera.y}|${camera.zoom}`;
+    if (pointer && (hover || over) && from !== seenFrom) {
+      const t = find(pointer.x, pointer.y);
+      // The picture moved, and this is not under the pointer any more.
+      if ((t.kind === 'agent' ? t.key : 'id' in t ? t.id : null) !== (hover ?? over)) { hover = over = null; stale = true; wake(); }
+    }
+    seenFrom = from;
+    if (!on.onHover) return;
+    const target: Over['target'] | null = hover ? { kind: 'agent', key: hover } : over ? { kind: world.towns.some((t) => t.id === over) ? 'town' : 'building', id: over } : null, box = target && boxOn(target), now = target && box ? { target, box } : null, text = JSON.stringify(now);
+    if (text !== hovered) { hovered = text; on.onHover(now); }
+  }
+
   // ---------------------------------------------------------------- drawing
   /** What is in view, in pixels of the art. */
   const box = (more: number) => { const c = camera.origin(), z = camera.zoom; return { x0: -c.x / z - more, y0: -c.y / z - more, x1: (camera.w - c.x) / z + more, y1: (camera.h - c.y) / z + more }; };
@@ -277,7 +313,7 @@ export const createEngine: CreateEngine = async (o) => {
     batch.n = 0;
     const seen = map.houses.filter((h) => h.box.x < v.x1 && h.box.x + h.box.w > v.x0 && h.box.y < v.y1 && h.box.y + h.box.h > v.y0);
     if (way.length) { const g = way.at(-1)!, pulse = 1 + Math.sin(now / 140) * 0.08; mark('goal', g.x * T, g.y * T, 0xffffff, 0.9, pulse); }
-    for (const [key, colour] of [[selected, 0x7db0ff], [near, 0xffffff], [hover, 0xffffff]] as const) { const s = key ? crowd.byKey.get(key) : undefined; if (s && open[s.house.index]! > 0.5) mark('ring', s.desk.seat.x * T + 8, s.desk.seat.y * T + 13, colour, 1, 1); }
+    for (const [key, colour] of [[selected, 0x7db0ff], [near, 0xffffff], [hover, 0xffffff], [held, 0xffffff]] as const) { const s = key ? crowd.byKey.get(key) : undefined; if (s && open[s.house.index]! > 0.5) mark('ring', s.desk.seat.x * T + 8, s.desk.seat.y * T + 13, colour, 1, 1); }
     const first = Math.floor(v.y0 / T) - 1, lastRow = Math.ceil(v.y1 / T) + map.tall, mine = Math.floor(me.y), alone = z < 0.32;
     for (let y = first; y <= lastRow; y++) {
       map.outside.copy(batch, y, v.x0, v.x1, true);
@@ -293,6 +329,7 @@ export const createEngine: CreateEngine = async (o) => {
       }
     }
     if (night > 0) for (const l of map.lamps) if (l.x + l.r > v.x0 && l.x - l.r < v.x1 && l.y + l.r > v.y0 && l.y - l.r < v.y1) batch.rect(get('glow'), l.x - l.r, l.y - l.r, 2 * l.r, 2 * l.r, tint(l.colour, 0.75), 1, shines);
+    if (z < 1.15) for (const id of new Set([over, held])) { const r = placeOn(id); if (r) outline(r, z); }
     // Above everything: who needs something, what flies, and where the character is.
     for (const h of seen) if (open[h.index]! > 0.5) for (const s of crowd.byHouse[h.index]!) if (s.view && s.head.x > v.x0 - 20 && s.head.x < v.x1 + 20 && s.head.y > v.y0 - 20 && s.head.y < v.y1 + 60 && !(near === s.key && z >= 1.5) && !away.has(s.key ?? '')) crowd.drawSign(batch, s, z, beat, now, still, Math.abs(s.head.x - me.x * T) < 18 && s.head.y > me.y * T - 24 && s.head.y < me.y * T + 34);
     for (const f of flights) { const t = progress(now, f), e = t * t * (3 - 2 * t), far = Math.hypot(f.to.x - f.from.x, f.to.y - f.from.y), size = Math.max(1, 1.3 / z); const p = get('letter'); batch.rect(p, f.from.x + (f.to.x - f.from.x) * e - (p.w / 2) * size, f.from.y + (f.to.y - f.from.y) * e - Math.sin(t * Math.PI) * Math.min(60, 16 + far * 0.2) - (p.h / 2) * size, p.w * size, p.h * size, clear, 1); }
@@ -326,6 +363,11 @@ export const createEngine: CreateEngine = async (o) => {
     painter.draw(batch, split, top, w, h);
     drawn += batch.n;
     return more;
+  }
+  /** Around the building or town that the pointer is on. */
+  function outline(r: Rect, z: number) {
+    const p = get('white'), n = 2 / z, colour = tint(0xffffff, 0.95), x = r.x - 2 * n, y = r.y - 2 * n, w = r.w + 4 * n, h = r.h + 4 * n;
+    for (const [i, j, a, b] of [[x + n, y, w - 2 * n, n], [x + n, y + h - n, w - 2 * n, n], [x, y + n, n, h - 2 * n], [x + w - n, y + n, n, h - 2 * n]] as const) batch.rect(p, i, j, a, b, colour, 1);
   }
   function mark(name: string, x: number, y: number, colour: number, alpha: number, size: number) { const p = get(name); batch.rect(p, x - p.ax * size, y - p.ay * size, p.w * size, p.h * size, tint(colour, alpha), 1); }
   /** A frame can carry a time a little before the moment in which something began. */
@@ -361,7 +403,7 @@ export const createEngine: CreateEngine = async (o) => {
   const goal_ = () => 2 ** (Math.floor(Math.log2(camera.goal) * 5 + 1e-6) / 5);
   /** Writes the cards for this level. Only when something about them changed. */
   function write() {
-    const z = camera.zoom, level = levelAt(z), step = Math.round(Math.log2(z) * (z < 1.15 ? 5 : 3)), key = [level, step, z >= 0.31, z >= 0.48, z >= 1.5, dark, near, selected, hover, z < 1.15 && [over, by, goal_()]].join('|');
+    const z = camera.zoom, level = levelAt(z), step = Math.round(Math.log2(z) * (z < 1.15 ? 5 : 3)), key = [level, step, z >= 0.31, z >= 0.48, z >= 1.5, dark, near, selected, hover, on.onHover && held, z < 1.15 && [over, by, goal_()]].join('|');
     if (stale || key !== written) { cards = compose(level, z); written = key; stale = false; placedAt = 0; }
     if (placedAt === z) return;
     // From afar everything makes room for the pin. Close up only what is large does: the rest pales, or it would jump while one walks.
@@ -425,7 +467,7 @@ export const createEngine: CreateEngine = async (o) => {
         // a plot boundary looks as if it belongs to the next house.
         if (z < 0.31) small.spots.unshift([-short.w / 2, -short.h - 1, h.box.w / 2, 0]);
         out.push({ ...base, ...small });
-        if ((by === p.id && z >= 0.31) || over === p.id) large.push({ ...whole, spots: [], rank: 100 });
+        if (on.onHover ? by === p.id && z >= 0.31 && over !== p.id && held !== p.id : (by === p.id && z >= 0.31) || over === p.id) large.push({ ...whole, spots: [], rank: 100 });
       } else out.push({ ...whole, small });
     };
     const site = world.vacant;
@@ -463,7 +505,8 @@ export const createEngine: CreateEngine = async (o) => {
     const a = s.view!, key = s.key!, urgent = a.mood === 'need' || a.mood === 'fail', mine = key === selected;
     const base = { id: `a:${key}`, target: { kind: 'agent', key } as Target, x: s.head.x, y: s.head.y };
     // All about it if one stands by it or points to it. While its conversation is open, all that is there already.
-    if ((key === near && !mine) || key === hover) {
+    // What is under the pointer has a card of the page, if that listens.
+    if (on.onHover ? key === near && !mine && key !== hover && key !== held : (key === near && !mine) || key === hover) {
       const b = sheet(a, level === 'desk' ? 244 : 224, dark, true), { w, h } = b, row = (ay: number, up: 0 | 1): Spot[] => [[-w / 2, -h * up, 0, ay], [-w, -h * up, 16, ay], [0, -h * up, -16, ay]];
       const side = (ax: number): Spot[] => [[0, -h / 2, ax], [-w, -h / 2, -ax], [0, -h, ax, 14], [-w, -h, -ax, 14], [0, 0, ax, -14], [-w, 0, -ax, -14]];
       large.push({ ...base, ...b, rank: key === near ? 100 : 99, spots: [...row(-13 - Math.max(24, 21 * z) / z, 1), ...side(14), ...row(36, 0), ...row(-52, 1), ...side(34), ...row(52, 0), ...row(-70, 1)] });
@@ -475,6 +518,8 @@ export const createEngine: CreateEngine = async (o) => {
   }
 
   // ---------------------------------------------------------------- finding and going
+  /** A desk with whoever sits there, in pixels of the art. */
+  const reachOf = ({ desk: { at, seat } }: Seat): Rect => { const y = Math.min(at.y, seat.y) * T - 12; return { x: at.x * T - 3, y, w: 38, h: (Math.max(at.y, seat.y) + 1) * T - y }; };
   /** What is under a point of the screen. */
   function find(sx: number, sy: number): Target {
     const c = camera.origin();
@@ -484,8 +529,8 @@ export const createEngine: CreateEngine = async (o) => {
     for (const p of placed) if (on({ x: p.x, y: p.y, w: p.card.w, h: p.card.h }) || (p.was && on(p.was))) return p.card.target;
     const w = camera.toWorld(sx, sy), at = { x: w.x / T, y: w.y / T };
     for (const h of map.houses) if (open[h.index]! > 0.5) for (const s of crowd.byHouse[h.index]!) {
-      const { desk } = s, top = Math.min(desk.at.y, desk.seat.y) * T - 12, foot = (Math.max(desk.at.y, desk.seat.y) + 1) * T;
-      if (w.x > desk.at.x * T - 3 && w.x < desk.at.x * T + 35 && w.y > top && w.y < foot) {
+      const { desk } = s;
+      if (contains(reachOf(s), w)) {
         if (!desk.agent) return { kind: 'desk', id: desk.id };
         if (s.view) return { kind: 'agent', key: desk.agent };
       }
@@ -600,15 +645,17 @@ export const createEngine: CreateEngine = async (o) => {
     },
     twice(x, y) { if (waiting) return; stop(); camera.zoomTo(camera.goal < 1.15 ? zooms.building : zooms.desk, x, y); wake(); },
     hover(x, y) {
+      pointer = { x, y };
       const t = find(x, y), key = t.kind === 'agent' ? t.key : null, house = t.kind === 'building' || t.kind === 'town' ? t.id : null;
       const desk = t.kind === 'desk' ? t.id : null;
       const site = t.kind === 'vacant';
       if (deskHover !== desk || siteHover !== site) { deskHover = desk; siteHover = site; stale = true; wake(); }
       canvas.style.cursor = t.kind === 'point' ? 'default' : 'pointer';
       if (key !== hover || house !== over) { hover = key; over = house; stale = true; wake(); }
+      point();
     },
-    leave() { if (hover || over || deskHover || siteHover) { siteHover = false; deskHover = hover = over = null; stale = true; wake(); } },
-    pan(dx, dy) { canvas.style.cursor = 'grabbing'; camera.panBy(dx, dy); unsettled = true; tell(); wake(); },
+    leave() { pointer = null; if (hover || over || deskHover || siteHover) { siteHover = false; deskHover = hover = over = null; stale = true; point(); wake(); } },
+    pan(dx, dy) { if (hover || over) { hover = over = null; stale = true; point(); } pointer = null; canvas.style.cursor = 'grabbing'; camera.panBy(dx, dy); unsettled = true; tell(); wake(); },
     release() { canvas.style.cursor = 'default'; unsettled = true; wake(); },
     zoom(by, x, y) {
       // With the pointer at the character, or on the way to it, the camera stays with it.
@@ -699,7 +746,7 @@ export const createEngine: CreateEngine = async (o) => {
         if (leaving) {
           walkers = []; flights = []; bits = [];
           siteHover = false;
-          deskHover = hover = over = by = null;
+          deskHover = hover = over = held = by = pointer = null;
           camera.zoomTo(overview());
           veil = still ? 1 : 0.18;
         }
@@ -730,6 +777,7 @@ export const createEngine: CreateEngine = async (o) => {
       goOn();
       stale = true;
       tell();
+      if (leaving) point();
       wake();
     },
     setScene(s) {
@@ -754,6 +802,7 @@ export const createEngine: CreateEngine = async (o) => {
     },
     setKeys(yes) { listening = yes; if (!yes) let_go(); },
     select(a) { if (a !== selected) { selected = a; stale = true; wake(); } },
+    hold(k) { if (k !== held) { held = k; stale = true; wake(); } },
     goTo,
     setLevel(l) { camera.zoomTo(zooms[l]); unsettled = true; tell(); wake(); },
     setInsets(i) { camera.insets = { ...i }; camera.goal = Math.max(camera.goal, camera.least()); wake(); },

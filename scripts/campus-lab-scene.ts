@@ -12,7 +12,7 @@ const jobs = ['Write tests for the session store', 'Find out why the login is sl
 const said = ['Editing src/session/store.ts', 'All 42 tests pass. Two were flaky, and I made them wait for the socket.', 'Reading docs/retry.md', 'Searching for “timeout” in packages/', 'Running npm test', 'The index is missing on invoices.customer_id, which explains the slow query.', 'Comparing two ways to split the module'];
 const models: Record<string, string[]> = { claude: ['Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5'], codex: ['GPT-5.3 Codex', 'GPT-5.3'], gemini: ['Gemini 3 Pro'], opencode: ['GLM 5'] };
 const doings: Doing[] = ['typing', 'reading', 'searching', 'running', 'testing', 'thinking', 'planning'];
-const words: Record<Mood, string> = { need: 'Needs permission', work: 'Working', good: 'Finished', idle: 'Waiting for you', fail: 'Failed', off: 'Away', planned: 'Not started' };
+const words: Record<Mood, string> = { need: 'Needs permission', work: 'Working', waits: 'Waits for UTG-01', limit: 'Limit reached until 14:20', good: 'Finished', idle: 'Waiting for you', fail: 'Failed', off: 'Away', planned: 'Not started' };
 
 /** The same numbers for the same seed, so that two pictures can be compared. */
 export function dice(seed: number) {
@@ -31,7 +31,7 @@ export function invent(projects: number, agents: number, kind: Case = 'mixed', s
     const n = r();
     if (kind === 'rest') return n < 0.85 ? 'idle' : 'off';
     if (kind === 'one' && all.some(a => a.view.role === 'worker')) return n < 0.55 ? 'work' : n < 0.8 ? 'idle' : n < 0.9 ? 'good' : 'idle';
-    return n < 0.06 ? 'need' : n < 0.52 ? 'work' : n < 0.66 ? 'good' : n < 0.8 ? 'idle' : n < 0.84 ? 'fail' : n < 0.89 ? 'off' : 'planned';
+    return n < 0.06 ? 'need' : n < 0.45 ? 'work' : n < 0.49 ? 'waits' : n < 0.52 ? 'limit' : n < 0.66 ? 'good' : n < 0.8 ? 'idle' : n < 0.84 ? 'fail' : n < 0.89 ? 'off' : 'planned';
   };
   const add = (project: string | null, prefix: string, role: AgentView['role'], number: number) => {
     const harness = pick(['claude', 'claude', 'claude', 'codex', 'codex', 'gemini', 'opencode']), m = role === 'worker' ? mood() : r() < 0.5 && kind !== 'rest' ? 'work' : 'idle', key = `${project ?? '*'}/${prefix}-${number}/${role}`, total = 3 + Math.floor(r() * 6);
