@@ -37,6 +37,26 @@ npm run demo     # the same page with scripted agents: no plan usage, nothing sa
 
 “How it works”, under the dots at the top, explains the page in short. Past conversations, Settings and “Open on a phone” are there too. Settings, the access token and the database are in `~/Library/Application Support/AgentControlCentre`.
 
+### Game Visualisation
+
+The same dashboard as a place to walk through. Each project is a building, each task a room and each agent somebody at a desk. Those who direct others or talk with you about a project sit in its office, and those for all projects in the headquarters. On a computer or a tablet, press **Game Visualisation** at the top, or **G**. The same key brings the cards back. What is open and what you were typing stay as they are. The first visit shows all buildings from above, and each later one begins where you stood.
+
+- **Walk** with the arrows or WASD, and hold Shift to run. Or click where you want to go. Drag to look around, scroll or pinch to zoom, and press 1 to 4 for the whole campus, a building, a room or a desk.
+- **Talk** to the agent beside you with E or Enter. That opens the usual panel, with the conversation, the changes and the permissions. At the desk of a subtask it opens the card that has not started. Elsewhere, E shows what goes on in the room or the building, with the usual actions: add a subtask or an agent, write to everyone, edit the task.
+- **See what needs you**: it is orange on the map, and counted at the top. Press the count for a list, or N to go to the next one. The list of projects, the notifications and the message bar are where they always are. A project that you choose in the list is where the character goes, and the project whose building you stand in is the one that the message bar talks about.
+- **Find** a project, task or agent with /, by its name, code, model or state. Enter jumps there, ⇧↩ walks, and ⌘↩ opens it at once.
+- **Campus settings** changes the sign, colour and style of a building or room, and its place: choose it on the small map. In the list of a room, **Move** gives an agent another free desk there. Each change can be undone until you close or reload the page, except where something else has taken the old place meanwhile. The project itself keeps its name. A place where nothing is open any more stays until you clear it, which cannot be undone.
+
+A new project or task gets free land next to the others, and nothing that stands is moved for it. All of it is drawn by your browser from what the dashboard knows already: it calls no model and uses nothing of your plans. The app keeps only decisions, such as which plot and which colour. Streets, trees and furniture follow from those and from a few random numbers that are kept with them, so that every screen draws the same.
+
+**Export** and **Import**, in the campus settings, are for keeping a campus in Git, copying a project's set-up, or giving it to somebody. An export is one text file in JSON, in one of three sizes: a *blueprint* has the places, tasks and kinds of agents, a *template* also the prompts and what comes after what, and a *snapshot* also how far each agent is and what was said. Accounts and settings are never in it. What looks like a folder, a password, a key or your name is masked. That works by how things look and no filter finds everything, so read the file before you share it. Chrome can save the file. In other browsers, copy the text.
+
+An import shows first what is in the file. You choose the name and the folder for each project, and which of your agents and models take over. Then they arrive as cards marked “Imported”. **Nothing starts**, no permission comes along, and only you can start them. What they plan in turn also waits for you. Somebody else may have written their prompts, so Start on such a card opens it with all of its prompt, and the button that sends it comes after the last line. [The format](docs/campus-format.md) is described in full.
+
+The first start with the campus writes a copy of your database to `backups/before-campus.db` in `~/Library/Application Support/AgentControlCentre`. To go back to an older version, stop the app, move `metadata.db` away together with `metadata.db-wal` and `metadata.db-shm` if they are there, and copy that file to `metadata.db`; what happened since is not in it.
+
+Try it with `npm run demo`, or `npm run demo -- --many` for 30 projects with more than 400 scripted agents.
+
 ### Ask an agent to plan a project
 
 Try asking an agent started here, “Read the current dashboard plan. Break guest checkout into tasks and subtasks, include acceptance criteria, and link the steps that depend on each other. Leave the work for later.”
@@ -196,7 +216,7 @@ Everything also works from a terminal while the app is running: `npm run -s acc 
 |---|---|---|
 | `npm test` | Unit tests with recorded events and fake providers | None |
 | `npm run typecheck` | Type check | None |
-| `npm run test:ui` | Drives the page in Chrome with scripted agents: conversations, projects and tasks, canvas, agents that follow on each other, commands and limits, changes, Kanvas, an ACP agent, the message bar, questions about a project, codes, orchestrators, summaries, new projects and the history of one, other browsers and a phone | None |
+| `npm run test:ui` | Drives the page in Chrome with scripted agents: conversations, projects and tasks, canvas, agents that follow on each other, commands and limits, changes, Kanvas, an ACP agent, the message bar, questions about a project, codes, orchestrators, summaries, new projects and the history of one, the campus, double-clicks, other browsers and a phone | None |
 | `npm run test:live` | Kills and restarts the background process with real agents | A little |
 | `npm run test:live-lead` | Claude directs a Codex agent and the other way round; plans and summaries | A little |
 | `npm run test:live-publish` | Real Claude and Codex say what is not published, commit and push it in a throwaway repository, and write its story | A little |
