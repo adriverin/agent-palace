@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { Session } from '@acc/core';
+import { clearing, clears } from '@acc/core/finished';
 import { Code, IconButton, Problem, useActs, useCode, useStore } from './bits.tsx';
+import { clearable } from './clear.tsx';
 import { useCommands } from './commands.tsx';
 import { CallError, connection } from './connection.ts';
 import { useAgent } from './dialogs.tsx';
@@ -47,7 +50,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
   /** The first message about a project, until there is an agent that has it. */
   const [asked, setAsked] = useState('');
   /** A message that can only be sent if the user agrees to this. */
-  const [unsure, setUnsure] = useState<{ message: string; note: string } | null>(null);
+  const [unsure, setUnsure] = useState<{ message: string; note: string; clear?: string } | null>(null);
 
   const items = [...sessions.values()], open_ = items.filter((i) => visible(i.session, 'open', '')), leads = open_.filter(isLead), workers = open_.filter(isWorker);
   const about = chatScope(to), chat = about === null ? undefined : chatOf(about, items);
@@ -93,8 +96,19 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
     addEventListener('pointerdown', away);
     return () => removeEventListener('pointerdown', away);
   }, [idle, onTalk]);
+  /** For the agent that a message would go to. */
+  const askToClear = (s: Session | undefined, message: string) => {
+    if (s && clearable(s)) return setUnsure({ message, note: clearing(s), clear: s.key });
+    setProblem(!s && about === null ? 'Clear the context of one agent at a time.' : 'Nothing has been said that it could forget.');
+  };
+  const clear = async (key: string) => {
+    setBusy(true);
+    await connection.call('clear', { key, confirmed: true }).then(() => { setUnsure(null); setText(''); }, (e: Error) => setProblem(e.message));
+    setBusy(false);
+  };
   const ask = async (message: string, confirmed = false) => {
     if (busy || !message.trim() || barred.length) return;
+    if (clears(message)) return askToClear(chat?.session, message);
     setBusy(true);
     setProblem('');
     setUnsure(null);
@@ -127,6 +141,8 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
     if (about !== null) return ask(text);
     if (!chosen.length) return setPicking(true);
     if (!ready.length) return;
+    if (clears(text)) return askToClear(chosen.length === 1 ? chosen[0]!.session : undefined, text);
+    setUnsure(null);
     setBusy(true);
     setProblem('');
     const failed: { key: string; line: string }[] = [];
@@ -193,7 +209,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
         <div className="dock-note" role="status">
           {sent && <p className="sent">{icons.check}{sent}</p>}
           <Problem>{problem}</Problem>
-          {unsure && <><p>{unsure.note}</p><button type="button" onClick={() => setUnsure(null)}>Cancel</button><button type="button" onClick={() => void ask(unsure.message, true)}>Go on here</button></>}
+          {unsure && <><p>{unsure.note}</p><button type="button" onClick={() => setUnsure(null)}>Cancel</button><button type="button" disabled={busy} onClick={() => void (unsure.clear ? clear(unsure.clear) : ask(unsure.message, true))}>{unsure.clear ? 'Clear context' : 'Go on here'}</button></>}
           {hint && !unsure && !problem && <><p className="of">{hint}</p><button type="button" onClick={() => onTalk(true)}>Show</button></>}
           {!sent && !problem && about === null && barred.length > 0 && <p>{chosen.length > 1 ? `Reaches ${ready.length} of ${chosen.length}. Not ${list(barred.map((n) => `${nameOf(n.item)} (${n.why})`))}.` : `${nameOf(barred[0]!.item)} ${barred[0]!.why}.`}</p>}
           {open1 && <button type="button" onClick={() => { setDraft(open1.session.key, text); setText(''); onTo(null); open(open1.session.key); }}>Open it</button>}

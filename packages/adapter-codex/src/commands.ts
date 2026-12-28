@@ -126,7 +126,7 @@ export const commands: Command[] = all.map(({ run: _, ...c }) => c);
 
 /** Where this app has something of its own for a command of the terminal. */
 const instead: Record<string, string> = {
-  diff: 'The changes are under "Changes", next to the conversation.', new: 'Press "New agent" to start a new conversation.', clear: 'Press "New agent" to start a new conversation.', resume: 'Earlier conversations are under "Past conversations", at the top.',
+  diff: 'The changes are under "Changes", next to the conversation.', new: 'To clear the context, send /clear with nothing behind it.', clear: 'To clear the context, send /clear with nothing behind it.', resume: 'Earlier conversations are under "Past conversations", at the top.',
   quit: 'Press "Stop following" under the folder details.', exit: 'Press "Stop following" under the folder details.', skills: 'Type $ to see the skills.', mention: 'Write the path of the file into your prompt.',
 };
 const inTerminal = /^(permissions|ide|config|keymap|vim|setup-default-sandbox|agents|subagents|apps|plugins|hooks|archive|delete|copy|experimental|approve|memories|import|feedback|logout|mcp|presets|daybreak|voice|ps|stop|clean|fork|app|side|btw|raw|debug-config|statusline|title|theme|pets?|tui|export|recap|cd|pwd|cwd|worktree|daemon|warnings)$/;

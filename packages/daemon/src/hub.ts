@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  addEvent, applyEvent, atWork, chosenTask, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, newSession, NotPossible, sessionKey, suggestPrefix, survivesRestart, withTold,
-  type AdapterHealth, type AgentEvent, type Answer, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Session, type TaskState, type Usage,
+  addEvent, applyEvent, atWork, chosenTask, clearing, clears, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, NeedsConfirmation, newSession, NotPossible, sessionKey, suggestPrefix, survivesRestart, withTold,
+  type AdapterHealth, type AgentEvent, type Answer, type Before, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Session, type TaskState, type Usage,
 } from '@acc/core';
 import { projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
 import type { CampusConfig, CampusExport, CampusExportOptions, CampusMap } from '@acc/campus/world';
@@ -31,6 +31,9 @@ export type ReviewFile = ChangedFile & { byAgent: boolean };
 
 /** `startNext`: it has the tools to start the agent that comes after it. */
 export type Abilities = Capabilities & { startNext: boolean };
+
+const nothingSaid = 'Nothing has been said that it could forget.';
+const withoutUnused = ({ unused: _, ...b }: Before): Before => b;
 
 export type Change =
   | { type: 'session'; session: Session; can: Abilities }
@@ -798,6 +801,7 @@ export class Hub {
       await this.send(key, text, confirmed, model, more);
       return key;
     }
+    if (clears(text)) throw new NotPossible(nothingSaid);
     const start = this.launch(adapterId, { cwd: '', directs: project, chat: true, prompt: text, ...(model ? { model } : {}), ...more });
     this.beginning.set(project, start);
     try {
@@ -823,6 +827,10 @@ export class Hub {
     await this.track(key);
     const { s, a } = this.get(key);
     this.settled(key);
+    if (s.earlier.at(-1)?.unused) {
+      this.changing.add(key);
+      return this.beginAgain(key).finally(() => this.changing.delete(key));
+    }
     await a.attach(s.nativeId, { confirmed, ...this.resuming(s, a) });
   }
   /** What a process is given that goes on with a conversation. */
@@ -848,14 +856,18 @@ export class Hub {
   async send(key: string, text: string, confirmed = false, model = '', more: More = {}) {
     const { s, a } = this.get(key);
     if (!text.trim()) throw new NotPossible('The prompt is empty.');
+    if (clears(text)) return this.clear(key, confirmed);
     this.settled(key);
     this.settable(a, model, more);
     if (!a.capabilities(s.nativeId).send.ok) await this.attach(key, confirmed);
-    await this.choose(a, s.nativeId, model, more);
+    // After its context was cleared, it can have become another conversation just now.
+    const { nativeId } = this.sessions.get(key)!;
+    await this.choose(a, nativeId, model, more);
     // An orchestrator that waits for others should hear the user first.
     const ticket = s.directs === null ? undefined : this.equipped.get(key);
     if (ticket) void this.controls.get(ticket)?.then((c) => c instanceof Control && c.nudge());
-    await a.send(s.nativeId, text);
+    await a.send(nativeId, text);
+    this.used(key);
   }
 
   /** Refuses what this agent has no setting for, before anything happens. */
@@ -889,7 +901,7 @@ export class Hub {
     this.changing.add(key);
     try {
       if (atWork(s)) await this.halt(s, from);
-      if (to.adopt && to.provider === from.provider) await this.moveTo(key, from, to, prompt, model, more);
+      if (to.adopt && to.provider === from.provider && !s.earlier.at(-1)?.unused) await this.moveTo(key, from, to, prompt, model, more);
       else await this.tellTo(key, from, to, prompt, model, more);
     } finally {
       this.changing.delete(key);
@@ -904,9 +916,9 @@ export class Hub {
     }
     throw new NotPossible('It did not stop within ten seconds. Close it under the folder details, then try again.');
   }
-  /** Puts a session of another agent behind the card. Returns how to undo it. */
-  private swap(key: string, to: ProviderAdapter, nativeId: string, whole: boolean): () => void {
-    const before = this.sessions.get(key)!, at = Date.now(), { adapterId, nativeId: old } = before;
+  /** Puts a session of another agent behind the card, or an empty one of the same. Returns how to undo it. */
+  private swap(key: string, to: ProviderAdapter, nativeId: string, how: 'whole' | 'told' | 'empty'): () => void {
+    const before = this.sessions.get(key)!, at = Date.now(), { adapterId, nativeId: old } = before, whole = how === 'whole', empty = how === 'empty';
     const next = applyEvent(before, { kind: 'connection', connection: 'stored', nativeId: old, at });
     const show = (s: Session) => {
       this.sessions.set(key, s);
@@ -915,7 +927,14 @@ export class Hub {
       this.keep(s);
     };
     // The new one would name it after its first prompt, which is not what the conversation is about.
-    show({ ...next, adapterId: to.id, nativeId, model: '', effort: whole ? before.effort : '', earlier: [...before.earlier, { adapterId, nativeId: old, until: at, whole }], ...(whole || !before.name ? {} : { renamed: true }) });
+    const left: Before = { adapterId, nativeId: old, until: at, whole, ...(empty ? { cleared: true, unused: true } : {}) };
+    // In an empty one that was never used nobody said anything, so it is only exchanged.
+    const last = before.earlier.at(-1), earlier = last?.unused ? [...before.earlier.slice(0, -1), empty ? last : withoutUnused(last)] : [...before.earlier, left];
+    show({
+      ...next, adapterId: to.id, nativeId, model: empty ? before.model : '', effort: whole || empty ? before.effort : '', earlier, ...(whole || !before.name ? {} : { renamed: true }),
+      // What it came to is still so. What it planned and asked, it has forgotten.
+      ...(empty ? { plan: [], question: null, lastTurn: before.lastTurn?.outcome === 'completed' ? before.lastTurn : null } : {}),
+    });
     return () => show(before);
   }
   private async moveTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string, model: string, more: More) {
@@ -923,7 +942,7 @@ export class Hub {
     if (other !== key && this.sessions.has(other)) throw new NotPossible('This account has a card of its own for this conversation. Go on there, or remove that one from the list first.');
     if (attached) await from.release(nativeId);
     await to.adopt!(nativeId, from);
-    const undo = this.swap(key, to, nativeId, true);
+    const undo = this.swap(key, to, nativeId, 'whole');
     try {
       await to.attach(nativeId, this.resuming(this.sessions.get(key)!, to));
       await this.choose(to, nativeId, model, more);
@@ -935,16 +954,16 @@ export class Hub {
     }
   }
   private async tellTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string, model: string, more: More) {
-    const items = await this.history(key, 1000), s = this.sessions.get(key)!, was = [...new Set([...s.earlier.map((b) => b.adapterId), s.adapterId])].join(', ');
+    const items = await this.history(key, 1000, 'known'), s = this.sessions.get(key)!, since = s.earlier.slice(s.earlier.findLastIndex((b) => b.cleared) + 1), was = [...new Set([...since.map((b) => b.adapterId), s.adapterId])].join(', ');
     const release = this.hold(to);
     let nativeId = '', undo = () => {};
     try {
       // Where the user decided about every step, they still do.
       nativeId = await to.launch({ cwd: s.cwd, ...(model ? { model } : {}), ...(more.effort ? { effort: more.effort } : {}), approvals: s.approvals === 'user' && (to.canAsk ?? true) ? 'ask' : 'native', ...this.toolsOf(s) });
       if (s.attached) await from.release(s.nativeId);
-      undo = this.swap(key, to, nativeId, false);
+      undo = this.swap(key, to, nativeId, 'told');
       this.letIn(to, nativeId);
-      await to.send(nativeId, withTold(prompt, was, retell(items, s.plan)));
+      await to.send(nativeId, items.length ? withTold(prompt, was, retell(items, s.plan)) : prompt);
     } catch (e) {
       if (nativeId) await to.release(nativeId).catch(() => {});
       undo();
@@ -952,6 +971,53 @@ export class Hub {
     } finally {
       release();
     }
+  }
+
+  // --- the same agent with an empty context -------------------------------
+
+  /**
+   * The agent forgets the conversation. Its card stays what it was, with its name, task, place, lines, model and
+   * effort, and what was said can still be read. If it does not work out, everything is as before.
+   */
+  async clear(key: string, confirmed = false) {
+    const { s, a } = this.get(key);
+    if (!s.cwd) throw new NotPossible('The folder of this conversation is not known.');
+    this.folder(s.cwd);
+    if (s.earlier.at(-1)?.unused || (!s.prompt && !s.lastTurn && !atWork(s))) throw new NotPossible(nothingSaid);
+    if (!s.attached && atWork(s)) throw new NotPossible('It is at work in another program. Stop it there first, or wait until it has finished.');
+    this.settled(key);
+    if (!confirmed) throw new NeedsConfirmation(clearing(s));
+    this.changing.add(key);
+    try {
+      if (atWork(s)) await this.halt(s, a);
+      await this.beginAgain(key);
+      for (const i of [...this.inbox.values()]) if (i.sessionKey === key && i.kind !== 'finished') this.close(i.key, 'cleared');
+    } finally {
+      this.changing.delete(key);
+    }
+  }
+  /** An empty conversation of the same agent takes the place of the one that it has. */
+  private async beginAgain(key: string) {
+    const { s, a } = this.get(key), release = this.hold(a);
+    let nativeId = '', undo = () => {};
+    try {
+      const approvals = s.approvals === 'automatic' && a.setApprovals ? 'automatic' : s.approvals === 'user' && (a.canAsk ?? true) ? 'ask' : 'native';
+      nativeId = await a.launch({ cwd: this.folder(s.cwd), ...(s.model && a.setModel ? { model: s.model } : {}), ...(s.effort && a.setEffort ? { effort: s.effort } : {}), approvals, ...this.toolsOf(s) });
+      if (this.sessions.get(key)!.attached) await a.release(s.nativeId);
+      undo = this.swap(key, a, nativeId, 'empty');
+      this.letIn(a, nativeId);
+    } catch (e) {
+      if (nativeId) await a.release(nativeId).catch(() => {});
+      undo();
+      throw e;
+    } finally {
+      release();
+    }
+  }
+  /** Something was said since its context was cleared, so from now on the provider has it. */
+  private used(key: string) {
+    const s = this.sessions.get(key), last = s?.earlier.at(-1);
+    if (last?.unused) this.keep({ ...s!, earlier: [...s!.earlier.slice(0, -1), withoutUnused(last)] });
   }
 
   /** `by`: the orchestrator that answered, if it was not the user. */
@@ -975,7 +1041,8 @@ export class Hub {
   async commands(of: { key: string } | { adapter: string; cwd: string }): Promise<Command[]> {
     if ('adapter' in of) return (await this.adapter(of.adapter).commands?.({ cwd: this.folder(of.cwd) })) ?? [];
     const { s, a } = this.get(of.key);
-    return (await a.commands?.({ cwd: this.folder(s.cwd), nativeId: s.nativeId })) ?? [];
+    const own = (await a.commands?.({ cwd: this.folder(s.cwd), nativeId: s.nativeId })) ?? [];
+    return [...own.filter((c) => !clears(c.name)), { name: '/clear', about: 'Forget the conversation and start again with an empty context', also: ['/new', '/reset'] }];
   }
   /** The models of an agent that is here, or of one that would start. */
   async models(of: { key: string } | { adapter: string }): Promise<ModelChoice[]> {
@@ -987,14 +1054,17 @@ export class Hub {
     const { s, a } = this.get(key);
     await a.interrupt(s.nativeId);
   }
-  async history(key: string, limit = 100) {
+  /** `how`: with a mark where the context was cleared, for the page, or only what the agent has not forgotten. */
+  async history(key: string, limit = 100, how: 'all' | 'marked' | 'known' = 'all') {
     const { s, a } = this.get(key);
     // Read at least as much as is held here, or older items would look like gaps.
-    const stored = await a.history(s.nativeId, { limit: Math.max(limit, 100), cwd: s.cwd });
+    const stored = s.earlier.at(-1)?.unused ? [] : await a.history(s.nativeId, { limit: Math.max(limit, 100), cwd: s.cwd });
     let all = fillGaps(stored, this.recent.get(key) ?? []).slice(-limit);
     // What was said with agents before, unless the one after them has it in its own conversation.
     for (const b of s.earlier.toReversed()) {
       if (b.whole || all.length >= limit) continue;
+      if (b.cleared && how === 'known') break;
+      if (b.cleared && how === 'marked') all.unshift({ id: `cut:${b.nativeId}`, role: 'agent', text: '', at: b.until, cut: true });
       const items = await this.adapters.get(b.adapterId)?.history(b.nativeId, { limit: limit - all.length, cwd: s.cwd }).catch(() => []);
       // Ids are only unique within one conversation.
       all = [...(items ?? []).map((i) => ({ ...i, id: `${b.nativeId}:${i.id}` })), ...all];

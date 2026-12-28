@@ -101,6 +101,14 @@ If the app is not running when an agent finishes, the next one starts when the a
 - If you decided about every step before, you still do, unless the next agent only follows its own settings.
 - The text goes to the provider of the next agent, as with any prompt.
 
+### Starting again with an empty context
+
+Press the eraser above a prompt, or "Clear context" under Details, or send `/clear`. The agent forgets the conversation, but it stays the same agent: its card, name, code, task, place, lines, model and effort. What was said before can still be read, above a line that says that the context was cleared. The app asks first, because it cannot be undone, and says so if the agent is at work and would be interrupted.
+
+- It works for Claude, Codex and other agents (ACP). Behind the card a new conversation of the same agent begins; the old one stays among the past conversations.
+- Instructions such as `CLAUDE.md` and `AGENTS.md` are read again.
+- An agent of another kind that goes on later is told only what was said since then.
+
 ### Choosing the model and the effort
 
 Under "New agent", "What comes next" and "Start an orchestrator", the list below the agents shows the models of the one you chose. Above a prompt, a second list next to the agents changes the model of a conversation: choose one and send, and it answers that prompt and all that follow. A third one says **how much it reasons**.

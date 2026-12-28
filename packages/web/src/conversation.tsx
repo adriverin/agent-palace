@@ -84,6 +84,7 @@ function Run({ items }: { items: HistoryItem[] }) {
 }
 
 const Entry = memo(function Entry({ item: i }: { item: HistoryItem }) {
+  if (i.cut) return <p className="cut" title={i.at ? new Date(i.at).toLocaleString() : undefined}><strong>Context cleared</strong> The agent has forgotten what is above.</p>;
   if (i.role === 'tool') return <Tool item={i} />;
   const { by, text: whole } = i.role === 'user' ? readSigned(i.text) : { by: undefined, text: i.text }, { text, passed } = i.role === 'user' ? readPassed(whole) : { text: whole, passed: [] };
   return (

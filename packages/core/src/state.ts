@@ -7,8 +7,12 @@ export interface Before {
   adapterId: string;
   nativeId: string;
   until: number;
-  /** The next one took the conversation itself over. Otherwise it was only told what was said. */
+  /** The next one took the conversation itself over. Otherwise it was only told what was said, or nothing if it was cleared. */
   whole: boolean;
+  /** The user cleared the context: the same agent went on with an empty conversation. */
+  cleared?: true;
+  /** Nothing has been said since then. A provider keeps no empty conversation, so this one cannot be resumed. */
+  unused?: true;
 }
 
 export interface Session {

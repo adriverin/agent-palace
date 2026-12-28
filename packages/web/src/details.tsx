@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Session } from '@acc/core';
 import { Editable, Problem, StepsBar, Summarise, useAction, useCode, useNow, useStore } from './bits.tsx';
 import { OnTheBoard } from './board.tsx';
+import { clearable, ClearContext } from './clear.tsx';
 import { connection } from './connection.ts';
 import { icons } from './icons.tsx';
 import { ago, agentName, briefOf, onBoard, outdated, progress } from './model.ts';
@@ -14,7 +15,7 @@ import { Brought } from './record.tsx';
  */
 export function Details({ session: s, onGone }: { session: Session; /** It was removed from the list. */ onGone: () => void }) {
   const { boards, boardTasks, briefs, adapters, tasks } = useStore(), now = useNow();
-  const { run, busy, error } = useAction();
+  const { run, busy, error } = useAction(), [clearing, setClearing] = useState(false);
   const call = (method: string, params: object = {}) => () => void run(() => connection.call(method, { key: s.key, ...params }));
   const edit = (field: string) => (value: string) => connection.call('edit', { key: s.key, [field]: value });
   const on = onBoard(s.key, boards, boardTasks), b = briefOf(s, briefs), p = progress(s), working = s.connection === 'live' && s.execution === 'working';
@@ -64,12 +65,13 @@ export function Details({ session: s, onGone }: { session: Session; /** It was r
           <dt>Folder</dt><dd>{s.cwd}</dd>
           {s.branch && <><dt>Branch</dt><dd>{s.branch}</dd></>}
           <dt>Session</dt><dd>{s.nativeId}</dd>
-          {s.earlier?.length > 0 && <><dt>Before</dt><dd>{s.earlier.map((e) => `${agentName(e.adapterId)}, until ${ago(now - e.until)}`).join('; ')}</dd></>}
+          {s.earlier?.length > 0 && <><dt>Before</dt><dd>{s.earlier.map((e) => `${agentName(e.adapterId)}, ${e.cleared ? 'cleared' : 'until'} ${ago(now - e.until)}`).join('; ')}</dd></>}
         </dl>
-        <div className="buttons small">
+        {clearing ? <ClearContext session={s} onEnd={() => setClearing(false)} /> : <div className="buttons small">
+          {clearable(s) && <button disabled={busy} onClick={() => setClearing(true)} title="It stays the same agent, but forgets the conversation">Clear context</button>}
           {s.attached && live && <button disabled={busy} onClick={call('release')} title="The conversation is kept and can be resumed">{s.adapterId === 'codex' ? 'Stop following' : 'Close this agent'}</button>}
           {!live && <button disabled={busy} onClick={() => void run(async () => { await connection.call('forget', { key: s.key }); onGone(); })} title="The conversation itself is not deleted">Remove from this list</button>}
-        </div>
+        </div>}
         <Problem>{error}</Problem>
       </Part>
       <Brought of={s.key} />

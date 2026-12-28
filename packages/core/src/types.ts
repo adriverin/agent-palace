@@ -153,6 +153,8 @@ export interface HistoryItem {
   output?: string;
   /** For a tool that changed the plan: the plan after it. */
   plan?: Step[];
+  /** Nobody said this. The context was cleared here, so the agent does not know what comes before it. */
+  cut?: true;
 }
 
 export interface AdapterHealth {

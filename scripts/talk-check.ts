@@ -49,6 +49,49 @@ try {
     demo.codex.offers = all;
     await page.reload();
   });
+  // --- an empty context ---
+  const cleared = panel.locator('.cut'), ask = page.getByRole('alertdialog', { name: 'Clear the context' });
+  await check('the context is cleared only after a question', async () => {
+    await card('Find the refund rounding bug').click();
+    await panel.getByRole('button', { name: 'Clear context' }).click();
+    await seen(ask.getByText('This cannot be undone.'));
+    await shot('talk-7-clear');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    is(session(keys.finished).earlier, []);
+    await prompt.fill('/cle');
+    await seen(panel.getByRole('option', { name: /\/clear/ }));
+    await prompt.fill('/clear');
+    await prompt.press('Enter');
+    await ask.getByRole('button', { name: 'Clear context' }).click();
+    await seen(cleared);
+    if (await prompt.inputValue()) throw new Error('the command is still there');
+  });
+  await check('what was said stays above a line, and the agent goes on below it', async () => {
+    await seen(panel.getByText('say with more thought'));
+    await prompt.fill('say all new');
+    await prompt.press('Enter');
+    await seen(panel.getByText('all new', { exact: true }));
+    const [line, before, after] = await Promise.all([cleared, panel.getByText('say with more thought'), panel.getByText('all new', { exact: true })].map(async (l) => (await l.boundingBox())!.y));
+    if (!(before! < line! && line! < after!)) throw new Error(`${before} ${line} ${after}`);
+    const s = session(keys.finished);
+    is([s.name, s.effort, s.earlier.length], ['Find the refund rounding bug', 'high', 1]);
+  });
+  await shot('talk-8-cleared');
+  await check('one at work is interrupted for it, also from its details and from the message bar', async () => {
+    await prompt.fill('hang');
+    await prompt.press('Enter');
+    await until('work', () => session(keys.finished).execution === 'working');
+    await panel.getByRole('button', { name: 'Details' }).click();
+    await panel.getByRole('group', { name: 'Details' }).getByRole('button', { name: 'Clear context' }).click();
+    await seen(ask.getByText('It is at work, and this interrupts it.'));
+    await shot('talk-9-details');
+    await ask.getByRole('button', { name: 'Clear context' }).click();
+    await until('a second time', () => session(keys.finished).earlier.length === 2);
+    await gone(ask);
+    await panel.getByRole('button', { name: 'Conversation', exact: true }).click();
+    await seen(cleared.nth(1));
+    is(await panel.getByRole('button', { name: 'Clear context' }).count(), 0);
+  });
   await check('the message bar has the same above its text', async () => {
     await page.keyboard.press('Escape');
     await message.click();
@@ -62,6 +105,19 @@ try {
   await check('a conversation about a project begins with that effort', async () => {
     await message.press('Enter');
     await until('the conversation', () => [...demo.hub.sessions.values()].some((s) => s.chat && s.effort === 'max'));
+  });
+  await check('there, too, /clear asks first', async () => {
+    const chat = () => [...demo.hub.sessions.values()].find((s) => s.chat)!;
+    await until('its answer', () => chat().said === 'it is all fine');
+    await message.fill('/clear');
+    await seen(dock.locator('button.send:enabled'));
+    await message.press('Enter');
+    await seen(dock.getByText('This cannot be undone.'));
+    await shot('talk-10-dock-clear');
+    await dock.getByRole('button', { name: 'Clear context' }).click();
+    await until('an empty one', () => chat().earlier.length === 1);
+    await seen(page.getByRole('region', { name: /^About/ }).locator('.cut'));
+    is(await message.inputValue(), '');
   });
   await page.keyboard.press('Escape');
   await check('a new agent can be given an effort, and one that starts later', async () => {

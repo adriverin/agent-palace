@@ -49,12 +49,12 @@ try {
   await check('/ shows what the agent understands, and the keys choose', async () => {
     await prompt.fill('/');
     await seen(option('/compact'));
-    if ((await list.getByRole('option').count()) !== 3) throw new Error(await list.innerText());
+    if ((await list.getByRole('option').count()) !== 4) throw new Error(await list.innerText());
     await prompt.press('ArrowDown');
     if ((await chosen()) !== '/usage') throw new Error(`chosen: ${await chosen()}`);
     await prompt.press('ArrowUp');
     await prompt.press('ArrowUp');
-    return (await chosen()) === '/review';
+    return (await chosen()) === '/clear';
   });
   await shot('commands-1-panel');
   await check('Enter completes the name, and only then sends it', async () => {

@@ -481,7 +481,7 @@ export class ClaudeAdapter implements ProviderAdapter {
   async send(id: string, text: string) {
     const s = this.need(id);
     // It would continue under a new session id that nothing here knows about.
-    if (/^\/(clear|new|reset)\b/.test(text.trim())) throw new NotPossible('This starts a new conversation. Launch a new session instead.');
+    if (/^\/(clear|new|reset)\b/.test(text.trim())) throw new NotPossible('To clear the context, send /clear with nothing behind it.');
     const uuid = randomUUID(), aside = isAside(text);
     // A prompt becomes part of the turn that runs, a command waits for its end.
     if (aside) s.due.push(...(s.busy && !s.due.length ? ['turn' as const] : []), 'aside');
