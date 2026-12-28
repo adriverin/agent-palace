@@ -33,9 +33,9 @@ test('what happened is put under the names of its days, with the year only where
 
 test('a state says how it is known', () => {
   const asked = status(make({ execution: 'waiting_input', evidence: 'inferred' }), 1000);
-  assert.deepEqual([asked.label, asked.why], ['Asked a question', 'Worked out from its last message, not reported']);
+  assert.deepEqual([asked.label, asked.why], ['Waits for you: an answer', 'Worked out from its last message, not reported']);
   assert.equal(status(make({ sinceExact: false }), 65_000).time, 'for over 1 min');
-  assert.equal(status(make({ connection: 'stored', execution: 'unknown' }), 1000).label, 'Not running');
+  assert.equal(status(make({ connection: 'stored', execution: 'unknown' }), 1000).label, 'Not connected');
 });
 
 test('a silent agent is shown as silent, unless we only see its state', () => {
@@ -171,7 +171,7 @@ test('tasks on a board: what they wait for, and which agents depend on each othe
 
 test('labels follow the shared state rules', () => {
   const s = applyEvent(make({ reported: 'working', execution: 'working' }), { kind: 'connection', connection: 'disconnected', note: 'ended', nativeId: 'n', at: 5 });
-  assert.deepEqual([status(s, 10).label, status(s, 10).why], ['Connection lost', 'ended']);
+  assert.deepEqual([status(s, 10).label, status(s, 10).why], ['Not connected: connection lost', 'ended']);
 });
 
 test('what an agent is after, and the line worth reading', () => {

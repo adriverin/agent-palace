@@ -8,8 +8,8 @@ import { agentName, byTask, isChat, isLead, projectFolders, projectOf, sortInbox
 import { Lead, Overview, Tasks, useOpenAgents, WriteToAll } from './overview.tsx';
 import { Story } from './story.tsx';
 
-const filters: [Filter, string][] = [['open', 'All'], ['need', 'Need you'], ['work', 'Working'], ['review', 'Finished'], ['idle', 'Idle'], ['next', 'Not started'], ['done', 'Done']];
-const dots = { open: '', need: 'need', work: 'work', review: 'good', idle: 'idle', next: 'none', done: '' } as const;
+const filters: [Filter, string][] = [['open', 'All'], ['need', 'Need you'], ['work', 'Working'], ['review', 'Finished'], ['limit', 'Plan used up'], ['idle', 'Idle'], ['next', 'Not started'], ['done', 'Done']];
+const dots = { open: '', need: 'need', work: 'work', review: 'good', limit: 'limit', idle: 'idle', next: 'none', done: '' } as const;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? `agent ${one}` : `agents ${many}`}`;
 
 export type View = 'canvas' | 'kanban' | 'list';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clock, left, leftText, span, tightest, usedUp, type Usage } from '../src/index.ts';
+import { clock, left, leftText, planStop, span, tightest, usedUp, type Usage } from '../src/index.ts';
 
 const hour = 3_600_000, now = new Date(2026, 11, 26, 13, 0).getTime(), usage = (...limits: Usage['limits']): Usage => ({ limits, at: now });
 
@@ -28,4 +28,16 @@ test('the limit that matters is the one that leaves the least', () => {
 
 test('limits are named by their time', () => {
   assert.deepEqual([300, 10_080, 1440, 60, 45].map(span), ['5 hours', 'Week', 'Day', 'Hour', '45 minutes']);
+});
+
+test('an agent that stopped at the limit of its plan, and until when', () => {
+  const at = new Date(2026, 11, 29, 1, 10).getTime(), day = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime(), stop = (error: string, u?: Usage, now = at) => planStop({ endedAt: at, error }, u, now);
+  assert.deepEqual(["You've hit your 5-hour limit · resets 2:30am (Europe/Zurich)", "You've hit your weekly limit · resets 6am (Europe/Zurich)", "You've hit your 5-hour limit · resets 1am (Europe/Zurich)", "You've hit your weekly limit · resets Dec 31 at 6am (Europe/Zurich)", 'Usage limit reached. It resets at 18:00.'].map((e) => stop(e)?.until), [day(29, 2, 30), day(29, 6), day(30, 1), day(31, 6), day(29, 18)]);
+  assert.deepEqual(['It reached the token limit.', 'It reached the limit of steps for one turn.', 'The file has 3 errors.', ''].map((e) => stop(e)), [null, null, null, null], 'other limits, and other errors');
+  assert.equal(planStop(null, undefined, at), null);
+  const plan = (used: number, resetsAt: number): Usage => ({ at, limits: [{ name: '5 hours', used, resetsAt }] });
+  assert.deepEqual(stop("You've hit your usage limit.", plan(100, day(29, 4))), { until: day(29, 4) }, 'the plan knows when');
+  assert.deepEqual(stop("You've hit your usage limit.", plan(100, day(29, 4)), day(29, 5)), { until: day(29, 4) }, 'also once that is over');
+  assert.deepEqual(stop("You've hit your 5-hour limit · resets 2:30am", plan(100, day(29, 7, 30)), day(29, 3)), { until: day(29, 7, 30) }, 'used up again meanwhile');
+  assert.deepEqual(stop("You've hit your usage limit."), { until: null });
 });

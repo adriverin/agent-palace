@@ -57,7 +57,7 @@ const taskPlaces = (p: any): Pick<Task, 'project' | 'name' | 'x' | 'y'>[] => {
   if (!Array.isArray(p.tasks) || p.tasks.length > 1000) throw new BadRequest('"tasks" is not valid.');
   return p.tasks.map((t: any) => ({ project: text(t, 'project'), name: text(t, 'name'), ...point(t) }));
 };
-const subject = (p: any) => (p?.project === undefined ? { key: text(p, 'key') } : { project: text(p, 'project') });
+const subject = (p: any) => (p?.project === undefined ? { key: text(p, 'key') } : { project: text(p, 'project'), ...optional(p, 'task') });
 const texts = (p: any, name: string): string[] => {
   if (!Array.isArray(p?.[name]) || !p[name].every((x: unknown) => typeof x === 'string')) throw new BadRequest(`"${name}" must be a list of texts.`);
   return p[name];
@@ -125,8 +125,8 @@ const methods = (hub: Hub): Record<string, Method> => ({
   changes: (p) => hub.changes(text(p, 'key'), scope(p)),
   diff: (p) => hub.diff(text(p, 'key'), scope(p), text(p, 'path'), optional(p, 'from').from),
   summarise: (p) => hub.summarise(subject(p)),
-  /** What happened in it: the results of its agents and the commits. */
-  project_history: (p) => hub.pastOf(text(p, 'project'), limit(p)),
+  /** What happened in it: the results of its agents and the commits. With `task`, only the results of those on it. */
+  project_history: (p) => hub.pastOf(text(p, 'project'), limit(p), optional(p, 'task').task),
   settings: (p) => hub.set({ ...optional(p, 'summariesBy'), ...flag(p, 'cardSummaries'), ...flag(p, 'autoSummaries'), ...flag(p, 'handOver'), ...flag(p, 'planTasks') }),
   campus_edit: (p) => hub.campus.edit(readEdits(p.edits)),
   /** What a snapshot said about this agent, to read. */
