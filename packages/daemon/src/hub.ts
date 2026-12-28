@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  addEvent, applyEvent, chosenTask, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, newSession, NotPossible, sessionKey, subtaskCode, suggestPrefix, survivesRestart, withTold,
+  addEvent, applyEvent, chosenTask, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, newSession, NotPossible, sessionKey, suggestPrefix, survivesRestart, withTold,
   type AdapterHealth, type AgentEvent, type Answer, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Session, type TaskState, type Usage,
 } from '@acc/core';
 import { projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
@@ -17,11 +17,12 @@ import { atWork, Chain, taskKey, type Plan } from './chain.ts';
 import { Helper } from './helper.ts';
 import { Limits, type Ages } from './limits.ts';
 import { retell } from './retell.ts';
+import { turnSubtasksIntoAgents } from './from-subtasks.ts';
 import { folderState, isFolder, prepareFolder, sameFolder, type FolderState, type Project } from './projects.ts';
-import type { Device, Link, Planned, Position, Store, Subtask, Task } from './store.ts';
+import type { Device, Link, Planned, Position, Store, Task } from './store.ts';
 
 export type { AgentBrief, Board, BoardTask, Brief, ProjectBrief, Settings };
-export type { ChangedFile, Changes, Device, FileDiff, FolderState, Link, Past, Plan, Planned, Position, Project, Scope, Step, Subtask, Task, TaskDetail, TaskRef };
+export type { ChangedFile, Changes, Device, FileDiff, FolderState, Link, Past, Plan, Planned, Position, Project, Scope, Step, Task, TaskDetail, TaskRef };
 /** `byAgent`: this agent edited the file with its own tools. Other changes may come from a command it ran, another agent or the user. */
 export type ReviewFile = ChangedFile & { byAgent: boolean };
 
@@ -61,8 +62,6 @@ export interface Edit {
   project?: string;
   /** The name of a task of its project. It is made if there is none. Empty for none. */
   task?: string;
-  /** Key or code of a subtask of that task. Empty for none. */
-  subtask?: string;
   taskState?: TaskState;
   /** Where its card goes when it moves to another task. */
   at?: { x: number; y: number };
@@ -78,8 +77,8 @@ function commonFolder(folders: string[]): string | null {
   return shared.split(path.sep).length > 2 && !os.homedir().startsWith(shared) ? shared : null;
 }
 
-/** What a number counts within: a subtask, or a task. */
-type Spot = Pick<Session, 'project' | 'task' | 'subtask'>;
+/** What a number counts within. */
+type Spot = Pick<Session, 'project' | 'task'>;
 
 /** Between two summaries of a project that nobody asked for. */
 const pause = 3 * 60_000;
@@ -155,6 +154,7 @@ export class Hub {
   }
 
   async start() {
+    turnSubtasksIntoAgents(this.store, [...this.adapters.keys()]);
     const { sessions, attached, busy, inbox, layout, links, boardTasks, orchestrators, briefs, settings, tasks, projects, devices, planned, tickets } = this.store.load();
     this.settings = settings;
     for (const t of tasks) this.tasks.set(taskId(t.project, t.name), t);
@@ -255,6 +255,10 @@ export class Hub {
   canStart(key: string): boolean {
     const s = this.sessions.get(key);
     return this.equipped.has(key) && !s?.chat && (this.settings.handOver || s?.directs !== null);
+  }
+  /** The agents that can be started, by the names that other agents use for them. */
+  agentIds(): string[] {
+    return [...this.adapters.keys()].filter((id) => this.health.get(id)?.ok !== false);
   }
   canAsk(adapterId: string): boolean {
     return this.adapter(adapterId).canAsk ?? true;
@@ -625,7 +629,8 @@ export class Hub {
       briefs: Object.fromEntries(this.briefs),
       settings: this.settings,
       cardProblem: this.cards.problem,
-      supportsSubtasks: true,
+      /** A subtask is an agent that has not started. */
+      startsSubtasks: true,
       supportsChat: true,
       supportsHistory: true,
       tasks: [...this.tasks.values()],
@@ -662,13 +667,12 @@ export class Hub {
    * there to talk to. It can do without a folder. `startedBy`: the agent that wanted it, if it was not the user.
    * `number` and `standIn` come from the plan that it was.
    */
-  async launch(adapterId: string, o: LaunchOptions & { task?: string; subtask?: string; number?: number; standIn?: boolean; project?: string; boardTask?: string; directs?: string; chat?: boolean; startedBy?: string }): Promise<string> {
+  async launch(adapterId: string, o: LaunchOptions & { task?: string; number?: number; standIn?: boolean; project?: string; boardTask?: string; directs?: string; chat?: boolean; startedBy?: string }): Promise<string> {
     if (o.directs !== undefined && !this.info) throw new NotPossible('Orchestrators are not available here.');
-    const { task, subtask, number, standIn = false, directs = null, chat = false, project = directs === '' ? 'Orchestrator' : directs ?? undefined, name: given, boardTask, startedBy, ...options } = { ...o, cwd: this.folder(o.cwd || (o.directs === undefined ? '' : this.folderFor(o.directs))) };
+    const { task, number, standIn = false, directs = null, chat = false, project = directs === '' ? 'Orchestrator' : directs ?? undefined, name: given, boardTask, startedBy, ...options } = { ...o, cwd: this.folder(o.cwd || (o.directs === undefined ? '' : this.folderFor(o.directs))) };
     // Before anything starts.
     if (boardTask) this.findTask(options.cwd, boardTask);
-    const step = subtask ? this.step(project ?? path.basename(options.cwd), task ?? '', subtask) : undefined;
-    const name = given ?? (directs === null ? step?.title : chat ? directs || 'All projects' : 'Orchestrator');
+    const name = given ?? (directs === null ? undefined : chat ? directs || 'All projects' : 'Orchestrator');
     this.allowed(adapterId, options.approvals);
     const a = this.adapter(adapterId), helps = !!this.info && (directs !== null || this.settings.handOver || this.settings.planTasks);
     // Its tools can call before the launch is over.
@@ -696,7 +700,7 @@ export class Hub {
           this.equipped.set(key, ticket);
         }
         known.resolve(key);
-        const edit = { ...(name ? { name } : {}), ...(task ? { task } : {}), ...(step ? { subtask: step.key } : {}), ...(project ? { project } : {}), ...(boardTask ? { boardTask } : {}) };
+        const edit = { ...(name ? { name } : {}), ...(task ? { task } : {}), ...(project ? { project } : {}), ...(boardTask ? { boardTask } : {}) };
         if (Object.keys(edit).length || number) this.edit(key, edit, number);
         const original = o.forkOf && this.keyOf(adapterId, o.forkOf);
         if (original && this.sessions.has(original)) this.link(original, key, 'copy');
@@ -937,17 +941,17 @@ export class Hub {
   }
 
   /** `number`: the one that it brings along to its new place, where it is free. */
-  edit(key: string, { boardTask, at, subtask, ...e }: Edit, number?: number) {
-    if (this.chain.planned.has(key)) return this.chain.replan(key, { ...(e.name === undefined ? {} : { name: e.name }), ...(e.project === undefined ? {} : { project: e.project }), ...(e.task === undefined ? {} : { task: e.task }), ...(subtask === undefined ? {} : { subtask }), ...(at ? { at } : {}) });
+  edit(key: string, { boardTask, at, ...e }: Edit, number?: number) {
+    if (this.chain.planned.has(key)) return this.chain.replan(key, { ...(e.name === undefined ? {} : { name: e.name }), ...(e.project === undefined ? {} : { project: e.project }), ...(e.task === undefined ? {} : { task: e.task }), ...(at ? { at } : {}) });
     const { s } = this.get(key), project = e.project ?? s.project;
     // A task belongs to one project, so it stays behind when the agent leaves that.
     const named = e.task !== undefined ? this.taskNamed(project, e.task) : project === s.project ? s.task : '', task = s.directs === null && s.cwd ? this.home(project, named) : named;
     if (boardTask !== undefined) this.setBoardTask(key, boardTask.trim() ? this.findTask(s.cwd, boardTask) : null);
-    const moves = project !== s.project || task !== s.task, part = subtask ? this.step(project, task, subtask).key : subtask ?? (moves ? '' : s.subtask);
+    const moves = project !== s.project || task !== s.task;
     const was = this.layout.get(key), left = this.tasks.get(taskId(s.project, s.task));
     if (moves && at) this.place([{ key, ...at }]); // before it moves, so that it is never seen elsewhere
     // What it is called for short says where it belongs, so it changes with that.
-    this.keep({ ...s, ...e, task, subtask: part, number: number ?? (moves || part !== s.subtask ? 0 : s.number), ...(e.name !== undefined ? { renamed: e.name !== '', standIn: false } : {}) });
+    this.keep({ ...s, ...e, task, number: number ?? (moves ? 0 : s.number), ...(e.name !== undefined ? { renamed: e.name !== '', standIn: false } : {}) });
     if (e.name === '') this.nameAfter(key);
     // It belongs with other cards now, so its old place no longer fits.
     if (moves && !at) this.unplace(key);
@@ -987,7 +991,7 @@ export class Hub {
   }
   /** A default task that the user did nothing with goes when its last agent does. It is made again when it is needed. */
   private dropUnused(t: Task) {
-    if (isDefault(t) && t.name === defaultTask && !t.about && !t.subtasks?.length && !this.workersOf(t).length && ![...this.chain.planned.values()].some((p) => p.project === t.project && p.task === t.name)) this.dropTask(t);
+    if (isDefault(t) && t.name === defaultTask && !t.about && !this.workersOf(t).length && ![...this.chain.planned.values()].some((p) => p.project === t.project && p.task === t.name)) this.dropTask(t);
   }
   private prefixFor(project: string, name: string): string {
     const own = [...this.tasks.values()].filter((t) => t.project === project).map((t) => t.prefix);
@@ -997,11 +1001,10 @@ export class Hub {
     const boards = new Set([...this.boardTasks].filter(([key]) => this.sessions.get(key)?.project === project).map(([, t]) => t.board));
     return suggestPrefix(name, [...own, ...[...boards].flatMap((b) => this.boards.get(b)?.tasks.map((t) => t.id.split('-')[0]!) ?? [])]);
   }
-  /** Never one that is taken: subtasks and the agents without one share the numbers of their task. */
-  nextNumber({ project, task, subtask }: Spot): number {
-    const agents = [...[...this.sessions.values()].filter((s) => s.directs === null), ...this.chain.planned.values()].filter((x) => x.project === project && x.task === task && x.subtask === subtask);
-    const cards = task && !subtask ? this.tasks.get(taskId(project, task))?.subtasks ?? [] : [];
-    return Math.max(0, ...[...agents, ...cards].map((x) => x.number)) + 1;
+  /** Never one that is taken. */
+  nextNumber({ project, task }: Spot): number {
+    const agents = [...[...this.sessions.values()].filter((s) => s.directs === null), ...this.chain.planned.values()].filter((x) => x.project === project && x.task === task);
+    return Math.max(0, ...agents.map((x) => x.number)) + 1;
   }
   /** For what is here since before there were codes or default tasks, oldest first. */
   private giveCodes() {
@@ -1023,10 +1026,11 @@ export class Hub {
   codeOf(of: Spot & { number: number }): string {
     return codeOf(of, this.tasks.values());
   }
-  /** A subtask, by its key or its code. */
-  step(project: string, task: string, given: string): Subtask {
-    const t = this.tasks.get(taskId(project, this.taskNamed(project, task))), found = t?.subtasks?.find((c) => c.key === given || subtaskCode(t, c) === given.trim().toUpperCase());
-    if (!found) throw new NotPossible(t ? `There is no subtask "${given}" in "${t.name}".` : 'Say which task this subtask belongs to.');
+  /** An agent of this project, started or not, by the code that people use, or by the id that other agents see. */
+  cardNamed(project: string, given: string): Session | Planned {
+    const id = given.trim(), all = [...[...this.sessions.values()].filter((s) => s.directs === null), ...this.chain.planned.values()].filter((x) => x.project === project);
+    const found = all.find((x) => x.key === id || this.codeOf(x) === id.toUpperCase()) ?? (id.length >= 6 ? all.find((x) => x.key.endsWith(id)) : undefined);
+    if (!found) throw new NotPossible(`There is no subtask or agent "${given}" in ${project || 'this project'}. Use a code from list_tasks.`);
     return found;
   }
   private dropTask(t: Task) {
@@ -1034,7 +1038,7 @@ export class Hub {
     this.store.removeTask(t);
     this.tell({ type: 'tasks', tasks: [...this.tasks.values()] });
   }
-  private task(project: string, name: string): Task {
+  task(project: string, name: string): Task {
     const t = this.tasks.get(taskId(project, name));
     if (!t) throw new NotPossible(`There is no task "${name}" in ${project || 'this project'}.`);
     return t;
@@ -1073,56 +1077,14 @@ export class Hub {
     });
     return name;
   }
-  /** Editing one card never overwrites changes to the other cards or their positions. */
-  saveSubtask(project: string, name: string, change: Partial<Omit<Subtask, 'number'>>): string {
-    const task = this.task(project, name), cards = task.subtasks ?? [];
-    const old = cards.find((c) => c.key === change.key);
-    if (change.key !== undefined && !old) throw new NotPossible('This subtask no longer exists.');
-    const title = (change.title ?? old?.title ?? '').replace(/\s+/g, ' ').trim();
-    if (!title) throw new NotPossible('A subtask needs a title.');
-    const key = old?.key ?? `subtask:${randomBytes(12).toString('hex')}`;
-    const deps = [...new Set(change.deps ?? old?.deps ?? [])];
-    const byKey = new Map(cards.map((c) => [c.key, c]));
-    const pending = [...deps], seen = new Set<string>();
-    while (pending.length) {
-      const id = pending.pop()!;
-      if (id === key) throw new NotPossible('These dependencies would create a cycle.');
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const before = byKey.get(id);
-      if (!before) throw new NotPossible('Choose a subtask from this task.');
-      pending.push(...before.deps);
-    }
-    const card: Subtask = {
-      key, number: old?.number ?? this.nextNumber({ project, task: name, subtask: '' }), title, deps,
-      about: (change.about ?? old?.about ?? '').trim(), state: change.state ?? old?.state ?? 'todo',
-    };
-    this.saveTask({ ...task, subtasks: old ? cards.map((c) => c === old ? card : c) : [...cards, card] });
-    return key;
-  }
-
-  removeSubtask(project: string, name: string, key: string) {
-    const task = this.task(project, name), cards = task.subtasks ?? [], gone = cards.find((c) => c.key === key);
-    if (!gone) throw new NotPossible('This subtask no longer exists.');
-    const subtasks = cards.filter((c) => c.key !== key).map((c) => ({ ...c, deps: c.deps.filter((id) => id !== key) }));
-    const at = this.layout.get(key);
-    this.saveTask({ ...task, subtasks, ...(!subtasks.length && at ? { x: at.x, y: at.y } : {}) });
-    this.unplace(key);
-    // Its first agent keeps the code, which is free now.
-    const kept = (x: { number: number }) => ({ subtask: '', number: x.number === 1 ? gone.number : 0 });
-    for (const s of this.workersOf(task).sort((a, b) => a.number - b.number)) if (s.subtask === key) this.keep({ ...s, ...kept(s) });
-    this.chain.subtaskRemoved(key, kept);
-  }
-
-  /** Only the task and its subtasks go. Its agents stay in the project, in the default task. */
+  /** The task goes, and what has not started in it. Agents that did stay in the project, in the default task. */
   removeTask(project: string, name: string) {
     const t = this.task(project, name);
     if (isDefault(t)) throw new NotPossible(`"${name}" is where agents go that have no other task, so it cannot be removed. You can rename it.`);
     for (const s of this.workersOf(t)) {
       this.unplace(s.key);
-      this.keep({ ...s, task: '', subtask: '', number: 0 });
+      this.keep({ ...s, task: '', number: 0 });
     }
-    for (const c of t.subtasks ?? []) this.unplace(c.key);
     this.chain.taskRemoved(project, name);
     this.dropTask(t);
   }
@@ -1192,8 +1154,7 @@ export class Hub {
   place(positions: Position[], tasks: Pick<Task, 'project' | 'name' | 'x' | 'y'>[] = [], fresh = false) {
     for (const { project, name, x, y } of tasks) { const t = this.tasks.get(taskId(project, name)); if (t) this.saveTask({ ...t, x: x!, y: y! }); }
     // Another page may still show a session that was just removed.
-    const subtasks = new Set([...this.tasks.values()].flatMap((t) => t.subtasks?.map((c) => c.key) ?? []));
-    const known = positions.filter((p) => (this.sessions.has(p.key) || this.chain.planned.has(p.key) || subtasks.has(p.key)) && !(fresh && this.layout.has(p.key)));
+    const known = positions.filter((p) => (this.sessions.has(p.key) || this.chain.planned.has(p.key)) && !(fresh && this.layout.has(p.key)));
     for (const p of known) this.layout.set(p.key, p);
     if (!known.length) return;
     this.store.place(known);

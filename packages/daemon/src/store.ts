@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { defaults, type Brief, type Settings } from './briefs.ts';
 import type { TaskRef } from './kanvas.ts';
 import type { Result } from './past.ts';
@@ -90,15 +91,20 @@ export const migrations = [
    UPDATE tasks SET x = round(x * 384 / 336 / 16) * 16, y = round(y * 192 / 240 / 16) * 16;`,
   // A project can be there before any agent is.
   `CREATE TABLE projects (name TEXT PRIMARY KEY, folder TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;`,
+  // Not used. The database has it since 28 December 2026, and an app that did not know of it would refuse to open that.
+  `ALTER TABLE sessions ADD COLUMN closed INTEGER NOT NULL DEFAULT 0;`,
 ];
 
-export interface Subtask {
+/** What subtasks were until 28 December 2026: notes in a task that nothing could start. See from-subtasks.ts. */
+export interface OldSubtask {
+  project: string;
+  task: string;
   key: string;
   number: number;
   title: string;
   about: string;
   state: 'todo' | 'doing' | 'review' | 'done';
-  /** Keys of other subtasks of the same task. */
+  /** Keys of others in the same task. */
   deps: string[];
 }
 
@@ -111,7 +117,6 @@ export interface Task {
   createdAt: number;
   /** What the codes of its work begin with. It stays when the task is renamed, because people have used it. */
   prefix: string;
-  subtasks?: Subtask[];
   /** Where an empty task is on the canvas. */
   x?: number;
   y?: number;
@@ -158,14 +163,17 @@ export interface Link {
 }
 
 /** An agent that has not been started. There is no process and no conversation yet. */
+/**
+ * An agent that has not started: a card that waits with its prompt. This is what a subtask is. When it starts,
+ * a session takes its place, with the same code, name, task and lines.
+ */
 export interface Planned {
   key: string;
   adapterId: string;
   cwd: string;
   project: string;
   task: string;
-  /** As in a session. It keeps both when it starts. */
-  subtask: string;
+  /** As in a session. It keeps it when it starts. */
   number: number;
   name: string;
   /** The name is only how the prompt begins. */
@@ -178,7 +186,7 @@ export interface Planned {
   /** Tell it what those before it said last. */
   passOn: boolean;
   createdAt: number;
-  /** The agent that planned it of its own accord. Empty for the user. */
+  /** The agent that wrote it. Empty for the user. */
   by: string;
   /**
    * `waiting`: for others. `ready`: for the user. `deciding`: the agent before it was
@@ -195,7 +203,7 @@ const isBusy = (s: Session) => s.connection === 'live' && s.attached && (s.execu
 function toRow(s: Session) {
   return {
     key: s.key, adapter_id: s.adapterId, native_id: s.nativeId, origin: s.origin, name: s.name, renamed: Number(s.renamed), stand_in: Number(s.standIn), project: s.project, cwd: s.cwd,
-    branch: s.branch, task: s.task, subtask: s.subtask, number: s.number, task_state: s.taskState, model: s.model, approvals: s.approvals, activity: s.activity, prompt: s.prompt, said: s.said, plan: JSON.stringify(s.plan),
+    branch: s.branch, task: s.task, number: s.number, task_state: s.taskState, model: s.model, approvals: s.approvals, activity: s.activity, prompt: s.prompt, said: s.said, plan: JSON.stringify(s.plan),
     last_turn: JSON.stringify(s.lastTurn), question: JSON.stringify(s.question), attached: Number(s.attached), busy: Number(isBusy(s)),
     created_at: s.createdAt, last_event_at: s.lastEventAt, started_by: s.startedBy, earlier: JSON.stringify(s.earlier),
   };
@@ -205,17 +213,19 @@ function toRow(s: Session) {
 function fromRow(r: any): Session {
   return {
     ...newSession(r.adapter_id, r.native_id, r.origin, r.created_at), key: r.key, earlier: JSON.parse(r.earlier),
-    name: r.name, renamed: !!r.renamed, standIn: !!r.stand_in, project: r.project, cwd: r.cwd, branch: r.branch, task: r.task, subtask: r.subtask, number: r.number, taskState: r.task_state, model: r.model,
+    name: r.name, renamed: !!r.renamed, standIn: !!r.stand_in, project: r.project, cwd: r.cwd, branch: r.branch, task: r.task, number: r.number, taskState: r.task_state, model: r.model,
     approvals: r.approvals, activity: r.activity, prompt: r.prompt, said: r.said, plan: JSON.parse(r.plan), lastTurn: JSON.parse(r.last_turn), question: JSON.parse(r.question), since: r.last_event_at, lastEventAt: r.last_event_at, startedBy: r.started_by,
   };
 }
 
 export class Store {
   private db: DatabaseSync;
+  private file: string;
   /** Last saved row per session, to skip writes that change nothing. */
   private saved = new Map<string, string>();
 
   constructor(file: string) {
+    this.file = file;
     this.db = new DatabaseSync(file);
     if (file !== ':memory:') fs.chmodSync(file, 0o600);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
@@ -234,17 +244,52 @@ export class Store {
       busy: rows.filter((r) => r.busy).map((r) => r.key as string),
       layout: this.db.prepare('SELECT * FROM layout').all().map((r: any): Position => ({ key: r.key, x: r.x, y: r.y })),
       links: this.db.prepare('SELECT * FROM links').all().map((r: any): Link => ({ from: r.from_key, to: r.to_key, kind: r.kind, ...(r.kind === 'then' ? { since: r.since, passOn: !!r.pass_on, ...(r.done_at ? { doneAt: r.done_at } : {}), ...(r.prompt ? { prompt: r.prompt } : {}), ...(r.released ? { released: true } : {}), ...(r.note ? { note: r.note } : {}), ...(r.error ? { error: r.error } : {}) } : {}) })),
-      planned: this.db.prepare('SELECT * FROM planned').all().map((r: any): Planned => ({ subtask: '', number: 0, ...JSON.parse(r.body), key: r.key })),
+      planned: this.db.prepare('SELECT * FROM planned').all().map((r: any): Planned => ({ number: 0, ...JSON.parse(r.body), key: r.key })),
       tickets: this.db.prepare('SELECT * FROM tickets').all().map((r: any) => ({ key: r.session_key as string, ticket: r.ticket as string })),
       boardTasks: this.db.prepare('SELECT * FROM board_tasks ORDER BY rowid').all().map((r: any) => ({ key: r.session_key as string, task: r.task_id ? { board: r.board, id: r.task_id } as TaskRef : null, named: r.named as string })),
       orchestrators: this.db.prepare('SELECT * FROM orchestrators').all().map((r: any) => ({ key: r.session_key as string, directs: r.directs as string, chat: !!r.chat, ticket: r.ticket as string })),
       briefs: this.db.prepare('SELECT * FROM briefs').all().map((r: any) => ({ subject: r.subject as string, brief: { body: JSON.parse(r.body), madeAt: r.made_at, by: r.made_by } as Brief })),
-      tasks: this.db.prepare('SELECT * FROM tasks').all().map((r: any): Task => ({ project: r.project, name: r.name, about: r.about, prefix: r.prefix, ...(r.subtasks === '[]' ? {} : { subtasks: JSON.parse(r.subtasks) }), createdAt: r.created_at, ...(r.x === null || r.y === null ? {} : { x: r.x, y: r.y }) })),
+      tasks: this.db.prepare('SELECT * FROM tasks').all().map((r: any): Task => ({ project: r.project, name: r.name, about: r.about, prefix: r.prefix, createdAt: r.created_at, ...(r.x === null || r.y === null ? {} : { x: r.x, y: r.y }) })),
       projects: this.db.prepare('SELECT * FROM projects ORDER BY created_at').all().map((r: any): Project => ({ name: r.name, folder: r.folder, createdAt: r.created_at })),
       devices: this.db.prepare('SELECT * FROM devices ORDER BY added_at').all().map((r: any): Device & { key: string } => ({ id: r.id, key: r.key, name: r.name, addedAt: r.added_at, seenAt: r.seen_at })),
       settings: { ...defaults, ...Object.fromEntries(this.db.prepare('SELECT * FROM settings').all().map((r: any) => [r.name, JSON.parse(r.value)])) } as Settings,
       inbox: items.map((r): InboxItem => ({ key: r.key, sessionKey: r.session_key, kind: r.kind, title: r.title, detail: r.detail, openedAt: r.opened_at })),
     };
+  }
+
+  /** Subtasks from before they were agents, with the sessions and the planned agents that were on them. */
+  oldSubtasks(): { subtasks: OldSubtask[]; on: Map<string, string> } {
+    const all = this.db.prepare("SELECT project, name, subtasks FROM tasks WHERE subtasks != '[]' ORDER BY created_at").all() as any[];
+    const on = this.db.prepare("SELECT key, subtask FROM sessions WHERE subtask != '' UNION ALL SELECT key, json_extract(body, '$.subtask') FROM planned WHERE json_extract(body, '$.subtask') != ''").all() as any[];
+    return { subtasks: all.flatMap((t) => JSON.parse(t.subtasks).map((c: any): OldSubtask => ({ ...c, project: t.project, task: t.name }))), on: new Map(on.map((r) => [r.key, r.subtask])) };
+  }
+  dropOldSubtasks() {
+    this.db.exec("UPDATE tasks SET subtasks = '[]'; UPDATE sessions SET subtask = ''; UPDATE planned SET body = json_remove(body, '$.subtask');");
+  }
+  /** Without touching whether it was being followed, which a session that was just read does not know. */
+  renumber(key: string, number: number) {
+    this.db.prepare('UPDATE sessions SET number = ? WHERE key = ?').run(number, key);
+  }
+  /** All that `f` writes is there afterwards, or nothing of it. */
+  atOnce(f: () => void) {
+    if (this.db.isTransaction) return f(); // part of a larger one
+    this.db.exec('BEGIN');
+    try {
+      f();
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+  /** A copy beside the database, as it is now. */
+  backUp(name: string) {
+    if (this.file === ':memory:') return;
+    const to = path.join(path.dirname(this.file), 'backups', `${name}.db`);
+    if (fs.existsSync(to)) return;
+    fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });
+    this.db.prepare('VACUUM INTO ?').run(to);
+    fs.chmodSync(to, 0o600);
   }
 
   saveSession(s: Session) {
@@ -280,9 +325,7 @@ export class Store {
   }
   place(all: Position[]) {
     const save = this.db.prepare('INSERT INTO layout VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET x = excluded.x, y = excluded.y');
-    this.db.exec('BEGIN');
-    for (const p of all) save.run(p.key, p.x, p.y);
-    this.db.exec('COMMIT');
+    this.atOnce(() => { for (const p of all) save.run(p.key, p.x, p.y); });
   }
   unplace(key: string) {
     this.db.prepare('DELETE FROM layout WHERE key = ?').run(key);
@@ -312,7 +355,7 @@ export class Store {
     this.db.prepare('INSERT INTO tickets VALUES (?, ?) ON CONFLICT(session_key) DO UPDATE SET ticket = excluded.ticket').run(key, ticket);
   }
   saveTask(t: Task) {
-    this.db.prepare('INSERT INTO tasks (project, name, about, prefix, subtasks, created_at, x, y) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project, name) DO UPDATE SET about = excluded.about, prefix = excluded.prefix, subtasks = excluded.subtasks, x = excluded.x, y = excluded.y').run(t.project, t.name, t.about, t.prefix, JSON.stringify(t.subtasks ?? []), t.createdAt, t.x ?? null, t.y ?? null);
+    this.db.prepare('INSERT INTO tasks (project, name, about, prefix, created_at, x, y) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project, name) DO UPDATE SET about = excluded.about, prefix = excluded.prefix, x = excluded.x, y = excluded.y').run(t.project, t.name, t.about, t.prefix, t.createdAt, t.x ?? null, t.y ?? null);
   }
   removeTask(t: Task) {
     this.db.prepare('DELETE FROM tasks WHERE project = ? AND name = ?').run(t.project, t.name);

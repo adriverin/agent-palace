@@ -15,40 +15,31 @@ async function boot(file = ':memory:') {
   await hub.start();
   const start = (o: object = {}) => hub.launch('fake', { cwd: dir, project: 'p', prompt: 'say x', ...o });
   const plan = (o: object = {}) => hub.chain.plan({ adapter: 'fake', cwd: dir, project: 'p', prompt: 'say y', starts: 'ok', ...o });
-  const code = (key: string) => hub.codeOf(hub.sessions.get(key) ?? hub.chain.planned.get(key)!), cards = (task: string) => hub.tasks.get(`p\n${task}`)!.subtasks ?? [];
-  return { store, hub, start, plan, code, cards, stop: async () => (await hub.stop(), store.close()) };
+  const code = (key: string) => hub.codeOf(hub.sessions.get(key) ?? hub.chain.planned.get(key)!);
+  return { store, hub, start, plan, code, stop: async () => (await hub.stop(), store.close()) };
 }
 
-test('subtasks and agents of a task share its numbers, and an agent on a subtask has the code of that', async () => {
-  const { hub, start, plan, code, cards, stop } = await boot();
+test('agents of a task are numbered in it, whether they have started or not', async () => {
+  const { hub, start, plan, code, stop } = await boot();
   hub.addTask('p', 'Upload to GitHub');
-  const readme = hub.saveSubtask('p', 'Upload to GitHub', { title: 'Write the readme' });
-  const alone = await start({ task: 'Upload to GitHub' }), later = plan({ task: 'upload to github' });
-  hub.saveSubtask('p', 'Upload to GitHub', { title: 'Tag the release' });
-  const on = await start({ task: 'Upload to GitHub', subtask: readme }), second = await start({ task: 'Upload to GitHub', subtask: 'utg-01' }), loose = await start(), other = await start({ project: 'q' });
-  assert.deepEqual([alone, later, on, second, loose, other].map(code), ['UTG-02', 'UTG-03', 'UTG-01', 'UTG-01.2', 'G-01', 'G-01']);
-  assert.deepEqual(cards('Upload to GitHub').map((c) => c.number), [1, 4]);
-  assert.deepEqual([hub.sessions.get(on)!.name, hub.sessions.get(alone)!.name], ['Write the readme', 'say x'], 'named after its subtask');
-  await assert.rejects(start({ task: 'Upload to GitHub', subtask: 'UTG-09' }), /There is no subtask "UTG-09"/);
-  await assert.rejects(start({ subtask: readme }), /Say which task/);
-  assert.equal(hub.sessions.size, 5, 'nothing was started for those');
+  const readme = plan({ task: 'Upload to GitHub', name: 'Write the readme' }), alone = await start({ task: 'Upload to GitHub' }), later = plan({ task: 'upload to github' }), loose = await start(), other = await start({ project: 'q' });
+  assert.deepEqual([readme, alone, later, loose, other].map(code), ['UTG-01', 'UTG-02', 'UTG-03', 'G-01', 'G-01']);
+  const on = await hub.chain.start(readme);
+  assert.deepEqual([code(on), hub.sessions.get(on)!.name], ['UTG-01', 'Write the readme'], 'the card stays the same one');
+  for (const [given, key] of [['utg-02', alone], [' UTG-03 ', later], [on.slice(-8), on], [later, later]] as const) assert.equal(hub.cardNamed('p', given).key, key);
+  for (const given of ['UTG-09', 'x', '', 'G-02']) assert.throws(() => hub.cardNamed('p', given), /There is no subtask or agent/);
   await stop();
 });
 
 test('a code stays as long as the agent stays where it is, and says where it belongs once it moves', async () => {
   const file = path.join(dir, 'moves.db'), one = await boot(file), { hub, start, code } = one;
-  hub.addTask('p', 'Places');
-  const map = hub.saveSubtask('p', 'Places', { title: 'Draw the map' }), a = await start({ task: 'Places' }), b = await start({ task: 'Places' });
+  const a = await start({ task: 'Places' }), b = await start({ task: 'Places' });
   hub.editTask('p', 'Places', 'Cities');
   hub.edit(a, { name: 'Renamed', taskState: 'done' });
-  assert.deepEqual([a, b].map(code), ['PL-02', 'PL-03'], 'also when the task has another name now');
-  hub.edit(b, { subtask: map });
-  assert.equal(code(b), 'PL-01');
+  assert.deepEqual([a, b].map(code), ['PL-01', 'PL-02'], 'also when the task has another name now');
   await one.stop();
   const two = await boot(file);
-  assert.deepEqual([a, b].map(two.code), ['PL-02', 'PL-01']);
-  two.hub.removeSubtask('p', 'Cities', map);
-  assert.deepEqual([two.code(b), two.hub.sessions.get(b)!.subtask], ['PL-01', ''], 'the number is free, so it can keep it');
+  assert.deepEqual([a, b].map(two.code), ['PL-01', 'PL-02']);
   two.hub.edit(b, { task: '' });
   assert.equal(two.code(b), 'G-01');
   two.hub.edit(a, { project: 'q' });
@@ -60,7 +51,7 @@ test('a code stays as long as the agent stays where it is, and says where it bel
 test('a planned agent has its code from the beginning, and keeps it when it starts', async () => {
   const { hub, start, plan, code, stop } = await boot();
   hub.addTask('p', 'Release');
-  const check = hub.saveSubtask('p', 'Release', { title: 'Check it' }), a = plan({ task: 'Release' }), b = plan({ task: 'Release', subtask: check }), c = plan();
+  const b = plan({ task: 'Release', name: 'Check it' }), a = plan({ task: 'Release' }), c = plan();
   await start({ task: 'Release' });
   assert.deepEqual([a, b, c].map(code), ['RL-02', 'RL-01', 'G-01']);
   assert.deepEqual([a, b].map((k) => hub.chain.planned.get(k)!.name), ['say y', 'Check it']);
@@ -90,10 +81,10 @@ test('upgrade: what is there already gets its codes in the order it came about',
   row.run('fake/path', 'path', '/var/folders/x/Screenshot.png', 0, '', '', 'something else', 1);
   row.run('fake/lead', 'lead', 'Lead', 1, dir, '', '', 1);
   db.exec("INSERT INTO orchestrators VALUES ('fake/lead', 'p', 't')");
-  db.prepare("INSERT INTO tasks (project, name, created_at, subtasks) VALUES ('p', 'Ship it', 1, ?)").run(JSON.stringify([{ key: 'subtask:1', number: 3, title: 'Test', about: '', state: 'todo', deps: [] }]));
+  db.exec("INSERT INTO tasks (project, name, created_at) VALUES ('p', 'Ship it', 1)");
   db.close();
   const { hub, code, stop } = await boot(file);
-  assert.deepEqual(['fake/early', 'fake/late', 'fake/loose', 'fake/lead'].map(code), ['SI-04', 'SI-05', 'G-01', ''], 'subtasks keep the numbers that people have seen');
+  assert.deepEqual(['fake/early', 'fake/late', 'fake/loose', 'fake/lead'].map(code), ['SI-01', 'SI-02', 'G-01', '']);
   assert.deepEqual(['late', 'early', 'loose', 'planned', 'path'].map((k) => hub.sessions.get(`fake/${k}`)!.standIn), [true, false, false, true, true], 'only a name that is how a prompt begins');
   assert.deepEqual([hub.sessions.get('fake/lead')!.directs, hub.sessions.get('fake/lead')!.chat], ['p', false]);
   await stop();
@@ -112,7 +103,7 @@ test('work that was given no task goes to the default one of its project, which 
   assert.equal(code(a), 'G-01', 'it is there already');
   const d = plan({ task: 'Release' });
   hub.removeTask('p', 'Release');
-  assert.deepEqual([c, d].map((k) => [of(k), code(k)]), [['Odds and ends', 'G-03'], ['Odds and ends', 'G-04']]);
+  assert.deepEqual([of(c), code(c), hub.chain.planned.has(d)], ['Odds and ends', 'G-03', false], 'what has not started goes with its task');
   hub.edit(a, { project: 'q' });
   assert.deepEqual([of(a), code(a), names()], ['General', 'G-01', ['Odds and ends']]);
   hub.addTask('r', 'general');

@@ -12,7 +12,9 @@ const most = 3;
 export function whenStarts(hub: Hub, p: Planned): string {
   if (p.state === 'starting') return 'is starting';
   if (p.state === 'failed') return `could not start: ${p.error}`;
-  const open = hub.chain.before(p.key).map((l) => l.from).filter((key) => { const s = hub.sessions.get(key); return !s || finishedAt(s) === null; });
+  const before = hub.chain.before(p.key);
+  if (!before.length) return 'when the user presses Start on its card, or an orchestrator starts it';
+  const open = before.map((l) => l.from).filter((key) => { const s = hub.sessions.get(key); return !s || finishedAt(s) === null; });
   const others = open.length ? `once ${open.map((k) => hub.chain.nameOf(k)).join(' and ')} ${open.length === 1 ? 'has' : 'have'} finished` : '';
   if (p.starts === 'ok') return `when the user agrees${others ? `, ${others}` : ''}`;
   return [p.starts === 'agent' ? 'if you start it' : 'by itself', others].filter(Boolean).join(', ');
@@ -48,9 +50,10 @@ export class Helper {
     return { after_you: this.following().map((f) => this.view(f.planned)) };
   }
 
-  /** Lets one start that is planned after it. Not at once: this agent still has its answer to finish. */
-  start({ id, note }: { id?: string; note?: string }) {
-    const all = this.following(), hits = id ? all.filter((f) => shortId(f.planned.key) === id || f.planned.name.toLowerCase() === id.toLowerCase()) : all;
+  /** Lets one start that is planned after it. Not at once: this agent still has its answer to finish. Any other subtask of the project starts now. */
+  async start({ id, note }: { id?: string; note?: string }) {
+    const all = this.following(), hits = id ? all.filter((f) => shortId(f.planned.key) === id || f.planned.name.toLowerCase() === id.toLowerCase() || this.hub.codeOf(f.planned) === id.trim().toUpperCase()) : all;
+    if (id && !hits.length) return this.startOther(id);
     if (!all.length) throw new NotPossible('Nothing is planned after you. If the user wants another agent, use start_agent.');
     if (hits.length !== 1) throw new NotPossible(`Say which one: ${all.map((f) => `"${f.planned.name}" (${shortId(f.planned.key)})`).join(', ')}.`);
     const { link, planned } = hits[0]!;
@@ -59,15 +62,31 @@ export class Helper {
     return { name: planned.name, starts: now.starts === 'ok' ? 'when the user agrees. Tell them that it can go' : whenStarts(this.hub, now).replace('by itself', 'as soon as you have finished your answer') };
   }
 
+  private async startOther(id: string) {
+    const s = this.me(), p = this.hub.chain.planned.get(this.hub.cardNamed(s.project, id).key);
+    if (!p) throw new NotPossible(`${id} has started already.`);
+    if (s.startedBy) throw new NotPossible('You were started by an agent yourself, so only the user can start this one. Tell them that it can go.');
+    if (p.starts === 'ok' && this.hub.chain.before(p.key).length) throw new NotPossible('The user wants to decide when this one starts. Tell them that it can go.');
+    if (this.busy() >= most) throw new NotPossible(this.full());
+    await this.hub.chain.start(p.key);
+    return { name: p.name, starts: 'now. It works at the same time as you, so do not change the same files' };
+  }
+  /** Agents at work because of it, or about to be: they wait for one that has started. A subtask that it only wrote does not count. */
+  private busy(): number {
+    const { sessions, chain } = this.hub;
+    return [...sessions.values()].filter((x) => x.startedBy === this.self && x.connection === 'live' && x.execution !== 'idle').length + [...chain.planned.values()].filter((p) => p.by === this.self && chain.before(p.key).some((l) => sessions.has(l.from))).length;
+  }
+  private full = () => `${this.busy()} agents already work or wait because of you. That is the limit: all of them use the user's plan.`;
+
   /** One that nobody planned. An agent that was itself started this way can only propose, so that a chain never grows without the user. */
-  async create(o: { prompt: string; name?: string; agent?: string; model?: string; task?: string; subtask?: string; note?: string; now?: boolean }) {
-    const s = this.me(), mine = [...this.hub.sessions.values()].filter((x) => x.startedBy === s.key && x.connection === 'live' && x.execution !== 'idle').length + [...this.hub.chain.planned.values()].filter((p) => p.by === s.key).length;
-    if (mine >= most) throw new NotPossible(`${mine} agents already work or wait because of you. That is the limit: all of them use the user's plan.`);
+  async create(o: { prompt: string; name?: string; agent?: string; model?: string; task?: string; note?: string; now?: boolean }) {
+    const s = this.me();
+    if (this.busy() >= most) throw new NotPossible(this.full());
     const adapter = o.agent ?? s.adapterId, asks = s.approvals === 'user' && this.hub.canAsk(adapter), propose = s.startedBy !== '';
     const key = this.hub.chain.plan({
       adapter, prompt: o.prompt, cwd: s.cwd, project: s.project, task: o.task ?? s.task, after: [s.key], starts: propose ? 'ok' : 'itself',
       // Never with more rights than this one has.
-      approvals: asks ? 'ask' : 'native', ...(o.subtask ? { subtask: o.subtask } : {}), ...(o.name ? { name: o.name } : {}), ...(o.model ? { model: o.model } : {}),
+      approvals: asks ? 'ask' : 'native', ...(o.name ? { name: o.name } : {}), ...(o.model ? { model: o.model } : {}),
     }, s.key);
     this.hub.chain.release(this.hub.links.get(`${s.key} ${key}`)!, o.note?.trim() ?? '');
     if (propose) return { planned: true, id: shortId(key), starts: 'when the user agrees, because you were started by an agent yourself. Tell the user what you propose' };

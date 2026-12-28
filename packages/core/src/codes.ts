@@ -32,30 +32,22 @@ interface Group {
   project: string;
   name: string;
   prefix?: string;
-  subtasks?: { key: string; number: number }[];
 }
-/** An agent, also one that is only planned. */
+/** An agent, also one that has not started. */
 interface Work {
   project: string;
   task: string;
-  /** Key of the subtask that it does. It has the code of that. */
-  subtask?: string;
-  /** Among the agents of its subtask, else among all that is in its task. */
+  /** Among all that is in its task. */
   number?: number;
 }
-
-/** Of a task's own part, such as UTG-02. Empty where nothing gave it a prefix yet. */
-export const subtaskCode = (task: Pick<Group, 'prefix'>, card: { number: number }): string => (task.prefix ? id(task.prefix, card.number) : '');
 
 /** The name of the task that someone chose for it. Empty in the default one, whose name says nothing about the work. */
 export const chosenTask = (w: Pick<Work, 'project' | 'task'>, tasks: Iterable<Group>): string => ([...tasks].some((t) => isDefault(t) && t.project === w.project && t.name === w.task) ? '' : w.task);
 
-/** What an agent is called for short. A second agent on the same subtask is UTG-02.2. */
+/** What an agent is called for short, such as UTG-02. Empty where nothing gave its task a prefix yet. */
 export function codeOf(w: Work, tasks: Iterable<Group>): string {
   if (!w.number) return '';
   if (!w.task) return id(defaultPrefix, w.number);
   const task = [...tasks].find((t) => t.project === w.project && t.name === w.task);
-  if (!task?.prefix) return '';
-  const card = w.subtask ? task.subtasks?.find((c) => c.key === w.subtask) : undefined;
-  return card ? `${subtaskCode(task, card)}${w.number > 1 ? `.${w.number}` : ''}` : id(task.prefix, w.number);
+  return task?.prefix ? id(task.prefix, w.number) : '';
 }

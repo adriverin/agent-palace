@@ -16,19 +16,20 @@ try {
   // --- codes ---
   await check('codes: subtasks and agents share the numbers of their task, and the board has its own', async () => {
     hub.addTask('shop', 'Rework the checkout', { about: 'Guests can order without an account' });
-    const form = hub.saveSubtask('shop', 'Rework the checkout', { title: 'Design the delivery form' });
-    hub.saveSubtask('shop', 'Rework the checkout', { title: 'Connect the payment provider', about: 'Cards first.', deps: [form] });
-    const on = async (prompt: string, subtask?: string) => hub.launch('claude', { cwd: shop, prompt, task: 'Rework the checkout', ...(subtask ? { subtask } : {}) });
-    const made = [await on('say The form is drawn.', form), await on('say I checked it.', form), await on('say The texts are listed.')];
+    const write = (name: string, prompt: string, after: string[] = []) => hub.chain.plan({ adapter: 'claude', cwd: shop, task: 'Rework the checkout', name, prompt, after, starts: 'ok' });
+    const form = write('Design the delivery form', 'say The form is drawn.');
+    write('Connect the payment provider', 'Cards first.', [form]);
+    const on = (prompt: string) => hub.launch('claude', { cwd: shop, prompt, task: 'Rework the checkout' });
+    const made = [await hub.chain.start(form), await on('say I checked it.'), await on('say The texts are listed.')];
     const codes = made.map((k) => hub.codeOf(hub.sessions.get(k)!));
-    if (codes.join() !== 'RTC-01,RTC-01.2,RTC-03') throw new Error(codes.join());
+    if (codes.join() !== 'RTC-01,RTC-03,RTC-04') throw new Error(codes.join());
     await show('shop');
     for (const c of codes) await seen(board.locator('.react-flow__node-card').getByText(c, { exact: true }));
     await seen(node('Run the full test suite').getByText('TEST-1', { exact: true }));
     await seen(board.getByText('RTC-02', { exact: true }));
   });
   await check('codes: one finds an agent by its code', async () => {
-    await page.getByLabel('Search agents and tasks').fill('rtc-01.2');
+    await page.getByLabel('Search agents and tasks').fill('rtc-03');
     await page.waitForTimeout(300);
     const left = await board.locator('.react-flow__node-card').count();
     await page.getByLabel('Search agents and tasks').fill('');

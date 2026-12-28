@@ -1,0 +1,153 @@
+// An agent that has not started: its card, and the conversation that is ready to begin.
+// Its description is its prompt. Sending that starts it, and the same card goes on as the agent.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Planned } from '@acc/daemon/hub';
+import { Code, Editable, IconButton, Problem, useAction, useActs, useCode, useNow, useStore } from './bits.tsx';
+import { useCommands } from './commands.tsx';
+import { connection, here } from './connection.ts';
+import { Part } from './details.tsx';
+import { draftOf, setDraft } from './drafts.ts';
+import { icons, Kind } from './icons.tsx';
+import { shortly } from './limits.tsx';
+import { ModelOptions, useModels } from './models.tsx';
+import { agentName, before, plannedRule, plannedStatus } from './model.ts';
+import { WaitsFor } from './next.tsx';
+
+/** Its outline is broken as long as there is no agent behind it. */
+export function PlannedCard({ planned: p, selected }: { planned: Planned; selected: boolean }) {
+  const state = useStore(), { open } = useActs();
+  const { run, busy, error } = useAction();
+  const { tone, label } = plannedStatus(p, state.links, state), line = error || p.error, code = useCode()(p), told = p.prompt.trim() === p.name;
+  const waits = before(p.key, state.links).length > 0, start = p.state === 'failed' ? 'Try again' : waits && p.state === 'waiting' ? 'Start now' : 'Start';
+  return (
+    <article className={`tile planned ${tone === 'idle' ? '' : tone}`} aria-label={p.name}>
+      <button className={`card ${told ? 'brief' : ''}`} aria-pressed={selected} title="Open it to read, change and send its prompt" onClick={() => open(p.key)}>
+        <span className="head">
+          <Kind id={p.adapterId} size={36} />
+          <span className="who"><span className="state"><Code>{code}</Code><span className={`status ${tone}`}><span>{label}</span></span></span><span className="name">{p.name}</span></span>
+        </span>
+        {!told && <span className="goal">{p.prompt}</span>}
+        {line && <span className="news problem">{line}</span>}
+        <span className="meta"><span>{agentName(p.adapterId)}</span>{p.state !== 'starting' && waits && <span>{plannedRule(p, state.links, state)}</span>}</span>
+      </button>
+      {p.state !== 'starting' && <span className="acts"><button className="start" aria-label={`${start}: ${p.name}`} title={waits && p.state === 'waiting' ? 'Sends its prompt now, without waiting' : 'Sends its prompt'} disabled={busy} onClick={() => void run(() => connection.call('start_planned', { key: p.key }))}>{icons.play}{start}</button></span>}
+    </article>
+  );
+}
+
+/** Like the panel of an agent. There is no conversation yet, so it says when that begins. */
+export function PlannedPanel({ planned: p, onClose, children }: { planned: Planned; onClose: () => void; /** What changes its width. */ children?: ReactNode }) {
+  const state = useStore(), { tasks, links, adapters, sessions } = state, code = useCode()(p), { tone, label } = plannedStatus(p, links, state);
+  const { run, busy, error } = useAction(), [removing, setRemoving] = useState(false);
+  const change = (what: object) => connection.call('replan', { key: p.key, ...what }), set = (what: object) => void run(() => change(what));
+  const after = before(p.key, links).map((l) => l.from), canAsk = adapters.find((a) => a.id === p.adapterId)?.canAsk ?? true, by = p.by && (sessions.get(p.by)?.session.name || 'an agent');
+  return (
+    <aside className="panel planned" aria-label={p.name}>
+      {children}
+      <header>
+        <div className="row head">
+          <IconButton className="back" label="Back" onClick={onClose}>{icons.back}</IconButton>
+          <Kind id={p.adapterId} size={40} />
+          <span className="who">
+            <Editable label="Name" className="title" value={p.name} placeholder="Untitled" onSave={(name) => change({ name })} />
+            <span className="state"><Code>{code}</Code><span className={`status ${tone}`}><span>{label}</span></span></span>
+          </span>
+          <IconButton className="close" label="Close" title="Close (Esc)" onClick={onClose}>{icons.close}</IconButton>
+        </div>
+      </header>
+      <div className="details" tabIndex={0} role="group" aria-label="Before it starts">
+        <Problem>{error || p.error}</Problem>
+        <Part title="When it starts">
+          {!after.length && <p>When you send its prompt below, or press Start on its card. An orchestrator can start it, too.</p>}
+          <WaitsFor self={p.key} project={p.project} task={p.task} after={after} starts={p.starts} passOn={p.passOn} disabled={busy}
+            onAdd={(from) => void run(() => connection.call('then', { from, to: p.key, now: true }))} onRemove={(from) => void run(() => connection.call('unlink', { from, to: p.key }))}
+            onStarts={(starts) => set({ starts })} onPassOn={(passOn) => set({ passOn })} />
+        </Part>
+        <Part title="This agent">
+          <dl>
+            <dt>Task</dt><dd><Editable label="Task" value={p.task} placeholder="General" choices={tasks.filter((t) => t.project === p.project).map((t) => t.name)} onSave={(task) => change({ task })} /></dd>
+            <dt>Folder</dt><dd><Editable label="Folder" value={p.cwd} placeholder="~/Desktop/my-project" onSave={(cwd) => change({ cwd })} /></dd>
+            <dt>Permissions</dt><dd>{canAsk ? (
+              <span className="segments" role="group" aria-label="Permissions">
+                <button aria-pressed={p.approvals !== 'ask'} disabled={busy} onClick={() => set({ approvals: 'native' })}>As in {agentName(p.adapterId)} itself</button>
+                <button aria-pressed={p.approvals === 'ask'} disabled={busy} onClick={() => set({ approvals: 'ask' })}>Ask me</button>
+              </span>
+            ) : `As in ${agentName(p.adapterId)} itself`}</dd>
+            {by && <><dt>Written by</dt><dd>{by}</dd></>}
+          </dl>
+          <div className="buttons small">
+            <button disabled={busy} onClick={() => { if (!removing) return setRemoving(true); void run(async () => { await connection.call('unplan', { key: p.key }); onClose(); }); }}>{removing ? 'Really remove it' : 'Remove this card'}</button>
+            {removing && <button onClick={() => setRemoving(false)}>Keep it</button>}
+          </div>
+        </Part>
+      </div>
+      <FirstPrompt key={p.key} planned={p} />
+    </aside>
+  );
+}
+
+/** What is typed is kept with the card after this long. */
+const pause = 600;
+
+/** The description, ready to be sent. Often it is a long text, so here Enter makes a new line: sending half of it could not be undone. */
+function FirstPrompt({ planned: p }: { planned: Planned }) {
+  const { adapters, link } = useStore(), now = useNow(), models = useModels({ adapter: p.adapterId });
+  const { run, busy, error } = useAction(), saving = useAction();
+  const [text, setText] = useState(() => draftOf(p.key) || p.prompt), field = useRef<HTMLTextAreaElement>(null);
+  const commands = useCommands({ of: { adapter: p.adapterId, cwd: p.cwd }, text, setText, field });
+  /** What the card said when the two were last the same. */
+  const kept = useRef(p.prompt), changed = text.trim() !== '' && text.trim() !== p.prompt;
+  const latest = useRef({ text, changed });
+  latest.current = { text, changed };
+  // Someone else can change the card, such as an agent or a phone. What is being typed here goes before that.
+  useEffect(() => {
+    if (text.trim() === kept.current) setText(p.prompt);
+    kept.current = p.prompt;
+  }, [p.prompt]);
+  // If it starts by itself just now, what was not kept yet moves on to its conversation.
+  useEffect(() => setDraft(p.key, changed ? text : ''), [p.key, text, changed]);
+  const save = () => { if (latest.current.changed) void saving.run(() => connection.call('replan', { key: p.key, prompt: latest.current.text })); };
+  useEffect(() => {
+    if (!changed) return;
+    const wait = setTimeout(save, pause);
+    return () => clearTimeout(wait);
+  }, [text, changed]);
+  useEffect(() => () => { if (latest.current.changed) void connection.call('replan', { key: p.key, prompt: latest.current.text }).catch(() => {}); }, [p.key]);
+  useEffect(() => { if (field.current) { field.current.style.height = 'auto'; field.current.style.height = `${Math.min(field.current.scrollHeight + 2, innerHeight * 0.42)}px`; } }, [text]);
+
+  const off = busy || link !== 'online' || p.state === 'starting' || !text.trim();
+  const send = async () => {
+    if (off) return;
+    setDraft(p.key, '');
+    if (!await run(() => connection.call('start_planned', { key: p.key, prompt: text }))) setDraft(p.key, changed ? text : '');
+  };
+  const setAgent = (adapter: string) => {
+    const of = (id: string) => adapters.find((a) => a.id === id), same = of(adapter)?.provider === of(p.adapterId)?.provider && of(adapter)?.provider !== 'acp';
+    // Accounts of one provider have the same models. For another agent the name means nothing.
+    void run(() => connection.call('replan', { key: p.key, adapter, ...(same ? {} : { model: '' }), ...(p.approvals === 'ask' && !of(adapter)?.canAsk ? { approvals: 'native' } : {}) }));
+  };
+  return (
+    <form className="composer first" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      {commands.items}
+      <textarea ref={field} rows={4} aria-label="Prompt" {...commands.props} placeholder="What should it do?" value={text} onChange={(e) => setText(e.target.value)} onBlur={save}
+        onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
+      <div className="row">
+        <p className="why">This is its description and its first prompt. Changes are kept. Sending it{here && ' (⌘↩)'} starts the agent.</p>
+        <span className="lists">
+          <select aria-label="Agent" value={p.adapterId} disabled={busy} onChange={(e) => setAgent(e.target.value)}>
+            {adapters.filter((a) => a.health.ok || a.id === p.adapterId).map((a) => <option key={a.id} value={a.id}>{[agentName(a.id), a.health.ok ? shortly(a.usage, now) : 'not available'].filter(Boolean).join(' · ')}</option>)}
+          </select>
+          {(!!models?.length || p.model) && (
+            <select aria-label="Model" value={p.model} disabled={busy} onChange={(e) => void run(() => connection.call('replan', { key: p.key, model: e.target.value }))}>
+              <option value="">Its default model</option>
+              {p.model && !models?.some((m) => m.id === p.model) && <option value={p.model}>{p.model}</option>}
+              <ModelOptions all={models ?? []} />
+            </select>
+          )}
+        </span>
+        <button className="primary" disabled={off}>{p.state === 'starting' || busy ? 'Starting' : 'Send and start'}</button>
+      </div>
+      <Problem>{error || saving.error}</Problem>
+    </form>
+  );
+}

@@ -5,6 +5,7 @@ import { connection, here } from './connection.ts';
 import { LeadSheet, PastConversations, SettingsSheet, TaskSheet, wantsNotice } from './dialogs.tsx';
 import { Dock } from './dock.tsx';
 import { Door } from './door.tsx';
+import { moveDraft } from './drafts.ts';
 import { Guide } from './guide.tsx';
 import { Hub, icons } from './icons.tsx';
 import { Inbox } from './inbox.tsx';
@@ -16,14 +17,14 @@ import { NewProject } from './new-project.tsx';
 import { ThenSheet } from './next.tsx';
 import { PhoneSheet } from './phone.tsx';
 import { Panel, type Tab } from './panel.tsx';
+import { PlannedPanel } from './planned.tsx';
 import { Projects, ProjectTitle } from './projects.tsx';
 import { useWidth } from './resize.tsx';
-import { SubtaskSheet } from './subtasks.tsx';
 import { Stage, type View } from './stage.tsx';
 
 /** What the column at the side shows. */
 type Part = 'projects' | 'notifications';
-type Sheet = { kind: 'launch'; where?: Where } | { kind: 'plan'; key: string } | { kind: 'then'; from: string; to: string } | { kind: 'task'; project: string; name?: string; onCreated?: (name: string) => void } | { kind: 'subtask'; project: string; name: string; id?: string } | { kind: 'lead'; directs?: string; prompt?: string } | { kind: 'project'; name?: string } | { kind: 'past' } | { kind: 'settings' } | { kind: 'phone' } | { kind: 'guide' };
+type Sheet = { kind: 'launch'; where?: Where } | { kind: 'then'; from: string; to: string } | { kind: 'task'; project: string; name?: string; onCreated?: (name: string) => void } | { kind: 'lead'; directs?: string; prompt?: string } | { kind: 'project'; name?: string } | { kind: 'past' } | { kind: 'settings' } | { kind: 'phone' } | { kind: 'guide' };
 
 export function App() {
   const state = useStore();
@@ -56,7 +57,7 @@ export function App() {
     setTo((t) => (t && chatScope(t) !== null ? null : t));
   }, [move]);
   const open = useCallback((key: string | null, show: Tab = 'conversation', aside = false) => {
-    const i = key ? connection.getState().sessions.get(key) : undefined, s = i?.session, at = now.current.project;
+    const { sessions, planned } = connection.getState(), i = key ? sessions.get(key) : undefined, later = key ? planned.get(key) : undefined, s = i?.session, at = now.current.project;
     if (s?.chat && !aside) {
       setTo([chatTarget(s.directs ?? '')]);
       setTalk(true);
@@ -65,7 +66,7 @@ export function App() {
     // It is at one place or the other. Else the first Escape would close the one that cannot be seen.
     if (s?.chat) setTalk(false);
     // The canvas follows to the project of the agent, but never away from all projects.
-    move({ project: at !== null && i && isWorker(i) ? projectOf(i.session) : at, agent: key });
+    move({ project: at === null ? at : i && isWorker(i) ? projectOf(i.session) : later ? projectOf(later) : at, agent: key });
     setTab(show);
   }, [move]);
   const acts = useMemo((): Acts => ({
@@ -78,10 +79,8 @@ export function App() {
       if (where && connection.getState().older) delete where.after;
       setSheet({ kind: 'launch', ...(where ? { where } : name !== null ? { where: { project: storedProject(name) } } : {}) });
     },
-    plan: (key) => setSheet({ kind: 'plan', key }),
     then: (ends) => setSheet({ kind: 'then', ...ends }),
     lead: (o) => setSheet({ kind: 'lead', ...(now.current.project ? { directs: storedProject(now.current.project) } : {}), ...o }),
-    subtask: (of) => setSheet({ kind: 'subtask', ...of }),
     task: (of) => setSheet({ kind: 'task', ...of }),
     project: (name) => setSheet({ kind: 'project', ...(name ? { name } : {}) }),
   }), [open, go]);
@@ -108,6 +107,15 @@ export function App() {
       n.onclick = () => (window.focus(), open(i.sessionKey), n.close());
     };
   }, [open]);
+  // A card that is open stays open when its agent starts.
+  useEffect(() => {
+    connection.onBecame = (from, to) => {
+      moveDraft(from, to);
+      if (now.current.agent !== from) return;
+      move({ project: now.current.project, agent: to });
+      setTab('conversation');
+    };
+  }, [move]);
   // The keyboard of a phone covers the page instead of making it smaller.
   useEffect(() => {
     const v = window.visualViewport;
@@ -119,7 +127,7 @@ export function App() {
   }, [small, state.link === 'locked']);
 
   if (state.link === 'locked') return <Door />;
-  const item = selected ? state.sessions.get(selected) : undefined, away = state.link !== 'online', done = () => setSheet(null);
+  const item = selected ? state.sessions.get(selected) : undefined, card = selected && !item ? state.planned.get(selected) : undefined, opened = !!(item || card), away = state.link !== 'online', done = () => setSheet(null);
   // Until someone is chosen, a message is about what is in view. An orchestrator for that gets it, if there is one.
   const scope = storedProject(project ?? ''), directs = (i: Item) => i.session.directs === scope || !i.session.directs || !state.supportsChat;
   const lead = [...state.sessions.values()].filter((i) => isLead(i) && directs(i) && i.session.taskState !== 'done').sort((a, b) => b.session.lastEventAt - a.session.lastEventAt)[0];
@@ -130,12 +138,11 @@ export function App() {
   // On a phone, what needs the user is on the first page, and each project has its own.
   const inbox = small && project === null && waiting + results.length > 0, side = !small && !shut;
   // The column lies over a canvas, which has room to spare, but stands beside a list.
-  const over = !small && project !== null && view === 'canvas' && !(narrow && item);
-  const planned = sheet?.kind === 'plan' ? state.planned.get(sheet.key) : undefined;
+  const over = !small && project !== null && view === 'canvas' && !(narrow && opened);
   return (
     <Clock>
       <ActsContext value={acts}>
-        <div ref={app} className={`app ${item ? 'with-panel' : ''} ${side && !over ? '' : 'wide'} ${over ? 'over' : ''} ${width.set ? 'sized' : ''}`}>
+        <div ref={app} className={`app ${opened ? 'with-panel' : ''} ${side && !over ? '' : 'wide'} ${over ? 'over' : ''} ${width.set ? 'sized' : ''}`}>
           <header className="topbar">
             {!small && <IconButton className={shut && waiting ? 'waits' : ''} label={shut ? `Show projects and notifications${waiting ? `, ${waiting} waiting for you` : ''}` : 'Hide projects and notifications'} title={`${shut ? 'Show' : 'Hide'} projects and notifications (⌘B)`} aria-expanded={!shut} onClick={() => setShut(!shut)}>{icons.side}{shut && waiting > 0 && <span className="badge-count">{waiting}</span>}</IconButton>}
             <h1 title="Control Centre"><Hub size={24} /><span className="hidden">Control Centre</span></h1>
@@ -150,7 +157,7 @@ export function App() {
             <button className="primary" aria-label="New agent" disabled={away} onClick={() => acts.launch()}>{icons.plus}<span>New agent</span></button>
           </header>
           {state.link === 'offline' && <p className="banner" role="alert">{here ? <>Not connected to the background process. What you see may be out of date. Trying again; if it was stopped, run <code>npm start</code>.</> : 'Not connected to your Mac. Trying again. It has to be awake, and this device on the same network or, like the Mac, connected to Tailscale.'}</p>}
-          {state.supportsSubtasks === false && !state.older && !away && <p className="banner calm" role="status">Restart Control Centre with <code>npm start</code> to enable subtasks.</p>}
+          {state.startsSubtasks === false && !state.older && !away && <p className="banner calm" role="status">There is a new version. Subtasks can be seen and started once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>.</p>}
           {state.older && !away && <p className="banner calm" role="status">There is a new version. Agents can be planned once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>. Everything else works as before.</p>}
           <main inert={state.link === 'offline'}>
             {side && (
@@ -164,19 +171,18 @@ export function App() {
               </div>
             )}
             {inbox && <Inbox />}
-            {small && project === null && !item && <Limits />}
-            {!(narrow && item) && (
+            {small && project === null && !opened && <Limits />}
+            {!(narrow && opened) && (
               <div className="middle">
                 <Stage project={project} view={view} {...(small ? {} : { onView: choose, bar })} covered={side} selected={selected} />
                 {state.sessions.size + state.projects.length > 0 && <Dock to={receivers.length ? receivers : usual} onTo={setTo} focus={focus} scope={scope} talk={talk} onTalk={setTalk} aside={selected} />}
               </div>
             )}
             {item && <Panel key={item.session.key} item={item} tab={tab} onTab={setTab} onClose={() => open(null)}>{!small && (!narrow || side) && width.handle}</Panel>}
+            {card && <PlannedPanel key={card.key} planned={card} onClose={() => open(null)}>{!small && (!narrow || side) && width.handle}</PlannedPanel>}
           </main>
           {sheet?.kind === 'launch' && <Launch {...(sheet.where ? { where: sheet.where } : {})} onClose={done} />}
-          {planned && <Launch key={planned.key} planned={planned} onClose={done} />}
           {sheet?.kind === 'then' && <ThenSheet from={sheet.from} to={sheet.to} onClose={done} />}
-          {sheet?.kind === 'subtask' && <SubtaskSheet {...sheet} onClose={done} />}
           {sheet?.kind === 'task' && <TaskSheet project={sheet.project} name={sheet.name ?? ''} onCreated={sheet.onCreated} onClose={done} />}
           {sheet?.kind === 'lead' && <LeadSheet directs={sheet.directs ?? ''} prompt={sheet.prompt ?? ''} onClose={done} />}
           {sheet?.kind === 'project' && <NewProject {...(sheet.name ? { name: sheet.name } : {})} onClose={done} />}

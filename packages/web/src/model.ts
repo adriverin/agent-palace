@@ -1,9 +1,9 @@
 // What to show and in which order. No React and no network, so it can be tested.
 import type { Command, InboxItem, ModelChoice, Session, Usage } from '@acc/core';
-import { codeOf, isDefault, subtaskCode } from '@acc/core/codes';
-import { finishedAt } from '@acc/core/finished';
+import { codeOf, isDefault } from '@acc/core/codes';
+import { finishedAt, stageOf, type Stage } from '@acc/core/finished';
 import { usedUp } from '@acc/core/limits';
-import type { Abilities, AgentBrief, Board, BoardTask, Brief, Link, Planned, Project, ProjectBrief, Subtask, Task, TaskRef } from '@acc/daemon/hub';
+import type { Abilities, AgentBrief, Board, BoardTask, Brief, Link, Planned, Project, ProjectBrief, Task, TaskRef } from '@acc/daemon/hub';
 
 export type Briefs = Map<string, Brief>;
 
@@ -117,8 +117,6 @@ export const isChat = (i: Item) => !!i.session.chat;
 
 /** What an agent or a planned one is called for short: the task on its Kanvas board, or the code that the daemon counted out. */
 export const shortName = (of: Session | Planned, { tasks, boards, boardTasks }: { tasks: Task[]; boards: Map<string, Board>; boardTasks: Map<string, TaskRef> }): string => onBoard(of.key, boards, boardTasks)?.task.id ?? codeOf(of, tasks);
-/** Of a subtask. The number alone if the app behind this page is older. */
-export const subtaskName = (task: { prefix?: string }, card: Subtask): string => subtaskCode(task, card) || `#${card.number}`;
 
 /** By project, in an order that does not move while agents work. */
 export function groups(items: Item[]): { project: string; items: Item[] }[] {
@@ -136,21 +134,39 @@ export interface TaskGroup {
   prefix: string;
   /** What the user wrote about it. */
   about: string;
-  subtasks: Subtask[];
   items: Item[];
-  /** Those that start later. */
+  /** Those that have not started. */
   planned: Planned[];
+}
+/** Terminals that were closed elsewhere are history, not part of a task's work. */
+const counts = (s: Session) => s.connection !== 'stored' || s.origin === 'app';
+/** The work on one task: every agent and every card that has not started, whatever is filtered. `project` as it is stored. */
+export function workOn(project: string, name: string, sessions: Iterable<Item>, planned: Iterable<Planned>): { items: Item[]; planned: Planned[]; done: number; total: number } {
+  const items = [...sessions].filter((i) => isWorker(i) && i.session.project === project && i.session.task === name && counts(i.session)), later = [...planned].filter((p) => p.project === project && p.task === name);
+  return { items, planned: later, done: items.filter((i) => bucket(i.session) === 'done').length, total: items.length + later.length };
+}
+/** The column of an agent. One that was marked as done but is at work again is not done yet. */
+export const columnOf = (s: Session): Stage => { const at = stageOf(s); return at === 'done' && busy(s) ? 'doing' : at; };
+/** What dropping a card on another column does, or null if that is not for the user to say: apart from "done", the column follows from the agent. */
+export function moveTo(from: Stage, to: Stage, isPlan: boolean): 'start' | 'done' | 'reopen' | null {
+  if (from === to) return null;
+  if (isPlan) return to === 'doing' ? 'start' : null;
+  return to === 'done' ? 'done' : from === 'done' && to === 'review' ? 'reopen' : null;
+}
+/** Cards in the order of their numbers, so that each stays where it is when its agent starts. In the default task, which only grows, the newest come first. */
+export function inOrder(g: Pick<TaskGroup, 'items' | 'planned' | 'rest' | 'name'>): (Item | Planned)[] {
+  const all: (Item | Planned)[] = [...g.items, ...g.planned], number = (x: Item | Planned) => ('session' in x ? x.session : x).number;
+  return g.rest || !g.name ? all : all.map((x, i) => ({ x, i })).sort((a, b) => number(a.x) - number(b.x) || a.i - b.i).map(({ x }) => x);
 }
 /** The agents of a project by task, oldest task first and the default one last. `all`: also tasks that nobody works on, unless they are done. */
 export function byTask(project: string, items: Item[], tasks: Task[], sessions: Iterable<Item>, all: boolean, plans: Planned[] = [], query = ''): TaskGroup[] {
   const later = plans.filter((p) => projectOf(p) === project).sort((a, b) => a.createdAt - b.createdAt);
   const own = items.filter((i) => isWorker(i) && projectOf(i.session) === project), everyone = [...sessions].filter((i) => isWorker(i) && projectOf(i.session) === project);
   const open = (name: string) => { const on = everyone.filter((i) => i.session.task === name); return !on.length || on.some((i) => i.session.taskState !== 'done'); };
-  const named = tasks.filter((t) => projectOf(t) === project).sort((a, b) => Number(isDefault(a)) - Number(isDefault(b)) || a.createdAt - b.createdAt || a.name.localeCompare(b.name)).map((t) => ({ name: t.name, ...(isDefault(t) ? { rest: true } : {}), prefix: t.prefix ?? '', about: t.about ?? '', subtasks: t.subtasks ?? [], items: own.filter((i) => i.session.task === t.name), planned: later.filter((p) => p.task === t.name) }));
-  const known = new Set(named.map((g) => g.name)), loose = { name: '', prefix: '', about: '', subtasks: [], items: own.filter((i) => !known.has(i.session.task)), planned: later.filter((p) => !known.has(p.task)) };
-  // An outstanding subtask keeps its parent visible after the agents finish. Nobody made the default one on purpose, so by itself it is nothing to show.
-  const showTask = (g: TaskGroup) => ((!g.rest && open(g.name)) || g.subtasks.some((c) => c.state !== 'done'))
-    && (!query || matches(query, g.name, g.about, ...g.subtasks.flatMap((c) => [subtaskName(g, c), c.title, c.about])));
+  const named = tasks.filter((t) => projectOf(t) === project).sort((a, b) => Number(isDefault(a)) - Number(isDefault(b)) || a.createdAt - b.createdAt || a.name.localeCompare(b.name)).map((t) => ({ name: t.name, ...(isDefault(t) ? { rest: true } : {}), prefix: t.prefix ?? '', about: t.about ?? '', items: own.filter((i) => i.session.task === t.name), planned: later.filter((p) => p.task === t.name) }));
+  const known = new Set(named.map((g) => g.name)), loose = { name: '', prefix: '', about: '', items: own.filter((i) => !known.has(i.session.task)), planned: later.filter((p) => !known.has(p.task)) };
+  // Nobody made the default one on purpose, so by itself it is nothing to show.
+  const showTask = (g: TaskGroup) => !g.rest && open(g.name) && (!query || matches(query, g.name, g.about));
   return [...named.filter((g) => g.items.length || g.planned.length || (all && showTask(g))), ...(loose.items.length || loose.planned.length ? [loose] : [])]
     .map((g) => ({ ...g, items: g.items.sort((a, b) => b.session.createdAt - a.session.createdAt || a.session.key.localeCompare(b.session.key)) }));
 }
@@ -465,8 +481,9 @@ export function plannedStatus(p: Planned, links: Link[], ends: Pick<Ends, 'sessi
     case 'failed': return { tone: 'fail', label: 'Could not start' };
     case 'deciding': return { tone: 'idle', label: `${asked} decides` };
     case 'declined': return { tone: 'idle', label: `${asked} did not start it` };
-    case 'ready': return before(p.key, links).length ? { tone: 'need', label: 'Can start' } : { tone: 'idle', label: 'Starts when you say so' };
+    case 'ready': if (before(p.key, links).length) return { tone: 'need', label: 'Can start' };
   }
+  if (!before(p.key, links).length) return { tone: 'idle', label: 'Not started' };
   const open = before(p.key, links).flatMap((l) => { const e = endOf(l.from, ends); return e && !met(l, e) ? [e] : []; }), held = open.filter((e) => e.state === 'held'), rests = open.length > 0 && open.every((e) => e.state === 'finished');
   return { tone: 'idle', label: held.length ? `Held up by ${both(held.map((e) => e.name))}` : rests ? `Waits for more from ${both(open.map((e) => e.name))}` : open.length ? `Waits for ${both(open.map((e) => e.name))}` : 'Starts next' };
 }

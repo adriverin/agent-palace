@@ -10,9 +10,10 @@ import { readPassed, readSigned } from '@acc/core';
 import { FakeAdapter, FakeProvider } from '@acc/core/testing';
 import { loops, shortId, taskKey } from '../src/chain.ts';
 import type { Control } from '../src/control.ts';
-import type { Helper } from '../src/helper.ts';
+import { Helper } from '../src/helper.ts';
 import { Client, Hub, serve, Store, type Change } from '../src/index.ts';
-import { migrations } from '../src/store.ts';
+import { migrations, type Planned } from '../src/store.ts';
+import { maxWritten } from '../src/task-tools.ts';
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'acc-chain-')));
 const shop = path.join(dir, 'shop'), info = path.join(dir, 'daemon.json');
@@ -154,7 +155,7 @@ test('the agent before it can decide: it is asked once, and starts it with a not
   await settle();
   assert.deepEqual([planned(b)!.state, (await said(a)).length], ['declined', 3], 'not asked again');
   await hub.send(a, 'hang');
-  assert.match(helper.start({ note: 'Two tests fail in cart.ts' }).starts, /as soon as you have finished your answer/);
+  assert.match((await helper.start({ note: 'Two tests fail in cart.ts' })).starts, /as soon as you have finished your answer/);
   await settle();
   assert.equal(session('Fix'), undefined, 'the first one still writes its answer');
   finish(a, 'Started it. Anything else?');
@@ -203,15 +204,15 @@ test('an agent plans one of its own: after its answer, in its folder, with no mo
 test('an agent cannot start what the user wants to decide, or what is not after it', async () => {
   const { hub, plan, planned, finish, session, equipped } = await boot();
   const { key: a, helper } = await equipped('Build', 'hang'), other = await equipped('Other', 'hang');
-  assert.throws(() => helper.start({}), /Nothing is planned after you/);
+  await assert.rejects(helper.start({}), /Nothing is planned after you/);
   const b = plan('Ship', [a], { starts: 'ok' });
-  assert.throws(() => other.helper.start({ id: shortId(b) }), /Nothing is planned after you/);
-  assert.match(helper.start({ note: 'v2 is built' }).starts, /when the user agrees/);
+  await assert.rejects(other.helper.start({ id: shortId(b) }), /user wants to decide/);
+  assert.match((await helper.start({ note: 'v2 is built' })).starts, /when the user agrees/);
   finish(a);
   await settle();
   assert.deepEqual([planned(b)!.state, session('Ship')], ['ready', undefined]);
   plan('Tell', [a]);
-  assert.throws(() => helper.start({}), /Say which one: "Ship" \(\w+\), "Tell"/);
+  await assert.rejects(helper.start({}), /Say which one: "Ship" \(\w+\), "Tell"/);
   hub.set({ handOver: false });
   assert.throws(() => helper.list(), /switched this off/);
   assert.equal(hub.can(hub.sessions.get(a)!).startNext, false);
@@ -297,14 +298,17 @@ test('taking a line away never starts anything by itself', async () => {
 
 test('a line to one that stands ready: it starts after the other, but never at once', async () => {
   const { hub, start, plan, planned, session, finish } = await boot();
-  const a = await start('A', 'hang'), b = await start('B', 'say ok'), c = plan('C', [], { starts: 'ok' }), d = plan('D', [], { starts: 'ok' });
+  const a = await start('A', 'hang'), b = await start('B', 'say ok'), c = plan('C', []), d = plan('D', []), e = plan('E', [], { starts: 'ok' });
+  await settle();
+  assert.deepEqual([planned(c)!.state, hub.sessions.size], ['ready', 2], 'with nothing before it, it stands there until someone starts it');
   hub.chain.then(a, c, { now: true });
   hub.chain.then(b, d, { now: true });
+  hub.chain.then(a, e, { now: true });
   await settle();
   assert.deepEqual([planned(c)!.starts, planned(d)!.starts, planned(d)!.state], ['itself', 'ok', 'ready'], 'B had finished already');
   finish(a);
   await settle();
-  assert.deepEqual([!!session('C'), !!session('D')], [true, false]);
+  assert.deepEqual([!!session('C'), !!session('D'), planned(e)!.starts, planned(e)!.state], [true, false, 'ok', 'ready'], 'what the user chose stays');
 });
 
 test('a plan can be changed, and one that could not start can be started again', async () => {
@@ -323,6 +327,9 @@ test('a plan can be changed, and one that could not start can be started again',
   await settle();
   assert.deepEqual([planned(c)!.state, planned(c)!.error, items(hub)], ['failed', 'Not logged in.', ['“C2” could not start']]);
   adapter.launch = launch;
+  hub.chain.replan(c, { prompt: 'say newer', model: 'big' });
+  await settle();
+  assert.deepEqual([planned(c)!.state, planned(c)!.error, planned(c)!.prompt], ['failed', 'Not logged in.', 'say newer'], 'other words do not start it');
   await hub.chain.start(c);
   assert.deepEqual([!!session('C2'), items(hub)], [true, []]);
 });
@@ -359,6 +366,51 @@ test('an orchestrator plans agents after others', async () => {
   assert.ok(session('D'));
 });
 
+test('a subtask runs with its description as the prompt, and what comes after it follows as it was set', async () => {
+  const { hub, start, session, said } = await boot(), planner = await start('Planner', 'say planned'), { tasks } = new Helper(hub, planner);
+  hub.addTask('shop', 'Film');
+  const add = (title: string, o: object = {}) => tasks.subtask(undefined, 'Film', { title, about: `say ${title} is done`, ...o });
+  add('Research'), add('Story', { after: ['FL-01'] }), add('Sound', { after: ['FL-02'], starts: 'ok' }), add('Cut', { after: ['FL-02'], starts: 'agent' });
+  await settle(60);
+  assert.equal(hub.sessions.size, 1, 'nobody has begun it');
+  const key = hub.cardNamed('shop', 'FL-01').key;
+  await hub.chain.start(key);
+  await settle(200);
+  assert.deepEqual(['Research', 'Story', 'Sound'].map((n) => session(n)?.said), ['Research is done', 'Story is done', undefined]);
+  assert.deepEqual(readSigned((await said(session('Research')!.key))[0]!), { as: 'agent', by: 'Planner', text: 'say Research is done' }, 'an agent wrote it, and it says so');
+  const sound = hub.cardNamed('shop', 'FL-03'), cut = hub.cardNamed('shop', 'FL-04');
+  assert.deepEqual([(sound as any).state, (cut as any).starts], ['ready', 'agent'], 'one asks the user, the other leaves it to the agent before it');
+  // What the user has seen, changed and sent is theirs.
+  await hub.chain.start(sound.key, ' say My own words. ');
+  await settle(40);
+  assert.deepEqual([readPassed((await said(session('Sound')!.key))[0]!).text, session('Sound')!.startedBy, hub.codeOf(session('Sound')!)], ['say My own words.', '', 'FL-03']);
+  await assert.rejects(hub.chain.start(cut.key, '  '), /prompt is empty/);
+});
+
+test('writing a subtask never starts one, and only who may start agents can let it follow on something under way', async () => {
+  const { hub, start, finish } = await boot(), a = await start('A', 'hang'), worker = await start('Planner', 'say x'), helper = new Helper(hub, worker), planned = (code: string) => hub.cardNamed('shop', code) as Planned;
+  hub.addTask('shop', 'Film');
+  const add = (o: object) => helper.tasks.subtask(undefined, 'Film', { title: 'T', about: 'say t', ...o });
+  add({ after: [a] });
+  hub.set({ handOver: false });
+  add({ after: [a] });
+  hub.set({ handOver: true });
+  add({ after: [worker] });
+  assert.deepEqual(['FL-01', 'FL-02', 'FL-03'].map((c) => planned(c).starts), ['itself', 'ok', 'ok'], 'it may; it may not; and that one has finished already, so it would run at once');
+  await settle(60);
+  assert.equal(hub.sessions.size, 2);
+  finish(a);
+  await settle(100);
+  assert.deepEqual([hub.sessions.size, planned('FL-02').state], [3, 'ready']);
+  // Another subtask starts when the user asks an agent for it, but not one that the user wants to decide about.
+  add({ title: 'Free' });
+  assert.match((await helper.start({ id: 'fl-04' })).starts, /^now/);
+  await assert.rejects(helper.start({ id: 'FL-02' }), /user wants to decide/);
+  await assert.rejects(helper.start({ id: 'FL-04' }), /has started already/);
+  for (let i = 0; i < maxWritten - 2; i++) add({});
+  assert.throws(() => add({}), /have not started yet/);
+});
+
 test('mcp: the tools of an ordinary agent, and its key opens nothing else', async () => {
   const { hub, adapter, start, plan } = await boot(), server = await serve(hub, { port: 0, token: 'secret' });
   open.push(() => server.close());
@@ -382,7 +434,7 @@ test('mcp: the tools of an ordinary agent, and its key opens nothing else', asyn
   c.close();
 });
 
-test('mcp: an agent can structure its current project without starting anyone or editing existing cards', async () => {
+test('mcp: an agent can structure its current project without starting anyone', async () => {
   const { hub, adapter, start, changes } = await boot(), server = await serve(hub, { port: 0, token: 'secret' });
   open.push(() => server.close());
   server.ready();
@@ -400,31 +452,31 @@ test('mcp: an agent can structure its current project without starting anyone or
     return JSON.parse(r.content[0].text);
   };
   hub.addTask('site', 'Release');
-  const other = hub.saveSubtask('site', 'Release', { title: 'Private' });
-  assert.deepEqual(await call('list_tasks'), { projects: ['shop'], current_task: 'Research', your_code: 'RS-01', tasks: [{ project: 'shop', task: 'Research', prefix: 'RS', description: 'Background for the release', subtasks: [] }] });
+  hub.chain.plan({ adapter: 'fake', cwd: dir, project: 'site', task: 'Release', name: 'Private', prompt: 'x' });
+  const known = await call('list_tasks');
+  assert.deepEqual([known.projects, known.current_task, known.your_code, known.agents_to_choose_from], [['shop'], 'Research', 'RS-01', ['fake', 'codex']]);
+  assert.deepEqual(known.tasks.map((t: any) => [t.task, t.prefix, t.description, t.subtasks.map((c: any) => [c.code, c.status])]), [['Research', 'RS', 'Background for the release', [['RS-01', 'doing']]]]);
   for (const method of ['list_tasks', 'create_task', 'create_subtask']) {
     await assert.rejects(call(method, { project: 'site', task: 'Release', title: 'Wrong project' }), /Choose a project/);
   }
   assert.deepEqual(await call('create_task', { task: '  Release ', description: ' Ship v2 ' }), { project: 'shop', task: 'Release' });
   await assert.rejects(call('create_task', { task: 'release' }), /already/);
-  const add = (args = {}) => call('create_subtask', { task: 'release', title: 'Test', ...args });
+  const add = (args = {}) => call('create_subtask', { task: 'release', title: 'Test', description: 'say tested', ...args });
   await assert.rejects(add({ task: 'Unknown' }), /no task/);
   await assert.rejects(add({ title: '  ' }), /needs a title/);
-  await assert.rejects(add({ blocked_by: [other] }), /There is no subtask/);
+  await assert.rejects(add({ blocked_by: ['RL-07'] }), /There is no subtask or agent "RL-07"/);
   await assert.rejects(add({ blocked_by: 'bad' }), /list of texts/);
-  await assert.rejects(add({ status: 'invalid' }), /must be one of/);
-  const build = await add({ title: 'Build', description: 'Compile v2', status: 'doing' });
-  assert.equal(build.code, 'RL-01');
-  const check = await add({ key: build.id, blocked_by: ['rl-01'] });
-  assert.deepEqual((await call('list_tasks')).tasks[1], {
-    project: 'shop', task: 'Release', prefix: 'RL', description: 'Ship v2', subtasks: [
-      { id: build.id, code: 'RL-01', title: 'Build', description: 'Compile v2', status: 'doing', blocked_by: [] },
-      { id: check.id, code: 'RL-02', title: 'Test', description: '', status: 'todo', blocked_by: [build.id] },
-    ],
-  });
-  assert.notEqual(build.id, check.id);
-  assert.ok(changes.some((c) => c.type === 'tasks' && c.tasks.some((t) => t.subtasks?.some((s) => s.key === check.id))));
-  assert.deepEqual([hub.sessions.size, hub.chain.planned.size, hub.sessions.get(a)!.task], [1, 0, 'Research']);
+  await assert.rejects(add({ starts: 'soon' }), /must be one of/);
+  await assert.rejects(add({ agent: 'nobody' }), /no agent provider/);
+  const build = await add({ title: 'Build', description: 'say built' }), check = await add({ blocked_by: ['rl-01'], starts: 'ask_user' });
+  assert.deepEqual([build.code, build.starts, check.starts], ['RL-01', 'when the user presses Start on its card, or an orchestrator starts it', 'when the user agrees, once Build has finished']);
+  assert.deepEqual((await call('list_tasks')).tasks[1].subtasks, [
+    { id: build.id, code: 'RL-01', title: 'Build', status: 'todo', agent: 'fake', description: 'say built', blocked_by: [], starts: build.starts },
+    { id: check.id, code: 'RL-02', title: 'Test', status: 'todo', agent: 'fake', description: 'say tested', blocked_by: ['RL-01'], starts: 'when the user agrees, once Build has finished' },
+  ]);
+  assert.ok(changes.some((c) => c.type === 'planned' && c.planned.name === 'Test'));
+  await settle(40);
+  assert.deepEqual([hub.sessions.size, hub.chain.planned.size, hub.sessions.get(a)!.task], [1, 3, 'Research'], 'nothing has started');
   hub.edit(a, { project: 'site' });
   const moved = await call('list_tasks');
   assert.deepEqual(moved.projects, ['site']);

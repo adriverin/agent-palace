@@ -6,24 +6,23 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { isDefault } from '@acc/core/codes';
-import type { Planned, Subtask } from '@acc/daemon/hub';
+import type { Planned } from '@acc/daemon/hub';
 import { Problem, useActs, useAction, useStore } from './bits.tsx';
 import { Card } from './card.tsx';
 import { connection } from './connection.ts';
 import { icons } from './icons.tsx';
 import { area, arrange, cardSize, dropCard, dropGroup, dropNew, frame, grid, groupAt, nearestCard, roam, smallest, type Point, type Spot } from './layout.ts';
 import { dependencies, isPlanned, projectOf, storedProject, taskKey, type Item, type TaskGroup } from './model.ts';
-import { PlannedCard } from './next.tsx';
-import { AddSubtask, SubtaskCard } from './subtasks.tsx';
+import { PlannedCard } from './planned.tsx';
+import { AddSubtask } from './subtasks.tsx';
 import { TaskHead } from './overview.tsx';
 
 type CardNode = Node<{ item: Item; selected: boolean }, 'card'>;
-type SubtaskNode = Node<{ project: string; group: TaskGroup; card: Subtask }, 'subtask'>;
-type PlanNode = Node<{ planned: Planned }, 'plan'>;
+type PlanNode = Node<{ planned: Planned; selected: boolean }, 'plan'>;
 /** `over`: a card would go in here if it was dropped now. */
 type FrameNode = Node<{ project: string; group: TaskGroup; over: boolean }, 'frame'>;
 /** `needs` and `needed` come from a Kanvas board: the second task waits for the first one, or did. */
-type AnyNode = CardNode | PlanNode | FrameNode | SubtaskNode;
+type AnyNode = CardNode | PlanNode | FrameNode;
 /** `then`: it starts something, or `went`: it did. `stuck`: it was time, but it did not work. */
 type LinkEdge = Edge<{ kind: 'copy' | 'link' | 'lead' | 'needs' | 'needed' | 'then' | 'went' | 'stuck'; onRemove: (id: string) => void; /** For a line that carries a prompt. */ onChange?: () => void }, 'link'>;
 const labels = { copy: 'copy', link: '', lead: '', needs: 'waits', needed: '', then: 'then', went: '', stuck: 'did not work' };
@@ -39,19 +38,12 @@ const nodeTypes = {
       <From of={data.item.session.key} project={data.item.session.project} task={data.item.session.task} name={data.item.session.name || 'Untitled'} />
     </>
   ),
-  subtask: ({ data }: NodeProps<SubtaskNode>) => (
-    <>
-      <Handle type="target" position={Position.Left} isConnectable={false} className="dependency-anchor" />
-      <SubtaskCard {...data} />
-      <Handle type="source" position={Position.Right} isConnectable={false} className="dependency-anchor" />
-    </>
-  ),
-  plan: ({ data: { planned: p } }: NodeProps<PlanNode>) => <><Into /><PlannedCard planned={p} /><From of={p.key} project={p.project} task={p.task} name={p.name} /></>,
+  plan: ({ data: { planned: p, selected } }: NodeProps<PlanNode>) => <><Into /><PlannedCard planned={p} selected={selected} /><From of={p.key} project={p.project} task={p.task} name={p.name} /></>,
   frame: ({ data: { project, group } }: NodeProps<FrameNode>) => (
     <>
       <TaskHead project={project} group={group} />
-      {group.about && group.subtasks.length > 0 && <p className="lane-goal" title={group.about}>{group.about}</p>}
-      {!group.subtasks.length && !group.items.length && !group.planned.length && <Room project={project} task={group.name} about={group.about} />}
+      {group.about && group.items.length + group.planned.length > 0 && <p className="lane-goal" title={group.about}>{group.about}</p>}
+      {!group.items.length && !group.planned.length && <Room project={project} task={group.name} about={group.about} />}
       {!group.rest && <From of={taskKey(storedProject(project), group.name)} project={storedProject(project)} name={group.name} />}
     </>
   ),
@@ -153,10 +145,7 @@ function Board({ project, groups, leads, complete, selected, covered }: Props) {
   const spot = (key: string, group: string): Spot => { const l = links.findLast((x) => x.kind === 'then' && x.to === key && groupOf.get(x.from) === group); return { key, group, ...(l ? { after: l.from } : {}) }; };
   const spots: Spot[] = [
     ...framed.flatMap((g): Spot[] => {
-      const cards = [
-        ...g.subtasks.map((c) => ({ key: c.key, group: g.name, after: c.deps.at(-1) })),
-        ...g.items.map((i) => spot(i.session.key, g.name)), ...g.planned.map((p) => spot(p.key, g.name)),
-      ];
+      const cards = [...g.items.map((i) => spot(i.session.key, g.name)), ...g.planned.map((p) => spot(p.key, g.name))];
       return cards.length ? cards : [{ key: frameId(g.name), group: g.name, empty: true }];
     }),
     ...loose.map((i) => spot(i.session.key, '')), ...later.map((p) => spot(p.key, '')),
@@ -170,12 +159,11 @@ function Board({ project, groups, leads, complete, selected, covered }: Props) {
     return { id: key, ...(parent ? { parentId: parent } : {}), position: { x: p.x - origin.x, y: p.y - origin.y }, zIndex: 1, width: cardSize.w, height: cardSize.h, selectable: false, deletable: false };
   };
   const card = (item: Item, origin: Point, parent?: string): CardNode => ({ ...node(item.session.key, origin, parent), type: 'card', data: { item, selected: item.session.key === selected } });
-  const plan = (p: Planned, origin: Point, parent?: string): PlanNode => ({ ...node(p.key, origin, parent), type: 'plan', data: { planned: p } });
+  const plan = (p: Planned, origin: Point, parent?: string): PlanNode => ({ ...node(p.key, origin, parent), type: 'plan', data: { planned: p, selected: p.key === selected } });
   const frames = framed.map((group) => ({ group, ...frame(all.filter((c) => c.group === group.name)) }));
   const wanted = [
     ...frames.flatMap(({ group, ...f }): AnyNode[] => [
       { id: frameId(group.name), type: 'frame', position: { x: f.x, y: f.y }, width: f.w, height: f.h, data: { project, group, over: over === group.name }, dragHandle: '.task-head', selectable: false, deletable: false, className: `frame ${over === group.name ? 'over' : ''}` },
-      ...group.subtasks.map((card): SubtaskNode => ({ ...node(card.key, f, frameId(group.name)), type: 'subtask', data: { project, group, card } })),
       ...group.items.map((i) => card(i, f, frameId(group.name))),
       ...group.planned.map((p) => plan(p, f, frameId(group.name))),
     ]),
@@ -213,7 +201,7 @@ function Board({ project, groups, leads, complete, selected, covered }: Props) {
     if (n.type !== 'frame') {
       const now = all.find((c) => c.key === n.id);
       if (!now) return sync(); // it left while it was dragged
-      const group = n.type === 'subtask' ? now.group : taskAt(n), to = dropCard(n.id, snap(absolute(n)), all, group);
+      const group = taskAt(n), to = dropCard(n.id, snap(absolute(n)), all, group);
       ok = group === now.group ? await place([{ ...now, ...to }]) : await run(() => connection.call('edit', { key: n.id, task: group === rest ? '' : group, at: to }));
       if (ok && group === rest && group !== now.group) show(to); // its frame can be far from where the card was let go
     } else {
@@ -237,10 +225,7 @@ function Board({ project, groups, leads, complete, selected, covered }: Props) {
   // --- links ---
   const remove = (id: string) => { const l = links.find((x) => `${x.from} ${x.to}` === id); if (l) void run(() => connection.call('unlink', { from: l.from, to: l.to })); };
   const arrow = (kind: keyof typeof colours) => ({ type: MarkerType.ArrowClosed, width: 17, height: 17, markerUnits: 'userSpaceOnUse', color: colours[kind] });
-  const prerequisites = framed.flatMap((group) => group.subtasks.flatMap((card) => card.deps.map((from) => ({
-    from, to: card.key, met: group.subtasks.find((other) => other.key === from)?.state === 'done',
-  }))));
-  const needs = [...prerequisites, ...dependencies(new Set(at.keys()), boards, boardTasks)].map((d): LinkEdge => ({ id: `needs ${d.from} ${d.to}`, source: d.from, target: d.to, type: 'link', selectable: false, deletable: false, interactionWidth: 0, data: { kind: d.met ? 'needed' : 'needs', onRemove: () => {} }, markerEnd: arrow(d.met ? 'needed' : 'needs') }));
+  const needs = dependencies(new Set(at.keys()), boards, boardTasks).map((d): LinkEdge => ({ id: `needs ${d.from} ${d.to}`, source: d.from, target: d.to, type: 'link', selectable: false, deletable: false, interactionWidth: 0, data: { kind: d.met ? 'needed' : 'needs', onRemove: () => {} }, markerEnd: arrow(d.met ? 'needed' : 'needs') }));
   /** What a line begins or ends at here: a card, or the frame of a task. */
   const nodeOf = (key: string) => (at.has(key) ? key : framed.find((g) => taskKey(storedProject(project), g.name) === key) ? frameId(key.slice(key.indexOf('\n') + 1)) : null);
   const lines = [...needs, ...links.flatMap((l): LinkEdge[] => {
@@ -285,13 +270,6 @@ function Board({ project, groups, leads, complete, selected, covered }: Props) {
     if (complete) for (const g of fresh) names.current.add(g.name);
     if (complete && fresh.length === 1) reveal(all.find((c) => c.group === fresh[0]!.name)!.key);
   }, [shown, complete, width]);
-  const subtaskKeys = framed.flatMap((group) => group.subtasks.map((c) => c.key));
-  const previous = useRef(new Set(subtaskKeys));
-  useEffect(() => {
-    const fresh = subtaskKeys.filter((key) => !previous.current.has(key));
-    previous.current = new Set(subtaskKeys);
-    if (complete && fresh.length === 1) reveal(fresh[0]!);
-  }, [shown, complete]);
   // So can an agent that was just planned.
   const plans = useRef(new Set(planned.keys()));
   useEffect(() => {

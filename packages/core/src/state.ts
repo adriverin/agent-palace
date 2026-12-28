@@ -30,9 +30,7 @@ export interface Session {
   cwd: string;
   branch: string;
   task: string;
-  /** Key of the subtask it does, or empty. */
-  subtask: string;
-  /** Counts within its subtask, its task or, without one, its project. 0 as long as it has none. See codes.ts. */
+  /** Counts within its task or, without one, its project. 0 as long as it has none. See codes.ts. */
   number: number;
   taskState: TaskState;
   model: string;
@@ -77,7 +75,7 @@ export const sessionKey = (adapterId: string, nativeId: string) => `${adapterId}
 export function newSession(adapterId: string, nativeId: string, origin: Session['origin'], now: number): Session {
   return {
     key: sessionKey(adapterId, nativeId), adapterId, nativeId, earlier: [], origin,
-    name: '', renamed: false, standIn: false, project: '', cwd: '', branch: '', task: '', subtask: '', number: 0, taskState: 'active', model: '', approvals: 'unknown', createdAt: now,
+    name: '', renamed: false, standIn: false, project: '', cwd: '', branch: '', task: '', number: 0, taskState: 'active', model: '', approvals: 'unknown', createdAt: now,
     connection: 'stored', connectionNote: '', attached: false, execution: 'unknown', evidence: 'observed', since: now, sinceExact: false, lastEventAt: now,
     activity: '', prompt: '', said: '', plan: [], directs: null, chat: false, startedBy: '', requests: [], lastTurn: null, question: null, reported: 'unknown',
   };

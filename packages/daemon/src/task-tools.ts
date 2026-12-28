@@ -1,8 +1,25 @@
-import { chosenTask, isDefault, NotPossible, subtaskCode } from '@acc/core';
-import type { Hub, Subtask } from './hub.ts';
+import { chosenTask, isDefault, NotPossible, stageOf, type Session } from '@acc/core';
+import { shortId } from './chain.ts';
+import { whenStarts } from './helper.ts';
+import type { Hub, Planned } from './hub.ts';
+
+/** Agents that have not started yet and that one agent may have written. All of them would use the user's plan. */
+export const maxWritten = 30;
+export const written = (hub: Hub, by: string) => [...hub.chain.planned.values()].filter((p) => p.by === by).length;
+
+export interface NewSubtask {
+  title: string;
+  /** What its agent is told to do. */
+  about?: string;
+  agent?: string;
+  model?: string;
+  /** Codes or ids of what has to finish first. */
+  after?: string[];
+  starts?: Planned['starts'];
+}
 
 /** Resolve the project on each call. A user can move an agent while it is running. */
-export function taskTools(hub: Hub, self: string, directs: string | null) {
+export function taskTools(hub: Hub, self: string, directs: string | null, chat = false) {
   if (!hub.settings.planTasks) throw new NotPossible('The user has switched off dashboard task planning.');
   const agent = hub.sessions.get(self);
   if (!agent) throw new NotPossible('This agent is no longer on the dashboard.');
@@ -24,26 +41,43 @@ export function taskTools(hub: Hub, self: string, directs: string | null) {
   return {
     list(project?: string) {
       const selected = project === undefined ? projects : new Set([target(project)]);
-      // A default task with nothing planned in it only says that some agents have no other.
-      const shown = [...hub.tasks.values()].filter((t) => selected.has(t.project) && (!isDefault(t) || !!t.subtasks?.length || !!t.about));
+      const waiting = [...hub.chain.planned.values()].sort((a, b) => a.createdAt - b.createdAt), codes = (keys: string[]) => keys.map((k) => { const x = hub.chain.planned.get(k) ?? hub.sessions.get(k); return x ? hub.codeOf(x) : hub.chain.nameOf(k); });
+      const before = (key: string) => codes([...hub.links.values()].filter((l) => l.kind === 'then' && l.to === key).map((l) => l.from));
+      const steps = (project: string, task: string) => [
+        ...[...hub.sessions.values()].filter((s): s is Session => s.directs === null && s.project === project && s.task === task && (s.connection !== 'stored' || s.origin === 'app')).map((s) => ({ number: s.number, view: { id: shortId(s.key), code: hub.codeOf(s), title: s.name || 'Untitled', status: stageOf(s), agent: s.adapterId, ...(s.prompt ? { asked_last: s.prompt } : {}), blocked_by: before(s.key) } })),
+        ...waiting.filter((p) => p.project === project && p.task === task).map((p) => ({ number: p.number, view: { id: shortId(p.key), code: hub.codeOf(p), title: p.name, status: 'todo', agent: p.adapterId, ...(p.model ? { model: p.model } : {}), description: p.prompt, blocked_by: before(p.key), starts: whenStarts(hub, p) } })),
+      ].sort((a, b) => a.number - b.number).map((x) => x.view);
+      // A default task where nothing waits only says that some agents have no other.
+      const shown = [...hub.tasks.values()].filter((t) => selected.has(t.project) && (!isDefault(t) || !!t.about || waiting.some((p) => p.project === t.project && p.task === t.name)));
       const tasks = shown.map((t) => ({
-        project: t.project, task: t.name, prefix: t.prefix, description: t.about, ...(isDefault(t) ? { for_work_without_another_task: true } : {}),
-        subtasks: (t.subtasks ?? []).map((c) => ({
-          id: c.key, code: subtaskCode(t, c), title: c.title, description: c.about, status: c.state, blocked_by: c.deps,
-        })),
+        project: t.project, task: t.name, prefix: t.prefix, description: t.about, ...(isDefault(t) ? { for_work_without_another_task: true } : {}), subtasks: steps(t.project, t.name),
       }));
       const current = chosenTask(agent, hub.tasks.values());
-      return { projects: [...selected], ...(directs === null && current ? { current_task: current } : {}), ...(directs === null ? { your_code: hub.codeOf(agent) } : {}), tasks };
+      return { projects: [...selected], ...(directs === null && current ? { current_task: current } : {}), ...(directs === null ? { your_code: hub.codeOf(agent) } : {}), agents_to_choose_from: hub.agentIds(), tasks };
     },
     create(project: string | undefined, task: string, description?: string) {
       const p = target(project);
       return { project: p, task: hub.addTask(p, task, { about: description }) };
     },
-    subtask(project: string | undefined, task: string, card: Pick<Subtask, 'title'> & Partial<Pick<Subtask, 'about' | 'state' | 'deps'>>) {
-      const p = target(project), name = hub.taskNamed(p, task);
-      // They see both, so they may use either.
-      const id = hub.saveSubtask(p, name, { ...card, ...(card.deps ? { deps: card.deps.map((d) => hub.step(p, name, d).key) } : {}) });
-      return { project: p, task: name, id, code: hub.codeOf({ project: p, task: name, subtask: id, number: 1 }) };
+    /** Writes a card that an agent starts from later. That alone starts nothing. */
+    subtask(project: string | undefined, task: string, o: NewSubtask) {
+      const p = target(project), { name } = hub.task(p, hub.taskNamed(p, task)), title = o.title.replace(/\s+/g, ' ').trim();
+      if (!title) throw new NotPossible('A subtask needs a title.');
+      if (written(hub, self) >= maxWritten) throw new NotPossible(`${maxWritten} subtasks that you wrote have not started yet. Let some of them start first.`);
+      const cwd = hub.folderOf(p) ?? (agent.project === p ? agent.cwd : '');
+      if (!cwd) throw new NotPossible(`${p || 'This project'} has no folder yet, so no agent could work there. Ask the user to add it as a project.`);
+      const after = [...new Set((o.after ?? []).map((d) => hub.cardNamed(p, d).key))], adapter = o.agent?.trim() || agent.adapterId;
+      // After others that have not started either, it runs once somebody has begun those. After one that is at work it
+      // would run without anyone saying so, which takes the right to start agents. And if all have finished, it would run now.
+      const under = after.filter((k) => hub.sessions.has(k)), may = directs !== null ? !chat : hub.settings.handOver && !agent.startedBy;
+      const asks = under.length > 0 && (!may || hub.chain.finished(after));
+      const key = hub.chain.plan({
+        adapter, cwd, project: p, task: name, name: title, prompt: o.about?.trim() || title, after, now: true, starts: asks ? 'ok' : o.starts ?? 'itself',
+        // Never with more rights than this one has.
+        approvals: agent.approvals === 'user' && hub.canAsk(adapter) ? 'ask' : 'native', ...(o.model ? { model: o.model } : {}),
+      }, self);
+      const made = hub.chain.planned.get(key)!;
+      return { project: p, task: name, id: shortId(key), code: hub.codeOf(made), agent: adapter, starts: whenStarts(hub, made) };
     },
   };
 }

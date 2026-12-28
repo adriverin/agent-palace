@@ -6,7 +6,7 @@ import { useAgent } from './dialogs.tsx';
 import { EnginePicker, keepModel, lastModel, type Engine } from './engine.tsx';
 import { Avatar, Bubble, Hub, icons } from './icons.tsx';
 import { byTask, chatOf, chatScope, chatTarget, delivery, groups, isLead, isWorker, receivers, targetName, taskTarget, visible, type Item, type Target } from './model.ts';
-import { setDraft } from './panel.tsx';
+import { setDraft } from './drafts.ts';
 import { Talk, talkName } from './talk.tsx';
 
 const nameOf = (i: Item) => i.session.name || 'Untitled';

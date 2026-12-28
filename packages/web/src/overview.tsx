@@ -1,11 +1,9 @@
 import type { Session } from '@acc/core';
 import type { Brief, Planned, ProjectBrief } from '@acc/daemon/hub';
 import { Code, Dots, IconButton, Points, Split, StatusLine, Summarise, useActs, useNow, useStore } from './bits.tsx';
-import { Card } from './card.tsx';
 import { Avatar, Hub, icons } from './icons.tsx';
-import { ago, briefOf, byTask, groups, news, outdated, projectBrief, projectOf, storedProject, taskKey, taskTarget, visible, type Item, type TaskGroup } from './model.ts';
-import { AddSubtask, Columns, SubtaskCard, TaskProgress } from './subtasks.tsx';
-import { PlannedCard } from './next.tsx';
+import { ago, briefOf, byTask, groups, inOrder, news, outdated, projectBrief, projectOf, storedProject, taskKey, taskTarget, visible, workOn, type Item, type TaskGroup } from './model.ts';
+import { AddSubtask, Columns, TaskProgress, WorkCard } from './subtasks.tsx';
 
 /** Every project: how it stands, and its agents. Orchestrators come first, because they stand above the projects. */
 export function Overview({ items, plans, plain, selected, taskProjects, query }: { taskProjects: string[]; query: string; items: Item[]; plans: Planned[]; /** Nothing is filtered or searched. */ plain: boolean; selected: string | null }) {
@@ -52,19 +50,19 @@ function Project({ name, items, plans, selected, showTasks, query }: { showTasks
 }
 
 /** The agents of a project, by task. */
-export function Tasks({ project, groups: all, selected, kanban = false }: { kanban?: boolean; project: string; groups: TaskGroup[]; selected: string | null }) {
-  const { launch } = useActs();
+export function Tasks({ project, groups: all, selected, kanban = false, query = '' }: { kanban?: boolean; query?: string; project: string; groups: TaskGroup[]; selected: string | null }) {
+  const { launch } = useActs(), { sessions, planned } = useStore();
   return (
     <div className="tasks">
       {all.map((g) => {
-        const tiles = <div className="tiles">{g.subtasks.map((card) => <SubtaskCard key={card.key} project={project} group={g} card={card} />)}{g.items.map((i) => <Card key={i.session.key} item={i} selected={i.session.key === selected} />)}{g.planned.map((p) => <PlannedCard key={p.key} planned={p} />)}</div>;
+        const tiles = <div className="tiles">{inOrder(g).map((x) => <WorkCard key={'session' in x ? x.session.key : x.key} of={x} selected={selected} />)}</div>;
         if (!g.name) return <div key="" className="task loose">{tiles}</div>;
         return (
           <section key={g.name} className="task" aria-label={`Task ${g.name}`}>
             <TaskHead project={project} group={g} kanban={kanban} />
             {g.about && <p className="about" title={g.about}>{g.about}</p>}
-            {kanban ? (g.subtasks.length ? <Columns project={project} group={g} /> : <div className="no-subtasks"><AddSubtask project={project} name={g.name} /></div>)
-              : g.subtasks.length || g.items.length || g.planned.length ? tiles : <p className="room"><AddSubtask project={project} name={g.name} /><button onClick={() => launch({ project: storedProject(project), task: g.name })}>{icons.addAgent}Add an agent</button></p>}
+            {kanban ? (workOn(storedProject(project), g.name, sessions.values(), planned.values()).total ? <Columns project={project} group={g} selected={selected} query={query} /> : <div className="no-subtasks"><AddSubtask project={project} name={g.name} /></div>)
+              : g.items.length || g.planned.length ? tiles : <p className="room"><AddSubtask project={project} name={g.name} /><button onClick={() => launch({ project: storedProject(project), task: g.name })}>{icons.addAgent}Add an agent</button></p>}
           </section>
         );
       })}
@@ -73,16 +71,16 @@ export function Tasks({ project, groups: all, selected, kanban = false }: { kanb
 }
 
 /** The name of a task, how its agents stand, and what can be done with it. */
-export function TaskHead({ project, group: { name, rest, prefix, about, items, planned, subtasks }, kanban = false }: { kanban?: boolean; project: string; group: TaskGroup }) {
-  const { write, launch, task } = useActs();
+export function TaskHead({ project, group: { name, rest, prefix, about, items, planned }, kanban = false }: { kanban?: boolean; project: string; group: TaskGroup }) {
+  const { write, launch, task } = useActs(), state = useStore(), work = workOn(storedProject(project), name, state.sessions.values(), state.planned.values());
   return (
     <header className="task-head">
       <div className="task-summary">
         <Code>{prefix}</Code><h4 title={about ? `${name}\n\n${about}` : rest ? 'Agents that have no other task' : name}>{name}</h4>
-        {subtasks.length > 0 ? <TaskProgress cards={subtasks} /> : <Dots sessions={items.map((i) => i.session)} />}
-        {planned.length > 0 && <span className="later">{planned.length} planned</span>}
+        {!rest && work.planned.length + work.done > 0 ? <TaskProgress {...work} /> : <Dots sessions={items.map((i) => i.session)} />}
+        {rest && planned.length > 0 && <span className="later">{planned.length} not started</span>}
       </div>
-      {(subtasks.length > 0 || (!kanban && (items.length > 0 || planned.length > 0))) && <AddSubtask project={project} name={name} />}
+      {(kanban ? work.total : items.length + planned.length) > 0 && <AddSubtask project={project} name={name} />}
       {items.length > 1 && <IconButton label={`Write to everyone on ${name}`} onClick={() => write([taskTarget(project, name)])}>{icons.write}</IconButton>}
       <IconButton label={`Add an agent to ${name}`} onClick={() => launch({ project: storedProject(project), task: name })}>{icons.addAgent}</IconButton>
       {/* What comes next is in here itself unless it gets a task, so it would wait for itself. */}

@@ -1,6 +1,7 @@
-// Who comes after whom. The user draws a line from one agent to the next: when the
-// first has finished, the second gets its prompt. The second one is planned, so it
-// starts then, or it runs already. Each line takes effect once.
+// Agents that have not started yet, and who comes after whom. Such an agent is a card
+// with a prompt. It starts when the user, an orchestrator or a line says so: when the
+// agent at the beginning of a line has finished, the one at its end gets its prompt.
+// That one has not started, so it does then, or it runs already. Each line takes effect once.
 //
 // What has finished is worked out from the state of the agents and not from single
 // events, so that nothing is missed while the app is closed.
@@ -20,8 +21,6 @@ export interface Plan {
   cwd: string;
   project?: string;
   task?: string;
-  /** Key or code of a subtask of that task. */
-  subtask?: string;
   name?: string;
   model?: string;
   approvals?: Planned['approvals'];
@@ -141,6 +140,9 @@ export class Chain {
     return last !== null && last > (l.since ?? 0) ? last : null;
   }
 
+  /** Whether all of these have finished what they were asked. */
+  finished = (keys: string[]) => keys.every((from) => this.endOf({ from, to: '', kind: 'then', since: 0 }) !== null);
+
   // --- moving on --------------------------------------------------------
 
   /** Looks soon whether something can go on. Cheap to call often. */
@@ -243,14 +245,19 @@ export class Chain {
     return all;
   }
 
-  /** Starts a planned agent, whether or not those before it have finished. */
-  async start(key: string): Promise<string> {
-    const p = this.get(key), links = this.before(key);
+  /**
+   * Starts a planned agent, whether or not those before it have finished. `sent`: the prompt as the user saw and
+   * sent it. It is theirs then, whoever wrote the card.
+   */
+  async start(key: string, sent?: string): Promise<string> {
+    const was = this.get(key), links = this.before(key);
+    if (sent !== undefined && !sent.trim()) throw new NotPossible('The prompt is empty.');
+    const p = sent === undefined ? was : { ...was, prompt: sent.trim(), by: '', ...(was.standIn ? { name: firstLine(sent.trim()) } : {}) };
     this.set(p, { state: 'starting' });
     let session: string;
     try {
       session = await this.hub.launch(p.adapterId, {
-        cwd: p.cwd, name: p.name, ...(p.project ? { project: p.project } : {}), approvals: p.approvals, startedBy: p.by, ...(p.model ? { model: p.model } : {}), ...(p.task ? { task: p.task } : {}), ...(p.subtask ? { subtask: p.subtask } : {}), number: p.number, ...(p.standIn ? { standIn: true } : {}),
+        cwd: p.cwd, name: p.name, ...(p.project ? { project: p.project } : {}), approvals: p.approvals, startedBy: p.by, ...(p.model ? { model: p.model } : {}), ...(p.task ? { task: p.task } : {}), number: p.number, ...(p.standIn ? { standIn: true } : {}),
       });
     } catch (e) {
       this.set(this.planned.get(key)!, { state: 'failed', error: (e as Error).message });
@@ -331,9 +338,9 @@ export class Chain {
     this.hub.allowed(o.adapter, o.approvals);
     const project = o.project ?? path.basename(cwd), key = `next/${randomUUID()}`, after = [...new Set(o.after ?? [])];
     for (const a of after) this.exists(a);
-    const given = this.hub.taskNamed(project, o.task ?? ''), step = o.subtask ? this.hub.step(project, given, o.subtask) : undefined, task = this.hub.home(project, given), name = o.name?.trim() || step?.title;
+    const task = this.hub.home(project, this.hub.taskNamed(project, o.task ?? '')), name = o.name?.trim();
     const p: Planned = {
-      key, adapterId: o.adapter, cwd, project, task, subtask: step?.key ?? '', number: 0, name: name ?? firstLine(prompt), ...(name ? {} : { standIn: true }), prompt, model: o.model?.trim() ?? '', approvals: o.approvals ?? 'native',
+      key, adapterId: o.adapter, cwd, project, task, number: 0, name: name ?? firstLine(prompt), ...(name ? {} : { standIn: true }), prompt, model: o.model?.trim() ?? '', approvals: o.approvals ?? 'native',
       starts: o.starts ?? 'itself', passOn: o.passOn ?? true, createdAt: Date.now(), by, state: 'waiting', error: '',
     };
     const links = after.map((from): Link => ({ from, to: key, kind: 'then', since: o.now ? 0 : Date.now() }));
@@ -348,12 +355,11 @@ export class Chain {
     this.look(0);
     return key;
   }
-  /** Only what is given changes. */
-  replan(key: string, { adapter, after, now, at, subtask, ...o }: Partial<Plan>) {
+  /** Only what is given changes. It is looked at again if what it waits for changes, or what is to happen then. Other words alone start nothing. */
+  replan(key: string, { adapter, after, now, at, ...o }: Partial<Plan>) {
     const p = this.get(key), project = o.project ?? p.project, task = this.hub.home(project, o.task !== undefined ? this.hub.taskNamed(project, o.task) : project === p.project ? p.task : ''), moves = project !== p.project || task !== p.task;
-    const part = subtask ? this.hub.step(project, task, subtask).key : subtask ?? (moves ? '' : p.subtask);
     const next: Planned = {
-      ...p, ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v])), adapterId: adapter ?? p.adapterId, project, task, subtask: part, number: moves || part !== p.subtask ? 0 : p.number,
+      ...p, ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v])), adapterId: adapter ?? p.adapterId, project, task, number: moves ? 0 : p.number,
       ...(o.cwd !== undefined ? { cwd: this.hub.folder(o.cwd) } : {}),
     };
     if (!next.prompt) throw new NotPossible('An agent that starts later needs its prompt now.');
@@ -367,8 +373,8 @@ export class Chain {
     this.check([...[...this.planned.values()].filter((x) => x.key !== key), next], [...this.open().filter((l) => !gone.includes(l)), ...added]);
     this.hub.needTask(project, next.task);
     if (moves && at) this.hub.place([{ key, ...at }]); // before it moves, so that it is never seen elsewhere
-    const { asked: _, ...rest } = next;
-    this.set(p, { ...rest, state: 'waiting' });
+    const again = next.starts !== p.starts || gone.length + added.length > 0;
+    this.set(p, again ? { ...next, asked: undefined, state: 'waiting' } : { ...next, error: p.error });
     if (moves && !at) this.hub.unplace(key);
     for (const l of gone) this.drop(l);
     for (const l of added) this.put(l);
@@ -394,10 +400,10 @@ export class Chain {
       const p = this.get(to);
       if (again) throw new NotPossible(`${p.name} waits for this already.`);
       this.check(this.planned.values(), [...this.open(), { from, to }]);
-      // One that stood by for the user now has something to wait for. But a line alone starts nothing at once.
-      const goes = p.starts === 'ok' && !this.before(to).length && this.endOf({ from, to, kind: 'then', since }) === null;
       this.put({ from, to, kind: 'then', since });
-      if (p.state !== 'failed') this.set(p, { state: 'waiting', ...(goes ? { starts: 'itself' } : {}) });
+      // A line alone starts nothing at once: if there is nothing left to wait for, that is for the user to do.
+      const now = p.starts !== 'ok' && this.before(to).every((l) => this.endOf(l) !== null);
+      if (p.state !== 'failed') this.set(p, { state: 'waiting', ...(now ? { starts: 'ok' } : {}) });
     } else {
       const s = this.hub.sessions.get(to)!, prompt = o.prompt?.trim() || again?.prompt || '';
       if (from === to || this.sources(from).some((x) => x.key === to)) throw new NotPossible('An agent cannot come after itself.');
@@ -444,11 +450,12 @@ export class Chain {
   }
   taskRemoved(project: string, name: string) {
     this.left(taskKey(project, name));
-    for (const p of [...this.planned.values()]) if (p.project === project && p.task === name) { this.hub.unplace(p.key); this.set(p, { task: this.hub.home(project), subtask: '', number: 0, error: p.error }); }
-  }
-  /** `now`: where one of its agents stands then. */
-  subtaskRemoved(key: string, now: (p: Planned) => Pick<Planned, 'subtask' | 'number'>) {
-    for (const p of [...this.planned.values()]) if (p.subtask === key) this.set(p, { ...now(p), error: p.error });
+    // What has not started was only there for this task. One that is starting just now is an agent already.
+    for (const p of [...this.planned.values()]) if (p.project === project && p.task === name) {
+      if (p.state !== 'starting') { this.unplan(p.key); continue; }
+      this.hub.unplace(p.key);
+      this.set(p, { task: this.hub.home(project), number: 0, error: p.error });
+    }
   }
 }
 

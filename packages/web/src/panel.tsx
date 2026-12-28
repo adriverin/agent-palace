@@ -7,6 +7,7 @@ import { useCommands } from './commands.tsx';
 import { connection } from './connection.ts';
 import { Conversation } from './conversation.tsx';
 import { Details } from './details.tsx';
+import { draftOf, setDraft } from './drafts.ts';
 import { Avatar, icons } from './icons.tsx';
 import { shortly } from './limits.tsx';
 import { ModelOptions, useModels } from './models.tsx';
@@ -63,10 +64,6 @@ export function Panel({ item, tab, onTab, onClose, children }: { item: Item; tab
   );
 }
 
-const drafts = new Map<string, string>();
-/** For a prompt that was begun elsewhere. */
-export const setDraft = (key: string, text: string) => void (text ? drafts.set(key, text) : drafts.delete(key));
-
 function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; onSent: () => void; ref: Ref<{ mention: (place: string) => void }> }) {
   const { session: s } = item, { open } = useActs(), { adapters } = useStore(), now = useNow();
   const c = compose(item), others = s.cwd ? successors(s, adapters, now) : [];
@@ -76,7 +73,7 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
   const models = useModels(!canModel ? null : next ? { adapter: next.id } : { key: s.key }), [model, setModel] = useState('');
   /** The model belongs to the conversation, so another account that gets all of it goes on with the same one. */
   const same = !next || next.whole;
-  const [text, setText] = useState(drafts.get(s.key) ?? '');
+  const [text, setText] = useState(() => draftOf(s.key));
   const [asking, setAsking] = useState(false);
   const { run, busy, error } = useAction();
   const field = useRef<HTMLTextAreaElement>(null);

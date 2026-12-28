@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyEvent, newSession, type AgentEventBody, type InboxItem, type Session } from '@acc/core';
 import type { Abilities, AgentBrief, Board, Brief, Link, Planned, Task, TaskRef } from '@acc/daemon/hub';
-import { agentName, ago, byDay, byTask, chatOf, chatScope, chatTarget, compose, delivery, dependencies, duration, goal, groups, handing, isChat, isLead, isWorker, matching, modelGroups, modelName, news, onBoard, plainStep, plannedNeeds, plannedRule, plannedStatus, progress, projectFolders, projectTabs, findProjects, receivers, repeats, shortName, sortInbox, split, status, subtaskName, successors, targetName, taskKey, taskTarget, type Filter, typedCommand, visible, visiblePlan } from '../src/model.ts';
+import { agentName, ago, byDay, byTask, chatOf, chatScope, chatTarget, columnOf, compose, delivery, dependencies, duration, findProjects, goal, groups, handing, inOrder, isChat, isLead, isWorker, matching, modelGroups, modelName, moveTo, news, onBoard, plainStep, plannedNeeds, plannedRule, plannedStatus, progress, projectFolders, projectTabs, receivers, repeats, shortName, sortInbox, split, status, successors, targetName, taskKey, taskTarget, typedCommand, visible, visiblePlan, workOn, type Filter } from '../src/model.ts';
 
 const make = (over: Partial<Session> = {}): Session => ({ ...newSession('codex', 'n', 'app', 0), connection: 'live', attached: true, sinceExact: true, execution: 'idle', ...over });
 const yes = { ok: true } as const, no = { ok: false, why: 'open elsewhere' } as const;
@@ -91,7 +91,7 @@ test('a search for projects also finds those where nothing is open any more', ()
   assert.deepEqual(found('nowhere'), []);
 });
 
-const plan = (key: string, over: Partial<Planned> = {}): Planned => ({ key, adapterId: 'codex', cwd: '/shop', project: 'shop', task: '', subtask: '', number: 1, name: key, prompt: 'Look at it', model: '', approvals: 'native', starts: 'itself', passOn: true, createdAt: 0, by: '', state: 'waiting', error: '', ...over });
+const plan = (key: string, over: Partial<Planned> = {}): Planned => ({ key, adapterId: 'codex', cwd: '/shop', project: 'shop', task: '', number: 1, name: key, prompt: 'Look at it', model: '', approvals: 'native', starts: 'itself', passOn: true, createdAt: 0, by: '', state: 'waiting', error: '', ...over });
 
 test('a planned agent says what it waits for', () => {
   const at = (key: string, over: Partial<Session> = {}) => [key, { session: make({ key, name: key.toUpperCase(), project: 'shop', task: 'T', ...over }), can: can({}) }] as const;
@@ -100,7 +100,7 @@ test('a planned agent says what it waits for', () => {
   const say = (links: Link[], over: Partial<Planned> = {}) => { const p = plan('next/p', over); return plannedStatus(p, links, { sessions, planned: new Map([[p.key, p], ['next/q', plan('next/q', { name: 'Q' })]]) }).label; };
   assert.deepEqual([say([line('a')]), say([line('a'), line('b')]), say([line('a'), line('next/q')]), say([line('a'), line('c')]), say([line('b')]), say([line('b', { since: 9 })])], ['Waits for A', 'Waits for A', 'Waits for A and Q', 'Held up by C', 'Starts next', 'Waits for more from B']);
   assert.equal(say([line(taskKey('shop', 'T'))]), 'Held up by T', 'a task stands as its agents do');
-  assert.deepEqual([say([], { state: 'ready' }), say([line('b')], { state: 'ready' }), say([line('b')], { state: 'deciding', asked: { key: 'b', at: 9 } })], ['Starts when you say so', 'Can start', 'B decides']);
+  assert.deepEqual([say([], { state: 'ready' }), say([line('b')], { state: 'ready' }), say([line('b')], { state: 'deciding', asked: { key: 'b', at: 9 } })], ['Not started', 'Can start', 'B decides']);
   const p = plan('next/p', { state: 'ready', starts: 'agent' });
   assert.deepEqual([plannedNeeds(p, []), plannedNeeds(p, [line('b')]), plannedRule(p, [line('b')], { sessions, planned: new Map() })], [false, true, 'if B says so']);
   assert.deepEqual((['open', 'next', 'need', 'work', 'done'] as const).map((f) => visiblePlan(p, f, 'look codex', [line('b')])), [true, true, true, false, false]);
@@ -213,19 +213,25 @@ test('commands are found by their beginning, their other names, and what they ar
   assert.deepEqual([names('/bugs'), names('/ma'), names('$'), names('/nothing')], [['/code-review'], [], ['$compact'], []]);
 });
 
-test('task search includes the shared goal and subtasks even when all agents are done', () => {
-  const task: Task = {
-    project: 'shop', name: 'Checkout', about: 'Guest orders', prefix: 'CH', createdAt: 1,
-    subtasks: [{ key: 'form', number: 1, title: 'Delivery form', about: 'Address validation', state: 'todo', deps: [] }],
-  };
+test('a card that has not started keeps its task in view, and both can be searched for', () => {
+  const task: Task = { project: 'shop', name: 'Checkout', about: 'Guest orders', prefix: 'CH', createdAt: 1 }, card = plan('next/form', { task: 'Checkout', name: 'Delivery form', prompt: 'Address validation' });
   const finished = [{ session: make({ project: 'shop', task: task.name, taskState: 'done' }), can: can({}) }];
-  const found = (query: string) => byTask('shop', [], [task], finished, true, [], query).map((group) => group.name);
-  assert.deepEqual(found('guest'), ['Checkout']);
-  assert.deepEqual(found('delivery validation'), ['Checkout']);
-  assert.deepEqual([found('ch-01'), found('ch-02')], [['Checkout'], []]);
-  assert.deepEqual(found('shipping costs'), []);
-  assert.deepEqual(projectTabs(finished, [task]).map((p) => p.name), ['shop']);
-  assert.equal(byTask('shop', [], [task], finished, false).length, 0);
+  const show = (items: typeof finished, plans: Planned[], query = '') => byTask('shop', [], [task], items, true, plans, query).map((group) => group.name);
+  assert.deepEqual([show([], [], 'guest'), show([], [], 'shipping costs')], [['Checkout'], []]);
+  assert.deepEqual([show(finished, []), show(finished, [card])], [[], ['Checkout']], 'all agents are done, but there is more to do');
+  assert.deepEqual(['delivery validation', 'ch-01', 'ch-02'].map((q) => visiblePlan(card, 'open', q, [], 'CH-01')), [true, true, false]);
+  assert.deepEqual(projectTabs(finished, [task], [card]).map((p) => p.name), ['shop']);
+});
+
+test('the board: a card follows its agent, and only starting it and "done" are for the user', () => {
+  const item = (key: string, over: Partial<Session>) => ({ session: make({ key, project: 'shop', task: 'Film', prompt: 'Do it', ...over }), can: can({}) });
+  const items = [item('a', { number: 1, taskState: 'done' }), item('b', { number: 3, execution: 'working' }), item('c', { number: 4, taskState: 'needs_review' }), item('d', { number: 5, prompt: '' }), item('e', { number: 6, taskState: 'done', execution: 'working' }), item('old', { number: 7, origin: 'external', connection: 'stored' }), item('x', { task: 'Other' })];
+  assert.deepEqual(items.slice(0, 5).map((i) => columnOf(i.session)), ['done', 'doing', 'review', 'todo', 'doing']);
+  const later = [plan('next/p', { task: 'Film', number: 2 }), plan('next/q', { task: 'Other' })], work = workOn('shop', 'Film', items, later);
+  assert.deepEqual([work.done, work.total, work.planned.length], [1, 6, 1], 'one that was closed elsewhere is history');
+  const order = (g: object) => inOrder({ name: 'Film', items: work.items.toReversed(), planned: work.planned, ...g }).map((x) => ('session' in x ? x.session.key : x.key));
+  assert.deepEqual([order({}), order({ rest: true })], [['a', 'next/p', 'b', 'c', 'd', 'e'], ['e', 'd', 'c', 'b', 'a', 'next/p']], 'a card stays where it is when its agent starts');
+  assert.deepEqual([moveTo('todo', 'doing', true), moveTo('todo', 'done', true), moveTo('doing', 'done', false), moveTo('done', 'review', false), moveTo('review', 'doing', false), moveTo('todo', 'doing', false), moveTo('done', 'done', false)], ['start', null, 'done', 'reopen', null, null, null]);
 });
 
 test('what the name says already is not said again', () => {
@@ -238,12 +244,11 @@ test('what the name says already is not said again', () => {
 });
 
 test('an agent is called what its board calls it, else what its place gives it', () => {
-  const tasks: Task[] = [{ project: 'shop', name: 'Upload to GitHub', about: '', prefix: 'UTG', createdAt: 1, subtasks: [{ key: 'a', number: 1, title: '', about: '', state: 'todo', deps: [] }] }];
+  const tasks: Task[] = [{ project: 'shop', name: 'Upload to GitHub', about: '', prefix: 'UTG', createdAt: 1 }];
   const board = { path: '/b', title: '', url: '', tasks: [{ id: 'REL-1', title: 'Release', state: 'todo', deps: [] }] } as unknown as Board, at = { tasks, boards: new Map([['/b', board]]), boardTasks: new Map([['on', { board: '/b', id: 'REL-1' }], ['lost', { board: '/gone', id: 'REL-2' }]]) };
   const name = (over: Partial<Session>) => shortName(make({ project: 'shop', task: 'Upload to GitHub', number: 2, ...over }), at);
-  assert.deepEqual([name({}), name({ subtask: 'a', number: 1 }), name({ task: '' }), name({ key: 'on' }), name({ key: 'lost' }), name({ number: 0 })], ['UTG-02', 'UTG-01', 'G-02', 'REL-1', 'UTG-02', '']);
+  assert.deepEqual([name({}), name({ task: '' }), name({ key: 'on' }), name({ key: 'lost' }), name({ number: 0 })], ['UTG-02', 'G-02', 'REL-1', 'UTG-02', '']);
   assert.ok(visible(make({ name: 'x' }), 'open', 'utg-02 x', 'UTG-02') && !visible(make({ name: 'x' }), 'open', 'utg-03', 'UTG-02'), 'and is found by that');
-  assert.deepEqual([subtaskName(tasks[0]!, tasks[0]!.subtasks![0]!), subtaskName({}, tasks[0]!.subtasks![0]!)], ['UTG-01', '#1']);
 });
 
 test('the conversation about a project counts as no agent, and only the open one is gone on with', () => {
@@ -267,6 +272,4 @@ test('the default task stands last, and is only there when something is in it', 
   const past = [item({ task: 'General', connection: 'stored', origin: 'external' })];
   assert.deepEqual([show([]), show(past)], [['Ship:0'], ['Ship:0']], 'agents that were closed elsewhere are history');
   assert.deepEqual(projectTabs(past, [rest]), [], 'and do not bring the project back');
-  const step = { key: 'a', number: 1, title: 'Check it', about: '', state: 'todo' as const, deps: [] };
-  assert.deepEqual(show([], [{ ...rest, subtasks: [step] }]), ['General*:0'], 'a step that is left does');
 });

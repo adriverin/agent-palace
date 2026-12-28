@@ -181,21 +181,19 @@ try {
     await seen(node('Announce it'));
     return session('Announce it')!.prompt === 'say announced';
   });
-  await check('next: a plan is changed, and removed', async () => {
+  await check('next: a card is changed, and removed', async () => {
     await agents.getByRole('button', { name: 'Plan what comes after Refund total is off by a cent' }).click();
     await dialog.getByLabel('What should it do?').fill('say first idea');
     await dialog.getByLabel('Wait until it has finished something new').check();
     await button('Plan it').click();
     await gone(dialog);
     await plan('first idea').locator('.card').click();
-    await seen(dialog.getByRole('heading', { name: 'Planned agent' }));
-    await dialog.getByLabel('What should it do?').fill('say second idea');
-    await button('Later').click();
-    await button('Save').click();
-    await gone(dialog);
-    await seen(plan('second idea').getByText('Starts when you say so'));
-    await plan('second idea').locator('.card').click();
-    await button('Remove').click();
+    await panel.getByLabel('Prompt', { exact: true }).fill('say second idea');
+    await seen(plan('second idea').getByText('Waits for more from Refund total is off by a cent'));
+    await panel.getByRole('button', { name: /^Do not wait for/ }).click();
+    await seen(plan('second idea').getByText('Not started'));
+    await panel.getByRole('button', { name: 'Remove this card' }).click();
+    await panel.getByRole('button', { name: 'Really remove it' }).click();
     await gone(plan('second idea'));
     return hub.chain.planned.size === 0;
   });
@@ -211,11 +209,11 @@ try {
     if ((await line.count()) !== 2) throw new Error(`${await line.count()} lines`);
     await line.first().locator('.react-flow__edge-interaction').dispatchEvent('click');
     await board.getByRole('button', { name: 'Remove link' }).click();
-    await seen(plan('Step B').getByText('Starts when you say so'));
+    await seen(plan('Step B').getByText('Not started'));
     finish(work, 'Built');
     await page.waitForTimeout(400);
     if (session('Step B')) throw new Error('it started all the same');
-    await plan('Step B').getByRole('button', { name: 'Start Step B now' }).click();
+    await plan('Step B').getByRole('button', { name: 'Start: Step B' }).click();
     await until('C after B', () => session('Step C'));
     return !planned('Step C') && !!c;
   });
@@ -233,7 +231,7 @@ try {
     await shot('next-9-decides');
     await button('Plan it').click();
     await seen(plan('Fix them').getByText('if Look for bugs says so'));
-    helper.start({ note: 'Two in cart.ts' });
+    await helper.start({ note: 'Two in cart.ts' });
     finish(work, 'I found two.');
     await until('it started', () => session('Fix them'));
     await node('Fix them').locator('.card').click();
@@ -266,13 +264,13 @@ try {
     await view('List');
     const box = agents.getByRole('region', { name: 'Task Ship version 2.4' });
     await seen(box.getByText('Vouchers', { exact: true }));
-    await filter('Planned');
+    await filter('Not started');
     await gone(card('Run the full test suite'));
     await seen(box.getByText('Vouchers', { exact: true }));
     await shot('next-11-list');
     await filter('All');
     await show();
-    await seen(agents.getByText('1 planned').first());
+    await seen(agents.getByLabel('0 of 2 done').first());
     await show('shop');
     await view('Canvas');
   });

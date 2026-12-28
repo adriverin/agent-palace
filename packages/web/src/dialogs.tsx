@@ -94,8 +94,8 @@ export function PastConversations({ onClose }: { onClose: () => void }) {
 
 /** Creation only defines the shared goal. Membership belongs to an existing task. */
 export function TaskSheet({ project, name: was, onCreated, onClose }: { project: string; onCreated?: (name: string) => void; /** Empty for a new one. */ name: string; onClose: () => void }) {
-  const { sessions, tasks } = useStore();
-  const current = tasks.find((t) => t.project === project && t.name === was);
+  const { sessions, tasks, planned } = useStore();
+  const current = tasks.find((t) => t.project === project && t.name === was), later = [...planned.values()].filter((p) => was && p.project === project && p.task === was).length;
   const [name, setName] = useState(was), [about, setAbout] = useState(current?.about ?? '');
   const [removing, setRemoving] = useState(false);
   const { run, busy, error } = useAction();
@@ -134,14 +134,14 @@ export function TaskSheet({ project, name: was, onCreated, onClose }: { project:
           </fieldset>
         )}
         {on.some(atWork) && <p className="why">{on.filter(atWork).map((s) => s.name || 'Untitled').join(', ')} still at work. Marked as done, the task stays until that has stopped.</p>}
-        {removing && <p role="alert">Removing this task also deletes its subtasks. Its agents move to “{others}”.</p>}
+        {removing && <p role="alert">Removing this task also removes {later === 1 ? 'the subtask' : `${later} subtasks`} on it that {later === 1 ? 'has' : 'have'} not started, with {later === 1 ? 'its description' : 'their descriptions'}. Its agents move to “{others}”.</p>}
         <Problem>{error}</Problem>
         <div className="buttons end">
           {was && !rest && <button type="button" className="remove" disabled={busy} title={`Its agents move to “${others}”`} onClick={() => {
-            if (current?.subtasks?.length && !removing) return setRemoving(true);
+            if (later && !removing) return setRemoving(true);
             void run(async () => { await connection.call('remove_task', { project, name: was }); onClose(); });
           }}>{removing ? 'Confirm removal' : 'Remove task'}</button>}
-          {on.length > 0 && !current?.subtasks?.some((c) => c.state !== 'done') && <button type="button" disabled={busy} title="Marks its agents as done, which takes it off the canvas" onClick={finish}>Mark as done</button>}
+          {on.length > 0 && !later && <button type="button" disabled={busy} title="Marks its agents as done, which takes it off the canvas" onClick={finish}>Mark as done</button>}
           <span className="spring" />
           <button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim()}>{was ? 'Save' : 'Create task'}</button>
         </div>

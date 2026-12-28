@@ -25,7 +25,8 @@ export interface State {
   link: 'connecting' | 'online' | 'offline' | 'locked';
   /** The files were updated while the app was running: this page can do more than the app behind it. */
   older?: boolean;
-  supportsSubtasks?: boolean;
+  /** A subtask is an agent that has not started. Missing if the app behind this page is older. */
+  startsSubtasks?: boolean;
   /** One can talk about a project as a whole. */
   supportsChat?: boolean;
   adapters: Adapter[];
@@ -78,6 +79,8 @@ function deviceName(): string {
 /** Keeps a live copy of the daemon's state and reconnects by itself. */
 export class Connection {
   onOpened: (item: InboxItem) => void = () => {};
+  /** A card has started, and goes on under the key of its agent. Said just before the state changes. */
+  onBecame: (from: string, to: string) => void = () => {};
   private state: State = { link: 'connecting', adapters: [], sessions: new Map(), inbox: new Map(), layout: new Map(), links: [], planned: new Map(), boards: new Map(), boardTasks: new Map(), briefs: new Map(), cardProblem: '', settings: { cardSummaries: false, autoSummaries: false, summariesBy: '', network: false, handOver: true, planTasks: true }, tasks: [], projects: [], devices: [], door: {} };
   private listeners = new Set<() => void>();
   /** Several changes are being made that are one step. */
@@ -198,7 +201,7 @@ export class Connection {
     this.connecting = false;
     this.retry = 500;
     this.set({
-      link: 'online', older: !s.planned, supportsSubtasks: !!s.supportsSubtasks, supportsChat: !!s.supportsChat, adapters: s.adapters,
+      link: 'online', older: !s.planned, startsSubtasks: !!s.startsSubtasks, supportsChat: !!s.supportsChat, adapters: s.adapters,
       sessions: new Map(s.sessions.map((i: Item) => [i.session.key, i])), inbox: new Map(s.inbox.map((i: InboxItem) => [i.key, i])),
       layout: new Map(s.layout.map((p: Position) => [p.key, p])), links: s.links, planned: new Map((s.planned ?? []).map((p: Planned) => [p.key, p])),
       boards: new Map(s.boards.map((b: Board) => [b.path, b])), boardTasks: new Map(Object.entries(s.boardTasks)),
@@ -256,6 +259,7 @@ export class Connection {
         return this.set({ planned: new Map(planned).set(c.planned.key, c.planned) });
       case 'unplanned':
       case 'became': {
+        if (c.type === 'became') this.onBecame(c.from, c.to);
         const next = new Map(planned), places = new Map(layout), old = c.type === 'became' ? c.from : c.key;
         for (const m of [next, places]) m.delete(old);
         if (c.type === 'unplanned') return this.set({ planned: next, layout: places });

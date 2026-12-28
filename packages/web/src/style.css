@@ -467,11 +467,16 @@ main > * { min-height: 0; overflow: auto; position: relative; }
 .tile.planned .card, .tile.planned .card:hover:not(:disabled) { background: color-mix(in srgb, var(--surface) 45%, var(--bg)); box-shadow: none; outline: 1.75px dashed var(--tone, var(--idle)); outline-offset: -1.75px; }
 .tile.planned .card:hover:not(:disabled) { background: var(--tinted, var(--surface)); }
 .tile.planned:is(.need, .fail, .work) .card, .tile.planned:is(.need, .fail, .work) .card:hover:not(:disabled) { background: var(--tinted); }
+.tile.planned .card[aria-pressed='true'], .tile.planned .card[aria-pressed='true']:hover:not(:disabled) { background: var(--tinted, var(--surface)); outline: 2.5px solid var(--accent); outline-offset: -1px; }
 .tile.planned .status { display: block; overflow: hidden; text-overflow: ellipsis; }
-.tile.planned .avatar.kind .shape { fill: none; stroke: var(--tone, var(--idle)); stroke-width: 2.5; stroke-dasharray: 5 3.5; }
-.tile.planned .meta { padding-right: 44px; }
+:is(.tile, .panel).planned .avatar.kind .shape { fill: none; stroke: var(--tone, var(--idle)); stroke-width: 2.5; stroke-dasharray: 5 3.5; }
+.tile.planned .meta { padding-right: 92px; }
 .tile.planned .meta span + span { overflow: hidden; text-overflow: ellipsis; }
-.tile.planned.need .acts .icon { color: var(--text); background: var(--fill); }
+.tile.planned .acts { right: 10px; bottom: 9px; }
+.start { height: 30px; padding: 0 12px 0 7px; gap: 3px; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--work-tint); }
+.start:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.start svg { width: 16px; height: 16px; }
+.tile.planned:is(.need, .fail) .start { color: var(--text); background: light-dark(rgb(255 255 255 / .75), rgb(255 255 255 / .16)); }
 .later { font-size: 12.5px; color: var(--muted); white-space: nowrap; margin-left: 9px; }
 .chip { white-space: nowrap; background: var(--fill); border-radius: 99px; padding: 1px 9px; color: var(--text); }
 
@@ -809,7 +814,11 @@ dialog .big textarea { font-size: 15px; padding: 11px 14px; border-radius: 14px;
 .when legend { float: left; width: 100%; }
 .when > .segments { clear: both; }
 .when > .why { margin-top: 8px; }
-.when .after { display: grid; gap: 14px; margin-top: 10px; background: var(--sunken); border-radius: 16px; padding: 14px; }
+.after { display: grid; gap: 14px; background: var(--sunken); border-radius: 16px; padding: 14px; }
+.when .after { margin-top: 10px; }
+/* The first prompt can be long, and it is what this panel is for. */
+.composer.first textarea { line-height: 1.5; min-height: 104px; }
+
 .after select { background: var(--fill); }
 .after ul { display: grid; gap: 8px; }
 .after li { display: flex; align-items: center; gap: 10px; font-weight: 500; }
@@ -997,6 +1006,8 @@ dialog h3 { font-size: 14px; font-weight: 650; margin-bottom: 8px; }
   .composer { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
   .composer > * { grid-column: 1 / -1; }
   .composer > textarea { grid-column: 1; }
+  .composer.first > textarea { grid-column: 1 / -1; }
+  .composer.first .primary { grid-column: 1 / -1; order: 3; min-height: 44px; }
   .composer .lists { grid-column: 1 / -1; order: 2; }
   .composer select { max-width: 100%; }
   .composer select[aria-label='Model'] { max-width: 50%; }

@@ -4,11 +4,11 @@ import { Problem, useActs, useAction, useCode, useStore } from './bits.tsx';
 import { Canvas } from './canvas.tsx';
 import { connection } from './connection.ts';
 import { icons } from './icons.tsx';
-import { agentName, byTask, isChat, isLead, projectFolders, projectOf, sortInbox, storedProject, visible, visiblePlan, type Filter, type Item } from './model.ts';
+import { agentName, byTask, isChat, isLead, projectFolders, projectOf, sortInbox, storedProject, visible, visiblePlan, workOn, type Filter, type Item } from './model.ts';
 import { Lead, Overview, Tasks, useOpenAgents, WriteToAll } from './overview.tsx';
 import { Story } from './story.tsx';
 
-const filters: [Filter, string][] = [['open', 'All'], ['need', 'Need you'], ['work', 'Working'], ['review', 'Finished'], ['idle', 'Idle'], ['next', 'Planned'], ['done', 'Done']];
+const filters: [Filter, string][] = [['open', 'All'], ['need', 'Need you'], ['work', 'Working'], ['review', 'Finished'], ['idle', 'Idle'], ['next', 'Not started'], ['done', 'Done']];
 const dots = { open: '', need: 'need', work: 'work', review: 'good', idle: 'idle', next: 'none', done: '' } as const;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? `agent ${one}` : `agents ${many}`}`;
 
@@ -30,11 +30,11 @@ function Fresh({ project }: { project: string }) {
   );
 }
 
-/** All projects as a list, or one project as a canvas, a subtask board or a list. */
+/** All projects as a list, or one project as a canvas, a board or a list. */
 export function Stage({ project, view, onView, selected, covered, bar }: { project: string | null; view: View; /** The column at the side is open, and so lies over a canvas. */ covered: boolean; /** Left out where there is no room for a canvas. */ onView?: (v: View) => void; selected: string | null; /** Where the filters and tools go in the bar at the top; null until it is there. Left out where they stand above the agents. */ bar?: HTMLElement | null }) {
-  const { sessions, adapters, inbox, tasks, links, planned, supportsSubtasks, supportsProjects } = useStore(), { task, project: add } = useActs();
+  const { sessions, adapters, inbox, tasks, links, planned, startsSubtasks, supportsProjects } = useStore(), { task, project: add } = useActs();
   const open = useOpenAgents(project ?? '');
-  const kanban = project !== null && view === 'kanban' && !!onView && !!supportsSubtasks;
+  const kanban = project !== null && view === 'kanban' && !!onView && !!startsSubtasks;
   const [chosen, setFilter] = useState<Filter>('open');
   const filter = kanban ? 'open' : chosen;
   const [query, setQuery] = useState(''), code = useCode();
@@ -45,7 +45,7 @@ export function Stage({ project, view, onView, selected, covered, bar }: { proje
   const later = [...planned.values()].filter((p) => project === null || projectOf(p) === project), plans = later.filter((p) => visiblePlan(p, filter, query, links, code(p)));
   const items = here.filter((i) => visible(i.session, filter, query, code(i.session))), plain = filter === 'open' && !query;
   const groups = project === null ? [] : byTask(project, items, tasks, everyone, filter === 'open', plans, query).filter((g) => !kanban || g.name);
-  const total = groups.reduce((n, g) => n + g.subtasks.length, 0);
+  const total = groups.reduce((n, g) => n + (kanban ? workOn(storedProject(project), g.name, everyone, planned.values()).total : 0), 0);
   const overviewTasks = project === null && filter === 'open' ? [...new Set(tasks.map(projectOf))].filter((p) => byTask(p, [], tasks, everyone, true, [], query).length) : [];
   const count = (f: Filter) => here.filter((i) => visible(i.session, f, '')).length + later.filter((p) => visiblePlan(p, f, '', links)).length;
   // The inbox and not the state: what was dismissed needs nobody any more.
@@ -80,7 +80,7 @@ export function Stage({ project, view, onView, selected, covered, bar }: { proje
       {project !== null && <div className="bar-tools">
         {open.length > 1 && <WriteToAll name={project} />}
         <button className="new-task" title="New task" onClick={() => task({ project: storedProject(project), onCreated: (name) => { setFilter('open'); setQuery(''); setCreated(name); } })}>{icons.plus}<span>New task</span></button>
-        {onView && <div className="segments" role="group" aria-label="View">{views.filter(([v]) => v !== 'kanban' || supportsSubtasks).map(([v, label]) => <button key={v} aria-label={label} title={label} aria-pressed={view === v} onClick={() => onView(v)}>{icons[v]}</button>)}</div>}
+        {onView && <div className="segments" role="group" aria-label="View">{views.filter(([v]) => v !== 'kanban' || startsSubtasks).map(([v, label]) => <button key={v} aria-label={label} title={label} aria-pressed={view === v} onClick={() => onView(v)}>{icons[v]}</button>)}</div>}
       </div>}
     </div>
   );
@@ -99,7 +99,7 @@ export function Stage({ project, view, onView, selected, covered, bar }: { proje
         : canvas ? <Canvas key={project} project={project} groups={groups} leads={leads} complete={plain} selected={selected} covered={covered} />
         : <div className="projects">
             {!kanban && leads.map((i) => <Lead key={i.session.key} session={i.session} selected={i.session.key === selected} />)}
-            <Tasks kanban={kanban} project={project} groups={groups} selected={selected} />
+            <Tasks kanban={kanban} query={query} project={project} groups={groups} selected={selected} />
           </div>)}
     </section>
   );

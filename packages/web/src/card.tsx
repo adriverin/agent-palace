@@ -18,7 +18,7 @@ export function Card({ item, selected }: { item: Item; selected: boolean }) {
   // Often the name says it already. Then the name and the news have the room.
   const told = !aim || repeats(aim, name);
   return (
-    <article className={`tile ${at}`}>
+    <article className={`tile ${at}`} aria-label={name}>
       <button className={`card ${told ? 'brief' : ''}`} aria-pressed={selected} onClick={() => open(s.key)}>
         <span className="head">
           <Avatar session={s} />

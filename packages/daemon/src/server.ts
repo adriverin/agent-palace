@@ -8,7 +8,7 @@ import type { Answer, TaskState } from '@acc/core';
 import { plain } from '@acc/core/channel';
 import { Control } from './control.ts';
 import type { Helper } from './helper.ts';
-import type { Hub, Plan, Position, Scope, Subtask, Task } from './hub.ts';
+import type { Hub, Plan, Position, Scope, Task } from './hub.ts';
 import { Network, type NetworkOptions } from './network.ts';
 import { BadRequest, reply, sendPage, talk, type Method } from './wire.ts';
 
@@ -64,10 +64,9 @@ const number = (p: any, name: string) => (typeof p?.[name] === 'number' && Numbe
 const scope = (p: any) => oneOf<Scope>(p, 'scope', ['uncommitted', 'branch']);
 
 const list = (p: any, name: string) => (p?.[name] === undefined ? {} : { [name]: texts(p, name) });
-const subtaskState = (p: any, name: string) => p[name] === undefined ? undefined : oneOf<Subtask['state']>(p, name, ['todo', 'doing', 'review', 'done']);
 const flag = (p: any, name: string): Record<string, boolean> => (typeof p?.[name] === 'boolean' ? { [name]: p[name] } : {});
 const planned = (p: any): Partial<Plan> => ({
-  ...optional(p, 'adapter'), ...optional(p, 'prompt'), ...optional(p, 'cwd'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'subtask'), ...optional(p, 'name'), ...optional(p, 'model'), ...list(p, 'after'), ...flag(p, 'passOn'), ...flag(p, 'now'), ...place(p),
+  ...optional(p, 'adapter'), ...optional(p, 'prompt'), ...optional(p, 'cwd'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'name'), ...optional(p, 'model'), ...list(p, 'after'), ...flag(p, 'passOn'), ...flag(p, 'now'), ...place(p),
   ...(p?.approvals === undefined ? {} : { approvals: oneOf(p, 'approvals', ['native', 'ask', 'automatic']) }), ...(p?.starts === undefined ? {} : { starts: oneOf(p, 'starts', ['itself', 'ok', 'agent']) }),
 });
 
@@ -82,7 +81,7 @@ const methods = (hub: Hub): Record<string, Method> => ({
   models: (p) => hub.models(p.key === undefined ? { adapter: text(p, 'adapter') } : { key: text(p, 'key') }),
   launch: async (p) => ({
     key: await hub.launch(text(p, 'adapter'), {
-      cwd: text(p, 'cwd'), ...optional(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'subtask'), ...optional(p, 'project'), ...optional(p, 'boardTask'), ...optional(p, 'forkOf'), ...optional(p, 'directs'),
+      cwd: text(p, 'cwd'), ...optional(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'project'), ...optional(p, 'boardTask'), ...optional(p, 'forkOf'), ...optional(p, 'directs'),
       ...(p.approvals === undefined ? {} : { approvals: oneOf(p, 'approvals', ['native', 'ask', 'automatic']) }),
     }),
   }),
@@ -102,18 +101,13 @@ const methods = (hub: Hub): Record<string, Method> => ({
   board: (p) => hub.board(text(p, 'cwd')),
   board_task: (p) => hub.taskDetail(text(p, 'key')),
   edit: (p) => hub.edit(text(p, 'key'), {
-    ...optional(p, 'name'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'subtask'), ...optional(p, 'boardTask'),
+    ...optional(p, 'name'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'boardTask'),
     ...(p.taskState === undefined ? {} : { taskState: oneOf<TaskState>(p, 'taskState', ['active', 'needs_review', 'done']) }),
     ...place(p),
   }),
   place: (p) => hub.place(positions(p), taskPlaces(p), p.fresh === true),
   add_task: (p) => ({ name: hub.addTask(text(p, 'project'), text(p, 'name'), { ...optional(p, 'about'), ...place(p) }) }),
   rename_task: (p) => ({ name: hub.editTask(text(p, 'project'), text(p, 'name'), text(p, 'to'), optional(p, 'about').about) }),
-  save_subtask: (p) => ({ key: hub.saveSubtask(text(p, 'project'), text(p, 'name'), {
-    ...optional(p, 'key'), ...optional(p, 'title'), ...optional(p, 'about'), ...list(p, 'deps'),
-    state: subtaskState(p, 'state'),
-  }) }),
-  remove_subtask: (p) => hub.removeSubtask(text(p, 'project'), text(p, 'name'), text(p, 'key')),
   remove_task: (p) => hub.removeTask(text(p, 'project'), text(p, 'name')),
   /** What adding this folder would do. */
   folder_state: (p) => ({ state: hub.folderState(text(p, 'folder')) }),
@@ -122,7 +116,8 @@ const methods = (hub: Hub): Record<string, Method> => ({
   plan: (p) => ({ key: hub.chain.plan({ ...planned(p), adapter: text(p, 'adapter'), prompt: text(p, 'prompt'), cwd: text(p, 'cwd') }) }),
   replan: (p) => hub.chain.replan(text(p, 'key'), planned(p)),
   unplan: (p) => hub.chain.unplan(text(p, 'key')),
-  start_planned: async (p) => ({ key: await hub.chain.start(text(p, 'key')) }),
+  /** `prompt`: as the user sees it and sends it, if they had it before them. */
+  start_planned: async (p) => ({ key: await hub.chain.start(text(p, 'key'), optional(p, 'prompt').prompt) }),
   then: (p) => hub.chain.then(text(p, 'from'), text(p, 'to'), { ...optional(p, 'prompt'), ...flag(p, 'passOn'), ...flag(p, 'now') }),
   unlink: (p) => hub.unlink(text(p, 'from'), text(p, 'to')),
   changes: (p) => hub.changes(text(p, 'key'), scope(p)),
@@ -137,13 +132,15 @@ const methods = (hub: Hub): Record<string, Method> => ({
   ping: () => null,
 });
 
+/** How an agent says when a subtask starts, once what it waits for has finished. */
+const startWords = { by_itself: 'itself', ask_user: 'ok', agent_before_decides: 'agent' } as const;
 /** Both roles can add to a project plan. Never accept an existing card key here. */
 const planning = (c: Control | Helper): Record<string, Method> => ({
   list_tasks: (p) => c.tasks.list(optional(p, 'project').project),
   create_task: (p) => c.tasks.create(optional(p, 'project').project, text(p, 'task'), optional(p, 'description').description),
   create_subtask: (p) => c.tasks.subtask(optional(p, 'project').project, text(p, 'task'), {
-    title: text(p, 'title'), about: optional(p, 'description').description, state: subtaskState(p, 'status'),
-    deps: p.blocked_by === undefined ? undefined : texts(p, 'blocked_by'),
+    title: text(p, 'title'), about: optional(p, 'description').description, ...optional(p, 'agent'), ...optional(p, 'model'),
+    ...(p.blocked_by === undefined ? {} : { after: texts(p, 'blocked_by') }), ...(p.starts === undefined ? {} : { starts: startWords[oneOf(p, 'starts', ['by_itself', 'ask_user', 'agent_before_decides'])] }),
   }),
 });
 
@@ -159,7 +156,7 @@ const controls = (c: Control, gone: AbortSignal): Record<string, Method> => ({
   send_prompt: (p) => c.prompt(text(p, 'id'), text(p, 'text')),
   answer_question: (p) => c.answer(text(p, 'id'), texts(p, 'answers')),
   interrupt_agent: (p) => c.interrupt(text(p, 'id')),
-  start_agent: (p) => c.start({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'folder'), ...optional(p, 'project'), ...optional(p, 'agent'), ...optional(p, 'task'), ...optional(p, 'subtask'), ...list(p, 'after'), ...(p.kanvas_task === undefined ? {} : { kanvasTask: text(p, 'kanvas_task') }) }),
+  start_agent: (p) => c.start({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'folder'), ...optional(p, 'project'), ...optional(p, 'agent'), ...optional(p, 'task'), ...list(p, 'after'), ...(p.kanvas_task === undefined ? {} : { kanvasTask: text(p, 'kanvas_task') }) }),
   start_next: (p) => c.startPlanned(text(p, 'id'), optional(p, 'note').note),
   wait_for_agents: (p) => c.wait(p.ids === undefined ? undefined : texts(p, 'ids'), number(p, 'minutes'), gone),
   report_project: (p) => c.report({ headline: text(p, 'headline'), status: text(p, 'status'), ...optional(p, 'project'), ...(p.watch === undefined ? {} : { watch: texts(p, 'watch') }), ...(p.next === undefined ? {} : { next: texts(p, 'next') }) }),
@@ -170,7 +167,7 @@ const helps = (h: Helper): Record<string, Method> => ({
   ...planning(h),
   next_agents: () => h.list(),
   start_next: (p) => h.start({ ...optional(p, 'id'), ...optional(p, 'note') }),
-  start_agent: (p) => h.create({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'agent'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'subtask'), ...optional(p, 'note'), ...flag(p, 'now') }),
+  start_agent: (p) => h.create({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'agent'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'note'), ...flag(p, 'now') }),
 });
 
 export interface ServerOptions {

@@ -174,16 +174,23 @@ test('server: the key of an orchestrator opens only its own tools', async () => 
 test('an all-projects orchestrator chooses an existing project for each addition', async () => {
   const { hub, adapter, server } = await boot();
   await hub.launch('fake', { cwd: shop });
-  hub.addTask('site', 'Deploy');
+  hub.addTask('site', 'Deploy'), hub.addTask('nowhere', 'Dream');
   const { ticket } = await lead(hub, adapter), c = await Client.connect({ port: server.port, token: ticket });
   open.push(async () => c.close());
-  assert.deepEqual((await c.call('list_tasks')).projects.sort(), ['shop', 'site']);
+  assert.deepEqual((await c.call('list_tasks')).projects.sort(), ['nowhere', 'shop', 'site']);
+  await assert.rejects(c.call('create_subtask', { project: 'nowhere', task: 'Dream', title: 'Fly' }), /no folder yet/);
+  await hub.addProject(site, false);
   await assert.rejects(c.call('create_task', { task: 'Deploy' }), /Choose a project/);
   await assert.rejects(c.call('create_task', { project: 'typo', task: 'Deploy' }), /Choose a project/);
   await c.call('create_task', { project: 'shop', task: 'Deploy' });
-  await c.call('create_subtask', { project: 'site', task: 'Deploy', title: 'Check DNS' });
+  await c.call('create_subtask', { project: 'site', task: 'Deploy', title: 'Check DNS', description: 'say the DNS is right' });
   assert.deepEqual((await c.call('list_tasks', { project: 'shop' })).tasks, [{ project: 'shop', task: 'Deploy', prefix: 'DP', description: '', subtasks: [] }]);
-  assert.equal((await c.call('list_tasks', { project: 'site' })).tasks[0].subtasks[0].title, 'Check DNS');
+  const step = async () => { const [s] = (await c.call('list_tasks', { project: 'site' })).tasks[0].subtasks; return [s.code, s.title, s.status]; };
+  assert.deepEqual(await step(), ['DP-01', 'Check DNS', 'todo']);
+  await c.call('start_next', { id: 'DP-01' });
+  await settle();
+  assert.deepEqual(await step(), ['DP-01', 'Check DNS', 'review'], 'an orchestrator starts it by its code, and the same card goes on');
+  assert.equal([...hub.sessions.values()].find((s) => s.name === 'Check DNS')!.said, 'the DNS is right');
   hub.set({ planTasks: false });
   await assert.rejects(c.call('create_task', { project: 'site', task: 'Release' }), /switched off dashboard/);
 });

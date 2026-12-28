@@ -1,45 +1,77 @@
-// What comes after what: planned agents, and the lines that start them.
-import { useState, type FormEvent } from 'react';
+// What comes after what, and the lines that say so.
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { isDefault } from '@acc/core/codes';
 import type { Planned } from '@acc/daemon/hub';
-import { Code, IconButton, Problem, useActs, useAction, useCode, useStore } from './bits.tsx';
+import { IconButton, Problem, useActs, useAction, useStore } from './bits.tsx';
 import { connection } from './connection.ts';
 import { Dialog, Switch } from './dialogs.tsx';
 import { Avatar, icons, Kind, Sign } from './icons.tsx';
-import { agentName, before, endOf, isPlanned, plannedNeeds, plannedRule, plannedStatus, type End } from './model.ts';
+import { endOf, plannedNeeds, plannedStatus, taskKey, visible, type End } from './model.ts';
 
-/** Its outline is broken as long as there is no agent behind it. */
-export function PlannedCard({ planned: p }: { planned: Planned }) {
-  const state = useStore(), { plan } = useActs();
-  const { run, busy, error } = useAction();
-  const { tone, label } = plannedStatus(p, state.links, state), line = error || p.error, code = useCode()(p), told = p.prompt.trim() === p.name;
+const reached = { finished: 'has finished', held: 'needs you', open: 'not finished yet' };
+
+interface Waits {
+  /** The card that waits, if it is there already. */
+  self?: string;
+  project: string | undefined;
+  /** Its own task. It cannot wait for that. */
+  task: string;
+  after: string[];
+  onAdd: (key: string) => void;
+  onRemove: (key: string) => void;
+  starts: Planned['starts'];
+  onStarts: (starts: Planned['starts']) => void;
+  passOn: boolean;
+  onPassOn: (on: boolean) => void;
+  disabled?: boolean;
+  children?: ReactNode;
+}
+/** What has to finish before an agent starts, and what happens then. */
+export function WaitsFor({ self, project, task, after, onAdd, onRemove, starts, onStarts, passOn, onPassOn, disabled = false, children }: Waits) {
+  const state = useStore(), { sessions, planned, tasks, settings } = state, name = useId();
+  const ends = after.flatMap((k) => endOf(k, state) ?? []), near = (p: string) => project === undefined || p === project;
+  /** Those that could be told to decide. One that has yet to start gets the tools then. */
+  const deciders = settings.handOver ? ends.filter((e) => planned.has(e.key) || e.sessions.some((s) => sessions.get(s.key)?.can.startNext)) : [];
+  const decider = ends.length === 1 ? ends[0]!.name : 'The agent that finishes last';
+  const options: [string, { key: string; name: string }[]][] = [
+    ['Tasks', tasks.filter((t) => near(t.project) && !isDefault(t) && !(t.project === project && t.name === task.trim())).map((t) => ({ key: taskKey(t.project, t.name), name: t.name }))],
+    ['Agents', [...sessions.values()].filter((i) => near(i.session.project) && visible(i.session, 'open', '')).map((i) => ({ key: i.session.key, name: i.session.name || 'Untitled' }))],
+    ['Not started', [...planned.values()].filter((p) => near(p.project) && p.key !== self).map((p) => ({ key: p.key, name: p.name }))],
+  ];
+  const sign = (e: End) => (e.sessions.length === 1 ? <Avatar session={e.sessions[0]!} size={26} /> : planned.has(e.key) ? <Kind id={planned.get(e.key)!.adapterId} /> : <Sign tone={e.state === 'finished' ? 'good' : e.state === 'held' ? 'need' : 'work'} size={26} />);
   return (
-    <article className={`tile planned ${tone === 'idle' ? '' : tone}`}>
-      <button className={`card ${told ? 'brief' : ''}`} title="Change it" onClick={() => plan(p.key)}>
-        <span className="head">
-          <Kind id={p.adapterId} size={36} />
-          <span className="who"><span className="state"><Code>{code}</Code><span className={`status ${tone}`}><span>{label}</span></span></span><span className="name">{p.name}</span></span>
-        </span>
-        {!told && <span className="goal">{p.prompt}</span>}
-        {line && <span className="news problem">{line}</span>}
-        <span className="meta"><span>{agentName(p.adapterId)}</span>{p.state !== 'starting' && before(p.key, state.links).length > 0 && <span>{plannedRule(p, state.links, state)}</span>}</span>
-      </button>
-      <span className="acts">
-        {p.state !== 'starting' && <IconButton label={`Start ${p.name} now`} disabled={busy} onClick={() => void run(() => connection.call('start_planned', { key: p.key }))}>{icons.play}</IconButton>}
-      </span>
-    </article>
+    <div className="after">
+      {ends.length > 0 && <ul aria-label="It waits for">{ends.map((e) => <li key={e.key}>{sign(e)}<span>{e.name}<small>{e.key.startsWith('task:') ? 'Task, ' : ''}{reached[e.state]}</small></span><IconButton label={`Do not wait for ${e.name}`} disabled={disabled} onClick={() => onRemove(e.key)}>{icons.close}</IconButton></li>)}</ul>}
+      <select aria-label="Wait for" value="" disabled={disabled} onChange={(e) => onAdd(e.target.value)}>
+        <option value="">{after.length ? 'And also after…' : 'Start it after…'}</option>
+        {options.map(([label, all]) => { const left = all.filter((o) => !after.includes(o.key)); return left.length > 0 && <optgroup key={label} label={label}>{left.map((o) => <option key={o.key} value={o.key}>{o.name}</option>)}</optgroup>; })}
+      </select>
+      {ends.length > 0 && (
+        <>
+          {children}
+          <fieldset className="choice stack">
+            <legend>{ends.length === 1 ? 'When it has finished' : 'When all have finished'}</legend>
+            <label><input type="radio" name={name} disabled={disabled} checked={starts === 'itself'} onChange={() => onStarts('itself')} />Start by itself</label>
+            <label><input type="radio" name={name} disabled={disabled} checked={starts === 'ok'} onChange={() => onStarts('ok')} />Ask me first</label>
+            <label className={deciders.length ? '' : 'off'}><input type="radio" name={name} disabled={disabled || !deciders.length} checked={starts === 'agent'} onChange={() => onStarts('agent')} /><span>{decider} decides<small>{deciders.length ? 'It is asked when it has finished, and can leave a note.' : !settings.handOver ? 'Switched off in the settings.' : 'Not possible: it runs in a terminal, or was started before this could be done.'}</small></span></label>
+          </fieldset>
+          <Switch label="Pass on the result" note={`It is told what ${ends.length === 1 ? ends[0]!.name : 'they'} said last.`} on={passOn} onChange={onPassOn} />
+        </>
+      )}
+    </div>
   );
 }
 
 /** In the inbox: something can go on, or could not. */
 export function NextButtons({ target, from }: { target: string; from: string }) {
-  const { planned, links } = useStore(), { plan, then } = useActs();
+  const { planned, links } = useStore(), { open, then } = useActs();
   const { run, busy, error } = useAction();
   const p = planned.get(target), l = links.find((x) => x.from === from && x.to === target);
   return (
     <>
       <div className="buttons small">
         {p && <button className="primary" disabled={busy} onClick={() => void run(() => connection.call('start_planned', { key: target }))}>{p.state === 'failed' ? 'Try again' : 'Start it'}</button>}
-        {p && <button onClick={() => plan(target)}>Change it</button>}
+        {p && <button onClick={() => open(target)}>Open it</button>}
         {!p && l && <button className="primary" disabled={busy} onClick={() => void run(() => connection.call('then', { from, to: target, now: true }))}>Try again</button>}
         {!p && l && <button onClick={() => then({ from, to: target })}>Change it</button>}
       </div>
@@ -50,19 +82,18 @@ export function NextButtons({ target, from }: { target: string; from: string }) 
 
 /** For an open agent: what it came after, and what comes after it. */
 export function Follow({ of }: { of: string }) {
-  const state = useStore(), { links, sessions, planned } = state, { open, launch, plan, then } = useActs();
+  const state = useStore(), { links, sessions, planned } = state, { open, launch, then } = useActs();
   const self = endOf(of, state);
   if (!self) return null;
   const came = links.filter((l) => l.kind === 'then' && l.to === of && l.doneAt), next = links.filter((l) => l.kind === 'then' && l.from === of);
-  const go = (key: string) => (isPlanned(key) ? plan(key) : open(key));
   return (
     <div className="follow" role="group" aria-label="Before and after">
-      {came.map((l) => { const e = endOf(l.from, state); return e && <button key={l.from} className="link" disabled={!e.sessions.length || l.from.startsWith('task:')} onClick={() => go(l.from)}>After {e.name}</button>; })}
+      {came.map((l) => { const e = endOf(l.from, state); return e && <button key={l.from} className="link" disabled={!e.sessions.length || l.from.startsWith('task:')} onClick={() => open(l.from)}>After {e.name}</button>; })}
       {next.map((l) => {
         const p = planned.get(l.to), s = sessions.get(l.to)?.session, name = p?.name ?? s?.name ?? '';
         if (!p && !s) return null;
         const note = p ? plannedStatus(p, links, state).label : l.doneAt ? '' : l.error ? 'was not told' : 'gets a prompt';
-        return <button key={l.to} className="chip-button" aria-label={`Next: ${name}${note ? `, ${note}` : ''}`} title={note} onClick={() => (p ? plan(l.to) : l.doneAt ? open(l.to) : then({ from: of, to: l.to }))}>{icons.next}{s ? <Avatar session={s} size={20} /> : p && plannedNeeds(p, links) ? <Sign tone="need" size={20} /> : <Kind id={p!.adapterId} size={20} />}<span>{name}</span></button>;
+        return <button key={l.to} className="chip-button" aria-label={`Next: ${name}${note ? `, ${note}` : ''}`} title={note} onClick={() => (p || l.doneAt ? open(l.to) : then({ from: of, to: l.to }))}>{icons.next}{s ? <Avatar session={s} size={20} /> : p && plannedNeeds(p, links) ? <Sign tone="need" size={20} /> : <Kind id={p!.adapterId} size={20} />}<span>{name}</span></button>;
       })}
       <button className="chip-button add" onClick={() => launch({ project: self.project, ...(self.task ? { task: self.task } : {}), after: [of] })}>{icons.plus}<span>What comes next</span></button>
     </div>

@@ -195,15 +195,16 @@ try {
     const task = p.getByRole('region', { name: 'Task Accept vouchers' });
     await seen(task);
     await task.getByRole('button', { name: 'Add subtask to Accept vouchers' }).tap();
-    await dialog.getByLabel('Subtask title').fill('Validate voucher codes');
+    await dialog.getByLabel('Title').fill('Validate voucher codes');
+    await dialog.getByLabel('Description').fill('say Codes are checked.');
     await fits();
     await dialog.getByRole('button', { name: 'Add subtask' }).tap();
-    await seen(task.getByLabel('0 of 1 subtasks done'));
-    await task.getByLabel('Status of Validate voucher codes').selectOption('review');
-    await seen(task.locator('.subtask-card.review'));
+    await seen(task.getByLabel('0 of 1 done'));
+    await task.getByRole('button', { name: 'Start: Validate voucher codes' }).tap();
+    await seen(task.getByRole('article', { name: 'Validate voucher codes' }).getByText('Finished'));
     await fits();
     await seen(page.getByRole('region', { name: 'Agents' }));
-    return demo.hub.tasks.get('payments-api\nAccept vouchers')?.subtasks?.[0]?.state === 'review';
+    return [...demo.hub.sessions.values()].some((s) => s.task === 'Accept vouchers' && s.prompt === 'say Codes are checked.');
   });
   await check('phone: the last card is not hidden by the message bar, and search opens over the filters', async () => {
     await p.locator('main').evaluate((m) => m.scrollTo(0, 1e6));
