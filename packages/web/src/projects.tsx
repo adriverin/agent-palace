@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { IconButton, useActs, useDrop, useStore } from './bits.tsx';
+import { IconButton, Tally, useActs, useDrop, useStore } from './bits.tsx';
+import { show } from './filter.ts';
 import { icons } from './icons.tsx';
-import { findProjects, projectTabs, sortInbox } from './model.ts';
+import { counts, findProjects, isWorker, projectOf, projectTabs, sortInbox, type Kind } from './model.ts';
+
+/** What one wants to know of a project without opening it. That the others rest says itself. */
+const telling: Kind[] = ['fail', 'need', 'limit', 'work', 'wait', 'good'];
 
 /** One line for each project with something open, and what matters most there. The search also finds the others. */
 export function Projects({ project, onChosen }: { project: string | null; onChosen?: () => void }) {
@@ -11,7 +15,9 @@ export function Projects({ project, onChosen }: { project: string | null; onChos
   // One that has nothing open any more stays while it is in view.
   if (project !== null && !all.some((p) => p.name === project)) all.push({ name: project, need: 0, open: 0, tone: null });
   const found = findProjects(all, sessions.values(), query);
-  const choose = (name: string | null) => { setQuery(''); go(name); onChosen?.(); };
+  const inside = Map.groupBy([...[...sessions.values()].filter((i) => isWorker(i) && counts(i.session) && i.session.taskState !== 'done').map((i) => i.session), ...planned.values()], projectOf);
+  /** Whoever comes by its name sees all of it. */
+  const choose = (name: string | null, kind?: Kind) => { setQuery(''); show({ filter: kind ?? 'open', query: '' }); go(name); onChosen?.(); };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Enter' && searched && found[0]) choose(found[0].name);
     // Only the search ends, not what is open beside it.
@@ -26,11 +32,14 @@ export function Projects({ project, onChosen }: { project: string | null; onChos
       <nav className="project-list" aria-label="Projects" ref={nav}>
         {!searched && <button aria-current={project === null ? 'page' : undefined} onClick={() => choose(null)}><span className="sign">{icons.grid}</span><span className="of">All projects</span></button>}
         {found.map((p) => (
-          <button key={p.name} title={p.name} aria-label={p.need ? `${p.name}, ${p.need} waiting for you` : p.name} aria-current={p.name === project ? 'page' : undefined} onClick={() => choose(p.name)}>
-            <span className="sign">{p.need ? <span className="badge-count" title={`${p.need} waiting for you`}>{p.need}</span> : p.tone ? <i className={`dot ${p.tone}`} /> : <i className="dot none" />}</span>
-            <span className="of">{p.name}</span>
-            {p.open > 0 && <span className="n" title={`${p.open} open`}>{p.open}</span>}
-          </button>
+          <div key={p.name} className={`entry-of ${p.name === project ? 'now' : ''}`}>
+            <button title={p.name} aria-label={p.need ? `${p.name}, ${p.need} waiting for you` : p.name} aria-current={p.name === project ? 'page' : undefined} onClick={() => choose(p.name)}>
+              <span className="sign">{p.need ? <span className="badge-count" title={`${p.need} waiting for you`}>{p.need}</span> : p.tone ? <i className={`dot ${p.tone}`} /> : <i className="dot none" />}</span>
+              <span className="of">{p.name}</span>
+              {p.open > 0 && <span className="n" title={`${p.open} open`}>{p.open}</span>}
+            </button>
+            <Tally of={inside.get(p.name) ?? []} where={p.name} only={telling} words={2} onChoose={(kind) => choose(p.name, kind)} />
+          </div>
         ))}
         {searched && !found.length && <p className="empty" role="status">No project has this name.</p>}
         {searched && !found.length && supportsProjects && <button className="make" onClick={() => { const name = query.trim(); setQuery(''); onChosen?.(); add(name); }}><span className="sign">{icons.plus}</span><span className="of">Create “{query.trim()}”</span></button>}

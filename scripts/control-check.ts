@@ -48,8 +48,8 @@ try {
     if (all.length) throw new Error(all.join('\n'));
   };
   await check('a whole card has the colour of its state, and text on it is readable, in light and dark', async () => {
-    const colours = () => page.evaluate(() => Object.fromEntries(['need', 'work', 'review', 'fail'].map((k) => [k, getComputedStyle(document.querySelector(`.tile.${k} .card`)!).backgroundColor])));
-    for (const k of ['need', 'work', 'review', 'fail']) await seen(page.locator(`.tile.${k}`));
+    const colours = () => page.evaluate(() => Object.fromEntries(['need', 'work', 'review', 'limit'].map((k) => [k, getComputedStyle(document.querySelector(`.tile.${k} .card`)!).backgroundColor])));
+    for (const k of ['need', 'work', 'review', 'limit']) await seen(page.locator(`.tile.${k}`));
     const all = Object.values(await colours());
     if (new Set(all).size !== 4) throw new Error(all.join(' '));
     await readable();
@@ -62,12 +62,12 @@ try {
     await seen(c.getByText('2 of 3'));
   });
   await check('a project says how its agents are split, and filters count them', async () => {
-    await seen(project('shop').getByText('1 needs you'));
+    await seen(project('shop').getByText('1 waits for you'));
     await seen(project('shop').getByText('2 working'));
     await filter('Working');
     await gone(card('Release the shop'));
     await seen(card('Run the full test suite'));
-    await seen(project('shop').getByText('1 needs you')); // still the whole project
+    await seen(project('shop').getByText('1 waits for you')); // still the whole project
     await filter('All');
   });
 
@@ -299,7 +299,7 @@ try {
   await check('with nothing waiting, the notifications say so and the page is calm', async () => {
     for (const i of [...demo.hub.inbox.values()]) if (i.request) await demo.hub.respond(i.sessionKey, i.request.id, i.request.kind === 'question' ? { type: 'answers', answers: { [i.request.questions![0]!.id]: ['x'] } } : { type: 'decision', decision: 'deny' }); else demo.hub.dismiss(i.key);
     for (const i of [...demo.hub.inbox.values()]) demo.hub.dismiss(i.key);
-    await seen(page.getByRole('region', { name: 'Notifications' }).getByText('Nothing needs you.', { exact: false }));
+    await seen(page.getByRole('region', { name: 'Notifications' }).getByText('Nothing waits for you.', { exact: false }));
     if ((await page.getByRole('button', { name: /^Notifications/ }).textContent()) !== 'Notifications') throw new Error('it still counts something');
     await seen(agents.getByRole('heading', { name: /is working|have finished/ }));
     await shot('control-8-calm');

@@ -1,8 +1,8 @@
 import type { Session } from '@acc/core';
 import type { Brief, Planned, ProjectBrief } from '@acc/daemon/hub';
-import { Code, Dots, IconButton, Points, Split, StatusLine, Summarise, useActs, useNow, useStore } from './bits.tsx';
+import { Code, GoOn, IconButton, Points, StatusLine, Summarise, Tally, useActs, useNow, useStore } from './bits.tsx';
 import { Avatar, Hub, icons } from './icons.tsx';
-import { ago, briefOf, byTask, groups, inOrder, news, outdated, projectBrief, projectOf, storedProject, taskKey, taskTarget, visible, workOn, type Item, type TaskGroup } from './model.ts';
+import { ago, briefOf, bucket, byTask, groups, inOrder, news, outdated, projectBrief, projectOf, storedProject, taskKey, taskTarget, visible, workOn, type Item, type TaskGroup } from './model.ts';
 import { AddSubtask, Columns, TaskProgress, WorkCard } from './subtasks.tsx';
 
 /** Every project: how it stands, and its agents. Orchestrators come first, because they stand above the projects. */
@@ -37,7 +37,7 @@ function Project({ name, items, plans, selected, showTasks, query }: { showTasks
     <section className="project" aria-label={name}>
       <header>
         <h3><button className="plain-button" title="Open this project" onClick={() => go(name)}>{name}{icons.next}</button></h3>
-        <Split sessions={all} />
+        <Tally of={[...all, ...plans.filter((p) => projectOf(p) === name)]} where={name} bar words={5} />
         <span className="spring" />
         {all.length > 0 && storedProject(name) && <Summarise of={{ project: name }} again={!!brief || all.some((s) => briefs.has(s.key))} />}
         {all.length > 1 && <WriteToAll name={name} />}
@@ -77,8 +77,8 @@ export function TaskHead({ project, group: { name, rest, prefix, about, items, p
     <header className="task-head">
       <div className="task-summary">
         <Code>{prefix}</Code><h4 title={about ? `${name}\n\n${about}` : rest ? 'Agents that have no other task' : name}>{name}</h4>
-        {!rest && work.planned.length + work.done > 0 ? <TaskProgress {...work} /> : <Dots sessions={items.map((i) => i.session)} />}
-        {rest && planned.length > 0 && <span className="later">{planned.length} not started</span>}
+        {!rest && work.planned.length + work.done > 0 && <TaskProgress {...work} />}
+        <Tally of={[...work.items.map((i) => i.session).filter((s) => bucket(s) !== 'done'), ...work.planned]} where={name} />
       </div>
       {(kanban ? work.total : items.length + planned.length) > 0 && <AddSubtask project={project} name={name} />}
       {items.length > 1 && <IconButton label={`Write to everyone on ${name}`} onClick={() => write([taskTarget(project, name)])}>{icons.write}</IconButton>}
@@ -120,7 +120,7 @@ export function Lead({ session: s, selected }: { session: Session; selected: boo
         <span className="news">{news(s, briefOf(s, briefs)) || 'Tell it what you want done.'}</span>
       </button>
       {team.length > 0 && <div className="team" role="group" aria-label="Agents it directed">{team.slice(-8).map((t) => <button key={t.key} title={t.name} aria-label={`Open ${t.name}`} onClick={() => open(t.key)}><Avatar session={t} size={26} /></button>)}</div>}
-      <button className="primary" onClick={() => write([s.key])}>Write to it</button>
+      <div className="buttons"><GoOn item={sessions.get(s.key)!} /><button className="primary" onClick={() => write([s.key])}>Write to it</button></div>
     </section>
   );
 }

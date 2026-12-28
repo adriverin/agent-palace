@@ -42,9 +42,10 @@ export const nearestTown = (world: World, at: Point): string | undefined => worl
 
 export const label = (a: AgentView) => [a.code, a.name].filter(Boolean).join(' · ');
 export const details = (a: AgentView) => [a.role === 'manager' ? 'Orchestrator' : a.role === 'guide' ? 'Project conversation' : '', a.harnessName, a.model, a.status].filter(Boolean).join(' · ');
-const moods: [Mood, Standing['kind']][] = [['fail', 'fail'], ['need', 'need'], ['limit', 'limit'], ['work', 'work'], ['waits', 'wait'], ['good', 'good'], ['idle', 'idle'], ['off', 'off'], ['planned', 'planned']];
-/** Each state that somebody is in, with how many, most urgent first. */
-export const counted = (c: Counts) => moods.flatMap(([mood, kind]) => { const n = c[mood]; return n ? [{ mood, says: countOf(kind, n) }] : []; });
+/** What the dashboard calls each state of the picture, most urgent first. */
+export const kindOf = { fail: 'fail', need: 'need', limit: 'limit', work: 'work', waits: 'wait', good: 'good', idle: 'idle', off: 'off', planned: 'planned' } as const satisfies Record<Mood, Standing['kind']>;
+/** Each state that somebody is in, with how many. */
+export const counted = (c: Counts) => Object.entries(kindOf).flatMap(([mood, kind]) => { const n = c[mood as Mood]; return n ? [{ kind, says: countOf(kind, n) }] : []; });
 /** Such as "1 waits for you · 2 working · 1 not started". */
 export const tally = (c: Counts) => counted(c).map((x) => x.says).join(' · ');
 

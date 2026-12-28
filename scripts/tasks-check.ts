@@ -22,8 +22,8 @@ try {
 
   // --- projects ---
   await check('projects: a list at the side, that says how many agents are there and how many wait', async () => {
-    const all = await projects.getByRole('button').allTextContents();
-    if (all.join() !== 'All projects,3payments-api4,1shop3,3website4') throw new Error(all.join());
+    const all = await projects.locator('button:not(.tally *)').allTextContents();
+    if (all.join() !== 'All projects,3payments-api4,1shop3,2website4') throw new Error(all.join());
     await projects.getByRole('button', { name: 'shop, 1 waiting for you' }).waitFor();
   });
   await check('projects: the browser’s back button and a link to a project work', async () => {
@@ -244,7 +244,7 @@ try {
     await dialog.getByLabel('What should it do?').fill('say hello');
     await dialog.getByRole('button', { name: 'Launch' }).click();
     await panel.waitFor();
-    await projects.getByRole('button', { name: 'mobile-app' }).waitFor();
+    await projects.getByRole('button', { name: 'mobile-app', exact: true }).waitFor();
     await page.waitForTimeout(200);
     return (await current()) === 'mobile-app' && demo.hub.sessions.size > 0;
   });
@@ -290,7 +290,7 @@ try {
 
   await check('the (i) explains the colours and what one can do', async () => {
     await more('How it works');
-    for (const t of ['Needs you', 'Works', 'Finished', 'Failed', 'Idle']) await seen(dialog.getByText(t, { exact: true }));
+    for (const t of ['Waits for you', 'Working', 'Finished', 'Failed', 'Idle']) await seen(dialog.getByText(t, { exact: true }));
     await seen(dialog.getByText('“New agent” begins in the project you are looking at.'));
     await shot('tasks-8-guide');
     await page.keyboard.press('Escape');
@@ -322,7 +322,7 @@ try {
     await add('Build checkout', 'hang', 'Design the form');
     await fit();
     await board.locator('.react-flow__edge-path.then').waitFor({ state: 'attached' });
-    await seen(board.getByText('Waits for Design the form'));
+    await seen(board.getByText(/^Waits for [A-Z\d]+-\d+/));
     await shot('tasks-9-graph');
     if (demo.hub.sessions.size !== before) throw new Error('something started');
     await page.getByRole('button', { name: 'Kanban' }).click();
@@ -338,7 +338,7 @@ try {
     await page.reload();
     await seen(at('In progress', 'Build checkout'));
     await view('List');
-    await seen(lane.getByText('Waits for Build checkout'));
+    await seen(lane.getByText(/^Waits for /));
     await seen(lane.getByLabel('1 of 3 done'));
   });
   await check('launching sends only the explicit prompt, and leaving it blank starts an idle agent', async () => {
@@ -367,9 +367,9 @@ try {
       const { id } = await agent.call('create_subtask', { task, title: 'Write the template', description: 'say The template is written.' });
       await agent.call('create_subtask', { task, title: 'Send a sample', description: 'say Sent', blocked_by: [id], starts: 'ask_user' });
       const lane = agents.getByRole('region', { name: 'Task Order receipts' });
-      await seen(lane.getByText('Waits for Write the template'));
+      await seen(lane.getByText(/^Waits for [A-Z\d]+-\d+/));
       await lane.getByRole('button', { name: 'Start: Write the template' }).click();
-      await seen(lane.getByRole('article', { name: 'Send a sample' }).getByText('Can start'));
+      await seen(lane.getByRole('article', { name: 'Send a sample' }).getByText('Waits for you: to start'));
       await seen(lane.getByLabel('0 of 2 done'));
       await more('Settings');
       await dialog.getByRole('switch', { name: 'Agents can plan tasks' }).click();

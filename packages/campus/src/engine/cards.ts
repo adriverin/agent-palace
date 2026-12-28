@@ -9,8 +9,9 @@ type Tone = 'need' | 'work' | 'waits' | 'limit' | 'good' | 'fail' | 'lead' | 're
 const tones: Record<Tone, { mark: Pair; text: Pair; card: Pair }> = {
   need: { mark: ['#db7600', '#ffb765'], text: ['#5c2f00', '#ffe3c0'], card: ['#ffe2a6', '#7d4c00'] },
   work: { mark: ['#2470f0', '#8db6ff'], text: ['#0b3a86', '#dbe7ff'], card: ['#cfdfff', '#1d4499'] },
-  waits: { mark: ['#0b7285', '#7fd8e6'], text: ['#0a4a57', '#d2f3f8'], card: ['#c5e9ef', '#145561'] },
-  limit: { mark: ['#5b5470', '#bdb4d6'], text: ['#37324a', '#ebe6f7'], card: ['#dcd8e6', '#46405a'] },
+  // These two are from standing.css.
+  waits: { mark: ['#3a7b9a', '#8cc4dd'], text: ['#174254', '#d8edf6'], card: ['#cbe3ee', '#27546a'] },
+  limit: { mark: ['#a8317f', '#ff9fd6'], text: ['#701d4e', '#ffe0f2'], card: ['#f0b4dc', '#7a2a63'] },
   good: { mark: ['#0a7f60', '#5bd6b2'], text: ['#07503d', '#d3f5ea'], card: ['#bfead6', '#0c5c49'] },
   fail: { mark: ['#c4262e', '#ff958f'], text: ['#7d141b', '#ffdcd9'], card: ['#ffc4c0', '#7f1c27'] },
   lead: { mark: ['#7a5af0', '#b8a6ff'], text: ['#3d2799', '#e9e2ff'], card: ['#dcd2ff', '#43329a'] },
@@ -53,7 +54,7 @@ function sign(g: CanvasRenderingContext2D, mood: Mood, x: number, y: number, r: 
   g.fillStyle = g.strokeStyle = c;
   g.beginPath();
   const empty = mood === 'idle' || mood === 'off' || mood === 'planned';
-  if (mood === 'fail' || mood === 'limit') g.roundRect(x - r, y - r, 2 * r, 2 * r, r * 0.4); else g.arc(x, y, r, 0, 7);
+  if (mood === 'fail') g.roundRect(x - r, y - r, 2 * r, 2 * r, r * 0.4); else g.arc(x, y, r, 0, 7);
   if (empty) { g.lineWidth = 1.4; if (mood === 'planned') g.setLineDash([2, 2]); g.stroke(); g.setLineDash([]); } else g.fill();
   g.strokeStyle = g.fillStyle = empty ? c : ink;
   g.lineWidth = Math.max(1.3, r * 0.3);
@@ -62,9 +63,10 @@ function sign(g: CanvasRenderingContext2D, mood: Mood, x: number, y: number, r: 
   else if (mood === 'work') { for (const k of [-1, 0, 1]) { g.beginPath(); g.arc(x + k * r * 0.48, y, r * 0.19, 0, 7); g.fill(); } }
   else if (mood === 'good') { g.moveTo(x - r * 0.42, y + r * 0.02); g.lineTo(x - r * 0.1, y + r * 0.36); g.lineTo(x + r * 0.46, y - r * 0.34); g.stroke(); }
   else if (mood === 'fail') { g.moveTo(x - r * 0.38, y - r * 0.38); g.lineTo(x + r * 0.38, y + r * 0.38); g.moveTo(x + r * 0.38, y - r * 0.38); g.lineTo(x - r * 0.38, y + r * 0.38); g.stroke(); }
-  else if (mood === 'waits') { g.moveTo(x - r * 0.42, y - r * 0.5); g.lineTo(x + r * 0.42, y - r * 0.5); g.lineTo(x - r * 0.42, y + r * 0.5); g.lineTo(x + r * 0.42, y + r * 0.5); g.closePath(); g.fill(); }
-  else if (mood === 'limit') { for (const k of [-1, 1]) { g.moveTo(x + k * r * 0.3, y - r * 0.4); g.lineTo(x + k * r * 0.3, y + r * 0.4); } g.stroke(); }
-  else if (mood === 'planned') { g.moveTo(x, y - r * 0.45); g.lineTo(x, y); g.lineTo(x + r * 0.35, y); g.stroke(); }
+  // One that hangs on another, sand that runs, and what can be started: as in icons.tsx.
+  else if (mood === 'waits') { g.lineWidth = Math.max(1, r * 0.18); g.moveTo(x - r * 0.3, y); g.lineTo(x + r * 0.3, y); g.stroke(); g.beginPath(); g.arc(x - r * 0.42, y, r * 0.2, 0, 7); g.arc(x + r * 0.42, y, r * 0.26, 0, 7); g.fill(); }
+  else if (mood === 'limit') { g.moveTo(x - r * 0.42, y - r * 0.5); g.lineTo(x + r * 0.42, y - r * 0.5); g.lineTo(x - r * 0.42, y + r * 0.5); g.lineTo(x + r * 0.42, y + r * 0.5); g.closePath(); g.fill(); }
+  else if (mood === 'planned') { g.moveTo(x - r * 0.24, y - r * 0.4); g.lineTo(x + r * 0.42, y); g.lineTo(x - r * 0.24, y + r * 0.4); g.closePath(); g.fill(); }
   else if (mood === 'idle') { g.moveTo(x - r * 0.36, y); g.lineTo(x + r * 0.36, y); g.stroke(); }
 }
 function body(g: CanvasRenderingContext2D, w: number, h: number, tone: Tone, d: 0 | 1, strong = false, dashed = false) {

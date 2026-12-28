@@ -5,9 +5,9 @@ import type { AgentView } from '@acc/campus/scene';
 import { castle, sizes, theMap, type BuildingPlace, type TownPlace } from '@acc/campus/world';
 import { Split, useActs } from './bits.tsx';
 import type { Change, Reach } from './campus-controls.tsx';
-import { details, label, tally } from './campus-lookup.ts';
+import { details, kindOf, label, tally } from './campus-lookup.ts';
 import { Dialog } from './dialogs.tsx';
-import { icons } from './icons.tsx';
+import { icons, Sign } from './icons.tsx';
 import { projectOf, taskTarget } from './model.ts';
 import { useOpenAgents } from './overview.tsx';
 import { AddSubtask, TaskProgress } from './subtasks.tsx';
@@ -40,8 +40,8 @@ const byName = <T,>(name: (x: T) => string) => (a: T, b: T) => name(a).localeCom
 const Line = ({ icon, name, about, onOpen, children }: { icon: ReactNode; name: string; about: string; onOpen: () => void; children?: ReactNode }) =>
   <li><button onClick={onOpen}>{icon}<span><strong>{name}</strong><small>{about}</small></span></button>{children}</li>;
 const Person = ({ a, open, children }: { a: AgentView; open: (key: string) => void; children?: ReactNode }) => (
-  <li><button onClick={() => open(a.key)}><i className={`dot ${a.mood}`} />
-    <span><strong>{label(a)}</strong><small className={`status ${a.mood}`}>{details(a)}</small>{(a.line || a.goal) && <small>{a.line || a.goal}</small>}</span>
+  <li><button onClick={() => open(a.key)}><Sign tone={kindOf[a.mood]} size={18} />
+    <span><strong>{label(a)}</strong><small className={`status ${kindOf[a.mood]}`}>{details(a)}</small>{(a.line || a.goal) && <small>{a.line || a.goal}</small>}</span>
   </button>{children}</li>
 );
 

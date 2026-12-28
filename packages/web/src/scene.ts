@@ -54,7 +54,7 @@ function waiting({ inbox, sessions, planned }: Source): Map<string, Needs> {
   }
   return all;
 }
-export const looks: Record<Standing['kind'], Mood> = { fail: 'fail', need: 'need', limit: 'limit', work: 'work', wait: 'waits', good: 'good', idle: 'idle', planned: 'planned', off: 'off', done: 'off' };
+const looks: Record<Standing['kind'], Mood> = { fail: 'fail', need: 'need', limit: 'limit', work: 'work', wait: 'waits', good: 'good', idle: 'idle', planned: 'planned', off: 'off', done: 'off' };
 /** Who has not started sits there and does not work, whatever it waits for. Nobody knows how one is whose connection was lost, so that is for the user to look at. */
 const moodOf = (of: Item | Planned, { kind }: Standing): Mood => ('session' in of ? (kind === 'off' && of.session.connection === 'disconnected' ? 'fail' : looks[kind]) : kind === 'wait' ? 'planned' : looks[kind]);
 function person(of: Item | Planned, state: Source, needs: Needs, at: Standing): AgentView {

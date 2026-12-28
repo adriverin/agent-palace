@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import type { Session } from '@acc/core';
-import { useNow } from './bits.tsx';
-import { status, type Tone } from './model.ts';
+import type { Planned } from '@acc/daemon/hub';
+import { useStanding } from './bits.tsx';
+import type { Kind as State, Standing } from './model.ts';
 
 const Line = ({ children, size = 18 }: { children: ReactNode; size?: number }) => (
   <svg viewBox="0 0 20 20" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
@@ -58,14 +59,24 @@ const outline = (adapterId: string): ReactNode =>
   : adapterId === 'codex' ? <polygon points={corners} strokeWidth="6" strokeLinejoin="round" />
   : <rect x="3" y="3" width="34" height="34" rx="11" />;
 
-const marks: Record<Tone, ReactNode> = {
+const go = <path d="M16 13.2v13.6L27 20z" fill="currentColor" strokeWidth="2" />;
+/** Each state has a sign of its own, so that its colour never says it alone. */
+const marks: Record<State, ReactNode> = {
   need: <><path d="M20 11.5v10" /><path d="M20 27.7v.1" /></>,
   work: <g className="dots" stroke="none" fill="currentColor"><circle cx="12.8" cy="20" r="2.4" /><circle cx="20" cy="20" r="2.4" /><circle cx="27.2" cy="20" r="2.4" /></g>,
   good: <path d="m13 20.8 4.7 4.7 9.3-10.7" />,
   idle: <path d="M16.3 14.5v11M23.7 14.5v11" />,
   fail: <path d="m14.5 14.5 11 11M25.5 14.5l-11 11" />,
-  off: <path d="M25.8 22.7A7 7 0 0 1 17.3 14.2a7 7 0 1 0 8.5 8.5z" fill="currentColor" strokeWidth="1.5" />,
+  // Sand that runs: only time helps.
+  limit: <path d="M14.5 12h11M14.5 28h11M15.8 12.3c0 4.4 8.4 5.2 8.4 7.7s-8.4 3.3-8.4 7.7M24.2 12.3c0 4.4-8.4 5.2-8.4 7.7s8.4 3.3 8.4 7.7" strokeWidth="2.4" />,
+  // One that hangs on another.
+  wait: <><circle cx="13" cy="20" r="3.6" strokeWidth="2.6" /><path d="M17 20h6.2" /><circle cx="27" cy="20" r="4" fill="currentColor" stroke="none" /></>,
+  planned: <path d="M16 13.2v13.6L27 20z" strokeWidth="2.6" />,
+  // A plug that is out.
+  off: <path d="M11 20h5.2M23.8 20H29M16.2 15.6v8.8M23.8 15.6v8.8" />,
+  done: <path d="m10.5 20.8 4.2 4.2 8-9.4M20.6 24.4l.6.6 8-9.4" strokeWidth="2.6" />,
 };
+const signOf = ({ kind, waits }: Standing): ReactNode => (waits?.for !== 'you' ? marks[kind] : waits.to === 'answer' ? asks : waits.to === 'permission' ? marks.need : go);
 const asks = <><path d="M16 16.3a4 4 0 1 1 6.1 3.4c-1.4.9-2.1 1.5-2.1 3" /><path d="M20 27.7v.1" /></>;
 const hub = <><path d="M20 20 12.5 14M20 20l7.5-6M20 20v8.7" strokeWidth="2" /><g fill="currentColor" stroke="none"><circle cx="20" cy="20" r="3.7" /><circle cx="12.3" cy="13.8" r="2.7" /><circle cx="27.7" cy="13.8" r="2.7" /><circle cx="20" cy="29" r="2.7" /></g></>;
 
@@ -82,18 +93,20 @@ export const Kind = ({ id, size = 26 }: { id: string; size?: number }) => (
 );
 
 /** A state without an agent, to explain it. */
-export const Sign = ({ tone, size = 30 }: { tone: Tone; size?: number }) => (
+export const Sign = ({ tone, size = 30 }: { tone: State; size?: number }) => (
   <svg className={`avatar ${tone}`} viewBox="0 0 40 40" width={size} height={size} aria-hidden="true"><circle className="shape" cx="20" cy="20" r="18" /><g className="mark">{marks[tone]}</g></svg>
 );
 
-/** Outline: which agent. Colour and sign: its state. Always next to the state in words. */
-export function Avatar({ session: s, size = 36 }: { session: Session; size?: number }) {
-  const { tone } = status(s, useNow()), mark = tone === 'need' && s.execution === 'waiting_input' ? asks : marks[tone];
-  if (s.directs === null) return <svg className={`avatar ${tone}`} viewBox="0 0 40 40" width={size} height={size} aria-hidden="true"><g className="shape">{outline(s.adapterId)}</g><g className="mark">{mark}</g></svg>;
+/** Outline: which agent, and broken as long as there is none behind it. Colour and sign: its state. Always next to the state in words. */
+export function Avatar({ session: s, size = 36 }: { session: Session | Planned; size?: number }) {
+  const at = useStanding(s), sign = signOf(at), directs = 'directs' in s && s.directs !== null;
+  // It moves as long as something comes from it.
+  const look = `${at.kind} ${at.time.startsWith('nothing new') ? 'quiet' : ''}`;
+  if (!directs) return <svg className={`avatar ${look} ${'directs' in s ? '' : 'to-come'}`} viewBox="0 0 40 40" width={size} height={size} aria-hidden="true"><g className="shape">{outline(s.adapterId)}</g><g className="mark">{sign}</g></svg>;
   return (
     <span className="with-badge">
       {s.chat ? <Bubble size={size} /> : <Hub size={size} />}
-      <svg className={`avatar badge ${tone}`} viewBox="0 0 40 40" width={size * 0.5} height={size * 0.5} aria-hidden="true"><circle className="shape" cx="20" cy="20" r="19" /><g className="mark">{mark}</g></svg>
+      <svg className={`avatar badge ${look}`} viewBox="0 0 40 40" width={size * 0.5} height={size * 0.5} aria-hidden="true"><circle className="shape" cx="20" cy="20" r="19" /><g className="mark">{sign}</g></svg>
     </span>
   );
 }

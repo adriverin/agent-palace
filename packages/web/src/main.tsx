@@ -4,6 +4,7 @@ import { App } from './app.tsx';
 import { connection } from './connection.ts';
 import './style.css';
 import './tasks.css';
+import './standing.css';
 
 void connection.start();
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
@@ -13,7 +14,7 @@ export { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 export { createPortal } from 'react-dom';
 export { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 export { Code, IconButton, Problem, Split, StepsBar, Summarise, useActs, useAction, useMedia, useNow, useStore } from './bits.tsx';
-export { Avatar, icons, Kind } from './icons.tsx';
+export { Avatar, icons, Kind, Sign } from './icons.tsx';
 export { Entry } from './inbox.tsx';
 export { meant } from './request.tsx';
 export { connection };

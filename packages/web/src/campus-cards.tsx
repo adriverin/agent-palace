@@ -7,14 +7,14 @@ import type { Session, TaskState } from '@acc/core';
 import { atWork } from '@acc/core/finished';
 import type { Brief, Planned, ProjectBrief } from '@acc/daemon/hub';
 import { Code, IconButton, Problem, StepsBar, Summarise, useAction, useActs, useNow, useStore } from './bits.tsx';
-import { counted, details, label } from './campus-lookup.ts';
+import { counted, details, kindOf, label } from './campus-lookup.ts';
 import { Long, Name, renameTask } from './campus-name.tsx';
 import type { Aim } from './campus-hover.tsx';
 import { connection } from './connection.ts';
-import { Avatar, icons, Kind } from './icons.tsx';
+import { Avatar, icons, Kind, Sign } from './icons.tsx';
 import { Entry } from './inbox.tsx';
 import { ago, agentName, before, briefOf, compose, delivery, goal, goOn, inWords, modelName, onBoard, outdated, plainStep, plannedRule, progress, projectBrief, projectOf, shortName, standing, taskBrief, workOn, type Item } from './model.ts';
-import { looks, urgency, type Frame } from './scene.ts';
+import { urgency, type Frame } from './scene.ts';
 import { TaskProgress } from './subtasks.tsx';
 
 export interface CardProps {
@@ -56,7 +56,7 @@ function Card({ sign, name, title, state, finger, close, children, foot, error }
 }
 const Fact = ({ name, note, children }: { name: string; note?: ReactNode; children: ReactNode }) => <div className="fact"><h4>{name}{note && <small>{note}</small>}</h4>{children}</div>;
 /** How many are in which state, in words and with the signs of the picture. */
-export const Tally = ({ counts }: { counts: Counts }) => <p className="legend">{counted(counts).map(({ mood, says }) => <span key={mood}><i className={`dot ${mood}`} />{says}</span>)}</p>;
+export const Tally = ({ counts }: { counts: Counts }) => <p className="legend">{counted(counts).map(({ kind, says }) => <span key={kind}><Sign tone={kind} size={15} />{says}</span>)}</p>;
 
 /** So long "Undo" stays when the pointer has left. */
 const regret = 6000;
@@ -89,7 +89,7 @@ function Agent({ item, finger, close, open }: CardProps & { item: Item }) {
   return (
     <Card name={name} finger={finger} close={close} sign={<Avatar session={s} size={34} />} error={<Problem onClose={() => { setError(''); marks.setError(''); }}>{error || marks.error}</Problem>}
       title={<div className="row"><Code>{shortName(s, state)}</Code><Name value={name} what="the agent" onSave={(name) => connection.call('edit', { key: s.key, name })} /></div>}
-      state={<span className={`status ${looks[at.kind]}`} title={at.why}><span>{inWords(at)}</span>{at.time && <span className="time">{at.time}</span>}</span>}
+      state={<span className={`status ${at.kind}`} title={at.why}><span>{inWords(at)}</span>{at.time && <span className="time">{at.time}</span>}</span>}
       foot={<>
         {over ? <button data-stay={marks.fresh ? '' : undefined} disabled={marks.busy} onClick={marks.was ? marks.undo : call('edit', { taskState: 'active' })}>{marks.was ? 'Undo' : 'Reopen'}</button>
           : <button className={at.kind === 'good' ? 'primary' : ''} disabled={marks.busy} onClick={() => marks.done([s])}>{icons.check}Mark as done</button>}
@@ -144,7 +144,7 @@ function Waiting({ all, open, more }: { all: AgentView[]; open: (key: string) =>
   if (!waiting.length) return null;
   return (
     <Fact name="Waits for you">
-      <ul className="campus-waiting">{waiting.slice(0, most).map((a) => <li key={a.key}><button title={details(a)} onClick={() => open(a.key)}><i className={`dot ${a.mood}`} /><span><strong>{label(a)}</strong><small>{a.line || a.status}</small></span></button></li>)}</ul>
+      <ul className="campus-waiting">{waiting.slice(0, most).map((a) => <li key={a.key}><button title={details(a)} onClick={() => open(a.key)}><Sign tone={kindOf[a.mood]} size={18} /><span><strong>{label(a)}</strong><small>{a.line || a.status}</small></span></button></li>)}</ul>
       {waiting.length > most && <button className="link" onClick={more}>{waiting.length - most} more</button>}
     </Fact>
   );

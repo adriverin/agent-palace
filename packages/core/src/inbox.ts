@@ -1,3 +1,4 @@
+import { planStop } from './limits.ts';
 import type { Session } from './state.ts';
 import type { AgentRequest } from './types.ts';
 
@@ -48,7 +49,7 @@ export function inboxChanges(prev: Session, next: Session, now: number): InboxCh
 
   const turn = next.lastTurn;
   if (turn && turn !== prev.lastTurn && turn.outcome !== 'interrupted') {
-    if (turn.outcome === 'failed') add(`turn@${turn.turnId ?? turn.endedAt}`, 'failed', 'Stopped with an error', turn.error ?? '');
+    if (turn.outcome === 'failed') add(`turn@${turn.turnId ?? turn.endedAt}`, 'failed', planStop(turn, undefined, now) ? 'Its plan is used up' : 'Stopped with an error', turn.error ?? '');
     else if (next.question) add(`turn@${turn.turnId ?? turn.endedAt}`, 'question', next.question.text, next.question.options.map((o) => o.label).join(' | '));
     else add(`turn@${turn.turnId ?? turn.endedAt}`, 'finished', 'Finished its turn', next.activity);
   }
