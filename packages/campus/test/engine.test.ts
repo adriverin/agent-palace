@@ -296,6 +296,13 @@ test('the edge of a tile goes on around it, and half solid colours are multiplie
 
 /** The pixels of a drawing as text, to see that two are not the same. */
 const pixels = (a: Atlas, s: Sprite) => { const out: string[] = []; for (let y = 0; y < s.h; y++) { const at = ((s.v + y) * a.size + s.u) * 4; out.push(Buffer.from(a.data.subarray(at, at + s.w * 4)).toString('base64')); } return `${s.w}×${s.h} ${out.join('')}`; };
+test('no line shows between two pieces of a wall: their edges go on around them', () => {
+  const at = (x: number, y: number) => new Uint32Array(atlas.data.buffer)[y * atlas.size + x];
+  for (const name of atlas.names().filter((n) => /^(cap|paper|low-)/.test(n))) {
+    const s = atlas.get(name);
+    for (let y = s.v; y < s.v + s.h; y++) assert.deepEqual([at(s.u - 1, y), at(s.u + s.w, y)], [at(s.u, y), at(s.u + s.w - 1, y)], name);
+  }
+});
 test('everything that a world can contain has a drawing of its own', () => {
   const seen = new Map<string, string>(), own = (name: string) => {
     assert(atlas.has(name), `no drawing for ${name}`);
