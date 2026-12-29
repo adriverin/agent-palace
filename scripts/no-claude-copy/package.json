@@ -1,0 +1,6 @@
+{
+  "name": "no-claude-copy",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Nothing. Stands in for the copies of Claude Code (300+ MB) that the Claude SDK would bring, see \"overrides\" in the package.json of the project. The app uses the claude that the user has installed."
+}
