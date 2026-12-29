@@ -700,7 +700,7 @@ export class Hub {
       /** A subtask is an agent that has not started. */
       startsSubtasks: true,
       supportsChat: true,
-      supportsHistory: true,
+      supportsHistory: true, supportsFiles: true,
       tasks: [...this.tasks.values()],
       projects: [...this.projects.values()],
       devices: this.deviceList(),

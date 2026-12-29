@@ -6,7 +6,7 @@ import { connection, here } from './connection.ts';
 import { LeadSheet, PastConversations, SettingsSheet, TaskSheet, wantsNotice } from './dialogs.tsx';
 import { Dock } from './dock.tsx';
 import { Door } from './door.tsx';
-import { draftOf, moveDraft } from './drafts.ts';
+import { begun, moveDraft } from './drafts.ts';
 import { Guide } from './guide.tsx';
 import { Hub, icons } from './icons.tsx';
 import { Inbox } from './inbox.tsx';
@@ -121,7 +121,7 @@ export function App() {
     move({ project, agent, campus: !campus });
   }, [move]);
   const release = useCallback(() => {
-    if (!pinned.current || now.current.talk || draftOf('dock')) return;
+    if (!pinned.current || now.current.talk || begun('dock')) return;
     pinned.current = false;
     setTo(null);
   }, []);
@@ -130,7 +130,7 @@ export function App() {
   const travel = useCallback((name: string | null, instead = false) => {
     if (name === now.current.project) return;
     if (name !== null) localStorage.setItem('acc-project', name);
-    if (!now.current.talk && !draftOf('dock')) setTo((t) => (t && chatScope(t) !== null ? null : t));
+    if (!now.current.talk && !begun('dock')) setTo((t) => (t && chatScope(t) !== null ? null : t));
     else if (!chosen.current) { pinned.current = true; setTo(usually.current); }
     move({ project: name, agent: now.current.agent }, instead);
   }, [move]);

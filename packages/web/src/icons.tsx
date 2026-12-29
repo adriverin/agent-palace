@@ -37,6 +37,8 @@ export const icons = {
   kanban: <Line size={16}><rect x="3" y="3.5" width="3.8" height="13" rx="1.4" /><rect x="8.1" y="3.5" width="3.8" height="8" rx="1.4" /><rect x="13.2" y="3.5" width="3.8" height="10.5" rx="1.4" /></Line>,
   list: <Line size={16}><path d="M7.5 5h9M7.5 10h9M7.5 15h9M3.6 5h.1M3.6 10h.1M3.6 15h.1" /></Line>,
   again: <Line size={16}><path d="M15.8 10a5.8 5.8 0 1 1-1.9-4.3M14.3 2.8v3.3H11" /></Line>,
+  clip: <Line><path d="m15.8 9.3-5.9 5.9a3.4 3.4 0 0 1-4.8-4.8l6.3-6.3a2.2 2.2 0 0 1 3.2 3.2l-6 6a1.1 1.1 0 0 1-1.6-1.6l5.2-5.2" /></Line>,
+  file: <Line><path d="M5.2 4.3a1.5 1.5 0 0 1 1.5-1.5h4.8l3.3 3.4v9.5a1.5 1.5 0 0 1-1.5 1.5H6.7a1.5 1.5 0 0 1-1.5-1.5zM11.3 3v3.5h3.4" /></Line>,
   enlarge: <Line size={16}><path d="M11.5 3.8h4.7v4.7M8.5 16.2H3.8v-4.7M16 4l-5 5M4 16l5-5" /></Line>,
   shrink: <Line size={16}><path d="M15.9 8.8h-4.7V4.1M4.1 11.2h4.7v4.7M11.4 8.6l4.8-4.8M8.6 11.4l-4.8 4.8" /></Line>,
   erase: <Line><path d="m11.2 4.3 4.5 4.5a1.4 1.4 0 0 1 0 2L11.5 15H8L4.3 11.3a1.4 1.4 0 0 1 0-2l5-5a1.4 1.4 0 0 1 1.9 0zM7 6.8l6.3 6.3M11 16.5h5.5" /></Line>,

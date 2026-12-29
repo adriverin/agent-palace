@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Planned } from '@acc/daemon/hub';
 // The same rule as for an import. Unlike the rest of the daemon, this file needs nothing of Node.
 import { visible } from '../../daemon/src/unseen.ts';
+import { AttachButton, AttachMore, Chips, useCardFiles } from './attach.tsx';
 import { Code, Editable, IconButton, Problem, useAction, useActs, useCode, useNow, useStore } from './bits.tsx';
 import { useCommands } from './commands.tsx';
 import { connection, here } from './connection.ts';
@@ -128,11 +129,14 @@ function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all o
   useEffect(() => () => { if (latest.current.changed) void connection.call('replan', { key: p.key, prompt: latest.current.text }).catch(() => {}); }, [p.key]);
   const hidden = foreign ? visible(text).hidden : 0;
 
-  const off = busy || link !== 'online' || p.state === 'starting' || !text.trim();
+  const form = useRef<HTMLFormElement>(null), [adding, setAdding] = useState(false);
+  const files = useCardFiles(p.key, form, p.files ?? [], (all) => void saving.run(() => connection.call('replan', { key: p.key, files: all })));
+  const off = busy || link !== 'online' || p.state === 'starting' || !text.trim() || files.waits;
   const send = async () => {
     if (off) return;
     setDraft(p.key, '');
-    if (!await run(() => connection.call('start_planned', { key: p.key, prompt: text }))) setDraft(p.key, changed ? text : '');
+    files.keep(files.paths);
+    if (!await run(() => connection.call('start_planned', { key: p.key, prompt: text, files: files.paths }))) setDraft(p.key, changed ? text : '');
   };
   const setAgent = (adapter: string) => {
     const of = (id: string) => adapters.find((a) => a.id === id), same = of(adapter)?.provider === of(p.adapterId)?.provider && of(adapter)?.provider !== 'acp';
@@ -142,7 +146,7 @@ function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all o
   // A level that the other model does not have would mean nothing.
   const setModel = (model: string) => void run(() => connection.call('replan', { key: p.key, model, ...(p.effort && !effortsOf(models, model).levels.includes(p.effort) ? { effort: '' } : {}) }));
   return (
-    <form className="composer first" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+    <form className="composer first" ref={form} {...files.props} onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {commands.items}
       {foreign && <p className="origin" role="note">This prompt came with a campus file, so somebody else may have written it. Read it to the end before you start the agent.{hidden > 0 && <strong> It has {hidden} {hidden === 1 ? 'character' : 'characters'} in it that you cannot see, but the agent can.</strong>}</p>}
       <span className="lists">
@@ -160,7 +164,10 @@ function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all o
       </span>
       <LongText field={field} up whole={foreign} rows={4} aria-label="Prompt" {...commands.props} placeholder="What should it do?" value={text} onChange={(e) => setText(e.target.value)} onBlur={save}
         onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
+      <Chips files={files} />
+      {adding && <AttachMore files={files} cwd={p.cwd} onClose={() => { setAdding(false); field.current?.focus(); }} />}
       <div className="row">
+        <AttachButton open={adding} onOpen={setAdding} disabled={p.state === 'starting'} />
         <p className="why">This is its first prompt. Changes are kept. Sending it{here && ' (⌘↩)'} starts the agent.</p>
         <button className="primary" disabled={off}>{p.state === 'starting' || busy ? 'Starting' : 'Send and start'}</button>
       </div>

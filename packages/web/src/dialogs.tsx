@@ -3,6 +3,7 @@ import { chosenTask, defaultTask, isDefault } from '@acc/core/codes';
 import { atWork } from '@acc/core/finished';
 import type { Settings } from '@acc/daemon/hub';
 import { IconButton, Problem, useActs, useAction, useNow, useStore } from './bits.tsx';
+import { AttachButton, AttachMore, Chips, useSheetFiles } from './attach.tsx';
 import { connection, here } from './connection.ts';
 import { LongText } from './field.tsx';
 import { Avatar, Hub, icons, Kind } from './icons.tsx';
@@ -166,11 +167,13 @@ export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { di
   const [directs, setDirects] = useState(first);
   const [prompt, setPrompt] = useState(begun), [model, setModel] = useState(''), [effort, setEffort] = useState('');
   const { run, busy, error } = useAction(), id = useId(), field = useRef<HTMLTextAreaElement>(null);
+  const form = useRef<HTMLFormElement>(null), files = useSheetFiles('lead', form), [adding, setAdding] = useState(false);
   const projects = [...new Set([...projectFolders([...sessions.values()].filter((i) => visible(i.session, 'open', '')), added).map((r) => r.project), first])].filter(Boolean);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const { key } = await connection.call('launch', { adapter: agent, cwd: '', directs, ...(model.trim() ? { model } : {}), ...(effort ? { effort } : {}), ...(prompt.trim() ? { prompt } : {}) });
+      const { key } = await connection.call('launch', { adapter: agent, cwd: '', directs, ...(model.trim() ? { model } : {}), ...(effort ? { effort } : {}), ...(prompt.trim() ? { prompt } : {}), ...files.given() });
+      files.sent();
       await seat(key, desk);
       onClose();
       open(key);
@@ -178,7 +181,7 @@ export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { di
   };
   return (
     <Dialog title="Start an orchestrator" onClose={onClose}>
-      <form onSubmit={submit}>
+      <form ref={form} onSubmit={submit} {...files.props}>
         <div className="intro">
           <Hub size={52} />
           <ul>
@@ -194,9 +197,11 @@ export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { di
           {['', ...projects].map((p) => <button key={p} type="button" aria-pressed={directs === p} onClick={() => setDirects(p)}>{p || 'All projects'}</button>)}
         </fieldset>
         <div className="big"><label htmlFor={id}>What do you want done?</label><LongText id={id} field={field} rows={4} data-focus="" placeholder="For example: finish the release. Split the work between the agents and check the result." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></div>
+        <Chips files={files} />
+        {adding ? <AttachMore files={files} onClose={() => { setAdding(false); field.current?.focus(); }} /> : <AttachButton wide open={false} onOpen={setAdding} />}
         <p className="why">It is an agent of its own, so it uses your plan like the others.</p>
         <Problem>{error}</Problem>
-        <div className="buttons end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !agent}>{busy ? 'Starting' : 'Start'}</button></div>
+        <div className="buttons end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !agent || files.waits}>{busy ? 'Starting' : 'Start'}</button></div>
       </form>
     </Dialog>
   );

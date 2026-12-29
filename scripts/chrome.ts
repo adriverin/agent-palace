@@ -10,7 +10,7 @@ import { fill, startDemo } from './demo.ts';
 const at = process.argv.indexOf('--shots');
 const shots = at < 0 ? undefined : process.argv[at + 1];
 
-export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOptions['ask']; choose?: ServerOptions['choose'] } = {}) {
+export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOptions['ask']; choose?: ServerOptions['choose']; chooseFiles?: ServerOptions['chooseFiles'] } = {}) {
   const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'acc-ui-')));
   const file = path.join(folder, 'metadata.db');
   const demo = await startDemo({ folder, store: new Store(file), settle: 150, ...o });
@@ -25,7 +25,7 @@ export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOption
   const listen = (p: Page) => {
     p.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
     p.on('pageerror', (e) => problems.push(e.message));
-    p.on('request', (r) => { if (!['127.0.0.1', 'my-mac.local', 'my-mac.tailnet.example'].includes(new URL(r.url()).hostname)) outside.push(r.url()); });
+    p.on('request', (r) => { if (!r.url().startsWith('blob:') && !['127.0.0.1', 'my-mac.local', 'my-mac.tailnet.example'].includes(new URL(r.url()).hostname)) outside.push(r.url()); });
   };
   listen(page);
   const inbox = page.getByRole('region', { name: 'Notifications' }), agents = page.getByRole('region', { name: 'Agents' });

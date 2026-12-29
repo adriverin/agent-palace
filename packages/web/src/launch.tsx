@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { defaultTask, isDefault } from '@acc/core/codes';
 import type { Board, Planned } from '@acc/daemon/hub';
+import { AttachButton, AttachMore, Chips, useSheetFiles } from './attach.tsx';
 import { Problem, useActs, useAction, useStore, type Where } from './bits.tsx';
 import { useCommands } from './commands.tsx';
 import { connection } from './connection.ts';
@@ -30,6 +31,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
     // Accounts of one provider have the same models. For another agent the name means nothing.
     if (kind(id) !== kind(agent) || kind(id) === 'acp') setV((v) => ({ ...v, model: '', effort: '' }));
   };
+  const form = useRef<HTMLFormElement>(null), files = useSheetFiles('launch', form), [adding, setAdding] = useState(false);
   const [ask, setAsk] = useState(false);
   const [after, setAfter] = useState(where?.after ?? []);
   const [when, setWhen] = useState<When>(after.length ? 'after' : 'now');
@@ -77,11 +79,12 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
     e.preventDefault();
     void run(async () => {
       // None at all is something else than not to say which: then the daemon takes the name of the folder.
-      const common = { adapter: agent, ...(project === undefined ? {} : { project }), approvals: ask && canAsk ? 'ask' : 'native' };
+      const common = { adapter: agent, ...(project === undefined ? {} : { project }), approvals: ask && canAsk ? 'ask' : 'native', ...files.given() };
       const prompt = v.prompt.trim();
       if (when === 'now') {
         const given = Object.fromEntries(Object.entries({ ...v, prompt }).filter(([, x]) => x.trim()));
         const { key } = await connection.call('launch', { ...given, ...common, ...(boardTask ? { boardTask } : {}) });
+        files.sent();
         await seat(key, where?.desk);
         onClose();
         return open(key);
@@ -89,6 +92,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
       if (when === 'after' && !after.length) throw new Error('Choose what it comes after.');
       // Its place was chosen for the task it was dropped on.
       const { key } = await connection.call('plan', { ...v, prompt, ...common, after: waits ? after : [], starts: waits ? starts : 'itself', passOn, now: count, ...(where?.at && v.task === (where.task ?? '') ? { at: where.at } : {}) });
+      files.sent();
       await seat(key, where?.desk);
       onClose();
     });
@@ -100,12 +104,14 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
     <>
       <div className="big"><label htmlFor={id}>What should it do?</label><LongText id={id} field={box} {...commands.props} onKeyDown={commands.onKeyDown} rows={when === 'after' ? 3 : 4} data-focus="" required={when !== 'now'} placeholder={when === 'now' ? 'Write a prompt for this agent, or leave it blank and write to it later.' : 'Write a prompt for this agent. It does not see the conversations of the others.'} {...field('prompt')} /></div>
       {commands.items}
+      <Chips files={files} />
+      {adding ? <AttachMore files={files} cwd={v.cwd} onClose={() => { setAdding(false); box.current?.focus(); }} /> : <AttachButton wide open={false} onOpen={setAdding} />}
     </>
   );
   const name = <label className="name"><span>Name <small>optional</small></span><input type="text" placeholder={when === 'now' ? undefined : 'What its card says. Otherwise how the prompt begins'} {...field('name')} /></label>;
   return (
     <Dialog title={where?.after ? 'What comes next' : 'New agent'} onClose={onClose}>
-      <form onSubmit={submit}>
+      <form ref={form} onSubmit={submit} {...files.props}>
         {where?.desk && <p className="task-path">{icons.frame}{[project || 'No project', v.task || rest].join(' › ')}<small>at the free desk</small></p>}
         <AgentChoice value={agent} onChange={setAgent} />
         <div className="pair">
@@ -166,7 +172,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
         <Problem>{error}</Problem>
         <div className="buttons end">
           <button type="button" onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={busy || !agent}>{when === 'now' ? (busy ? 'Launching' : 'Launch') : 'Plan it'}</button>
+          <button className="primary" disabled={busy || !agent || files.waits}>{when === 'now' ? (busy ? 'Launching' : 'Launch') : 'Plan it'}</button>
         </div>
       </form>
     </Dialog>

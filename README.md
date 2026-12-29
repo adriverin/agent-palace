@@ -127,6 +127,17 @@ Under "New agent", "What comes next" and "Start an orchestrator", the list below
 - The choice stays with the conversation, also when it is closed and resumed, or when another Claude account goes on with it. An agent of another kind starts with its own default, unless you choose there, too.
 - A long conversation has to be read again by the new model, which uses more of the plan once.
 
+### Files and images
+
+Wherever you write a prompt, files can go with it: in a conversation, in the message bar, with a new agent, and on the card of one that starts later. Press the paper clip, drop them, or paste a screenshot. They stand above the text until you send it, and in the conversation afterwards.
+
+- **Images** are shown to Claude, Codex and every other agent that takes images. Large ones are made smaller for the model first. An agent always gets the path of the file as well.
+- **Other files** go by their path. A browser does not say where a file lies, so "Add a copy", dropping and pasting give the agent a copy. "Link files on this Mac" and a path in the project folder, which is found while you type, give it the file itself.
+- **From your phone** it works the same, over its encrypted connection.
+- **Copies are kept** in the folder `files` of the app's data folder, up to 50 MB each and 2 GB in all. Those that were never sent are removed after a week. Claude may read there without asking you.
+
+An image that an agent looked at or made is shown when you unfold that step, and large on a click. The page can only get images that stand in a conversation, or that you have just added.
+
 ### Commands
 
 Type / at the beginning of a prompt, in an agent's panel, in the message bar when it writes to one agent, or under "New agent". A list shows what that agent understands in that folder. The arrow keys choose, Tab or Enter completes, Escape closes the list. Where a command needs more words, the list says which.

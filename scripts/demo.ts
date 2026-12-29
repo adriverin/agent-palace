@@ -67,7 +67,7 @@ const models = {
   codex: [{ id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra', about: 'Our most capable and intuitive model.', usual: true as const, efforts: [...levels, 'ultra'], effort: 'high' }, { id: 'gpt-6-luna', name: 'GPT-6-Luna', about: 'Fast and affordable model for easier tasks.', efforts: levels, effort: 'medium' }],
 };
 
-export async function startDemo(o: { port?: number; store?: Store; folder: string; worlds?: FakeProvider[]; more?: ProviderAdapter[]; ask?: ServerOptions['ask']; choose?: ServerOptions['choose']; network?: ServerOptions['network']; settle?: number; /** Let the scripted model write on the cards. The checks look for what the agents say. */ cards?: boolean }) {
+export async function startDemo(o: { port?: number; store?: Store; folder: string; worlds?: FakeProvider[]; more?: ProviderAdapter[]; ask?: ServerOptions['ask']; choose?: ServerOptions['choose']; chooseFiles?: ServerOptions['chooseFiles']; network?: ServerOptions['network']; settle?: number; /** Let the scripted model write on the cards. The checks look for what the agents say. */ cards?: boolean }) {
   const worlds = o.worlds ?? [new FakeProvider(), new FakeProvider(), new FakeProvider()];
   const [claude, codex, second] = ['claude', 'codex', 'claude-account2'].map((id, i) => new FakeAdapter(id, worlds[i], id.split('-')[0])) as [FakeAdapter, FakeAdapter, FakeAdapter];
   Object.assign(claude, { plan: plans().claude, offers: models.claude });
@@ -82,7 +82,7 @@ export async function startDemo(o: { port?: number; store?: Store; folder: strin
   free.close();
   const server = await serve(hub, { port: o.port ?? 0, token, web: process.env.ACC_WEB ?? path.resolve(import.meta.dirname, '../packages/web/dist'),
     // Only this Mac can reach it, also when it acts as if it was on a network.
-    network: o.network ?? { port, listen: '127.0.0.1', names: async () => ({ near: ['my-mac.local', '127.0.0.1'], tailscale: ['my-mac.tailnet.example'] }) }, ...(o.ask ? { ask: o.ask } : {}), ...(o.choose ? { choose: o.choose } : {}) });
+    network: o.network ?? { port, listen: '127.0.0.1', names: async () => ({ near: ['my-mac.local', '127.0.0.1'], tailscale: ['my-mac.tailnet.example'] }) }, ...(o.ask ? { ask: o.ask } : {}), ...(o.choose ? { choose: o.choose } : {}), ...(o.chooseFiles ? { chooseFiles: o.chooseFiles } : {}) });
   await hub.start();
   if (!o.cards) hub.set({ cardSummaries: false });
   server.ready();

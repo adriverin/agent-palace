@@ -198,6 +198,8 @@ export interface ServerOptions {
   ask?: (number: string) => Promise<boolean>;
   /** Lets the person at this Mac choose a folder in a window of the system. Null if they chose none. */
   choose?: (start: string, gone: AbortSignal) => Promise<string | null>;
+  /** The same for files. None if they chose none. */
+  chooseFiles?: (start: string, gone: AbortSignal) => Promise<string[]>;
   network?: Pick<NetworkOptions, 'listen' | 'names' | 'awake'> & { port?: number };
 }
 /** After a refusal. Nobody should be asked until they give in. */
@@ -285,6 +287,12 @@ export async function serve(hub: Hub, o: ServerOptions): Promise<Server> {
       // One that is not there yet will stand in the folder above it. Without either, the window opens where it was last.
       const at = [start, path.dirname(start)].map((f) => { try { return hub.folder(f); } catch { return ''; } }).find(Boolean) ?? '';
       return { folder: await o.choose(at, mine.signal) };
+    },
+    choose_files: async (p) => {
+      if (!o.chooseFiles) throw new BadRequest('There is no window to choose files in on this system. Type their paths.');
+      choosing?.abort();
+      const mine = (choosing = new AbortController());
+      return { files: await o.chooseFiles((() => { try { return hub.folder(optional(p, 'start').start ?? ''); } catch { return ''; } })(), mine.signal) };
     },
     remove_device: (p) => hub.removeDevice(text(p, 'id')),
     login_link: () => {

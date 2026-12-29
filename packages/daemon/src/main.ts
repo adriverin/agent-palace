@@ -4,7 +4,7 @@ import path from 'node:path';
 import { AcpAdapter } from '@acc/adapter-acp';
 import { ClaudeAdapter } from '@acc/adapter-claude';
 import { CodexAdapter } from '@acc/adapter-codex';
-import { askOnMac, chooseOnMac } from './ask.ts';
+import { askOnMac, chooseFilesOnMac, chooseOnMac } from './ask.ts';
 import { Client } from './client.ts';
 import { hookSocket, setUp } from './config.ts';
 import { Hub } from './hub.ts';
@@ -46,7 +46,7 @@ const store = (() => {
   }
 })();
 const hub = new Hub(store, [...config.claude.map((a) => new ClaudeAdapter({ ...a, socket: hookSocket(home, a.id) })), ...(config.codex ? [new CodexAdapter()] : []), ...(config.acp ?? []).map((a) => new AcpAdapter(a))], { info });
-const server = await serve(hub, { port: config.port, token, web: process.env.ACC_WEB ?? path.resolve(import.meta.dirname, '../../web/dist'), ...(process.platform === 'darwin' ? { ask: (number) => askOnMac(number), choose: chooseOnMac, network: { awake: stayAwake } } : {}) }).catch((e) => {
+const server = await serve(hub, { port: config.port, token, web: process.env.ACC_WEB ?? path.resolve(import.meta.dirname, '../../web/dist'), ...(process.platform === 'darwin' ? { ask: (number) => askOnMac(number), choose: chooseOnMac, chooseFiles: chooseFilesOnMac, network: { awake: stayAwake } } : {}) }).catch((e) => {
   console.error(e.code === 'EADDRINUSE' ? `Port ${config.port} is in use. Set another one in ${path.join(home, 'config.json')}.` : e.message);
   process.exit(1);
 });

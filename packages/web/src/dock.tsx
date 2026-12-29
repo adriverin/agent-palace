@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Session } from '@acc/core';
 import { clearing, clears } from '@acc/core/finished';
+import { AttachButton, AttachMore, Chips, moveFiles, useFiles } from './attach.tsx';
 import { Code, IconButton, Problem, useActs, useCode, useStore } from './bits.tsx';
 import { clearable } from './clear.tsx';
 import { useCommands } from './commands.tsx';
@@ -14,6 +15,8 @@ import { Talk, talkName } from './talk.tsx';
 
 const nameOf = (i: Item) => i.session.name || 'Untitled';
 const list = (names: string[]) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', '));
+
+const noFiles = 'It waits for an answer, and an answer cannot have files. Send them with the message after it.';
 
 interface Props {
   to: Target[];
@@ -36,12 +39,13 @@ interface Props {
 export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: Props) {
   const { sessions, tasks, adapters, supportsChat } = useStore(), { open, lead } = useActs(), code = useCode();
   const [text, setText] = useState(() => draftOf('dock'));
-  useEffect(() => { setDraft('dock', text); if (!text) onEmpty?.(); }, [text]);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState('');
   const [problem, setProblem] = useState('');
   const field = useRef<HTMLTextAreaElement>(null), box = useRef<HTMLFormElement>(null), area = useRef<HTMLDivElement>(null);
+  const files = useFiles('dock', box), [adding, setAdding] = useState(false), nothing = !text.trim() && !files.list.length;
+  useEffect(() => { setDraft('dock', text); if (!text && !files.list.length) onEmpty?.(); }, [text, files.list.length]);
   const [agent, setAgent] = useAgent();
   /** What the user chose for this conversation, or, without a key, for the one that begins next. */
   const [wanted, setWanted] = useState<(Engine & { for: string }) | null>(null);
@@ -107,8 +111,9 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
     setBusy(false);
   };
   const ask = async (message: string, confirmed = false) => {
-    if (busy || !message.trim() || barred.length) return;
+    if (busy || files.waits || (!message.trim() && !files.paths.length) || barred.length) return;
     if (clears(message)) return askToClear(chat?.session, message);
+    if (chat?.session.requests.length && files.paths.length) return setProblem(noFiles);
     setBusy(true);
     setProblem('');
     setUnsure(null);
@@ -117,8 +122,9 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
     try {
       const [r] = chat?.session.requests ?? [];
       if (r) await connection.call('respond', { key: chat!.session.key, requestId: r.id, answer: { type: 'answers', answers: { [r.questions![0]!.id]: [message.trim()] } } });
-      else if (chat && engine.agent !== chat.session.adapterId) await connection.call('continue_with', { key: chat.session.key, adapter: engine.agent, text: message, ...choice });
-      else await connection.call('ask_project', { project: about, text: message, adapter: engine.agent, confirmed, ...choice });
+      else if (chat && engine.agent !== chat.session.adapterId) await connection.call('continue_with', { key: chat.session.key, adapter: engine.agent, text: message, ...choice, ...files.given() });
+      else await connection.call('ask_project', { project: about, text: message, adapter: engine.agent, confirmed, ...choice, ...files.given() });
+      files.sent();
       setWanted(null);
       setText((now) => (now === message ? '' : now)); // the next one may have been begun
     } catch (e) {
@@ -137,11 +143,12 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
 
   const send = async (e?: FormEvent) => {
     e?.preventDefault();
-    if (busy || !text.trim()) return;
+    if (busy || nothing || files.waits) return;
     if (about !== null) return ask(text);
     if (!chosen.length) return setPicking(true);
     if (!ready.length) return;
     if (clears(text)) return askToClear(chosen.length === 1 ? chosen[0]!.session : undefined, text);
+    if (files.paths.length && ready.some((r) => r.d.how === 'answer')) return setProblem(noFiles);
     setUnsure(null);
     setBusy(true);
     setProblem('');
@@ -150,7 +157,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
       try {
         const [r] = s.requests;
         if (d.how === 'answer') await connection.call('respond', { key: s.key, requestId: r!.id, answer: { type: 'answers', answers: { [r!.questions![0]!.id]: [text.trim()] } } });
-        else await connection.call('send', { key: s.key, text, ...(s.key === subject?.key ? choice : {}) });
+        else await connection.call('send', { key: s.key, text, ...(s.key === subject?.key ? choice : {}), ...files.given() });
       } catch (x) {
         failed.push({ key: s.key, line: `${s.name || 'Untitled'}: ${(x as Error).message}` });
       }
@@ -161,7 +168,10 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
     setSent(went.length ? `Sent to ${list(went.map((r) => nameOf(r.item)))}` : '');
     // Once is meant for all of them; the next message rarely is.
     if (!failed.length && chosen.length > 1) onTo(null);
-    if (!failed.length) return setText((now) => (now === text ? '' : now)); // the next one may have been begun
+    if (!failed.length) {
+      files.sent();
+      return setText((now) => (now === text ? '' : now)); // the next one may have been begun
+    }
     // The text stays for those that did not get it, and only for them.
     setProblem(failed.map((f) => f.line).join('\n'));
     onTo(failed.map((f) => f.key));
@@ -186,7 +196,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
       else field.current?.blur();
     }}>
     {showing && <Talk project={about} item={chat} asked={asked} agent={engine.agent} onAsk={(q) => void ask(q)} onClose={() => onTalk(false)} />}
-    <form className="dock" ref={box} aria-label="Message agents" onSubmit={(e) => void send(e)}>
+    <form className="dock" ref={box} aria-label="Message agents" {...files.props} onSubmit={(e) => void send(e)}>
       {picking && (
         <div className="picker">
           {supportsChat && <ul aria-label="Projects as a whole">{[...new Set([scope, ''])].map(talkRow)}</ul>}
@@ -212,7 +222,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
           {unsure && <><p>{unsure.note}</p><button type="button" onClick={() => setUnsure(null)}>Cancel</button><button type="button" disabled={busy} onClick={() => void (unsure.clear ? clear(unsure.clear) : ask(unsure.message, true))}>{unsure.clear ? 'Clear context' : 'Go on here'}</button></>}
           {hint && !unsure && !problem && <><p className="of">{hint}</p><button type="button" onClick={() => onTalk(true)}>Show</button></>}
           {!sent && !problem && about === null && barred.length > 0 && <p>{chosen.length > 1 ? `Reaches ${ready.length} of ${chosen.length}. Not ${list(barred.map((n) => `${nameOf(n.item)} (${n.why})`))}.` : `${nameOf(barred[0]!.item)} ${barred[0]!.why}.`}</p>}
-          {open1 && <button type="button" onClick={() => { setDraft(open1.session.key, text); setText(''); onTo(null); open(open1.session.key); }}>Open it</button>}
+          {open1 && <button type="button" onClick={() => { setDraft(open1.session.key, text); moveFiles('dock', open1.session.key); setText(''); onTo(null); open(open1.session.key); }}>Open it</button>}
         </div>
       )}
       <div className="dock-row choices">
@@ -223,12 +233,15 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
         <span className="spring" />
         {chat && !beside && <IconButton className="fold" label={showing ? 'Fold the conversation' : 'Show the conversation'} aria-expanded={showing} onClick={() => onTalk(!showing)}>{icons.down}</IconButton>}
       </div>
+      <Chips files={files} />
+      {adding && <AttachMore files={files} cwd={chosen.length === 1 ? chosen[0]!.session.cwd : ''} onClose={() => { setAdding(false); field.current?.focus(); }} />}
       <div className="dock-row">
+        <AttachButton open={adding} onOpen={setAdding} />
         <textarea ref={field} rows={1} aria-label="Message" {...commands.props} value={text} onFocus={() => { setNear(true); if (about !== null && !chat) onTalk(true); }} onChange={(e) => { setText(e.target.value); setSent(''); }}
           placeholder={all.length === 1 && all[0]!.d.how === 'answer' ? 'Answer its question' : about !== null ? `Ask about ${about || 'all projects'}` : chosen.length === 1 && chosen[0]!.session.directs !== null ? 'Tell it what you want done' : 'Write a message'}
           onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         {!text && <kbd aria-hidden="true">⌘K</kbd>}
-        <button className="send" aria-label="Send the message" disabled={busy || !text.trim() || (about === null ? chosen.length > 0 && !ready.length : barred.length > 0)}>{icons.up}</button>
+        <button className="send" aria-label="Send the message" disabled={busy || nothing || files.waits || (about === null ? chosen.length > 0 && !ready.length : barred.length > 0)}>{icons.up}</button>
       </div>
     </form>
     </div>
