@@ -88,6 +88,8 @@ async function check() {
     await card(page, 'Run the full test suite').waitFor();
     assert.equal(await view(page), at);
     await button(page, 'New agent').click();
+    // It is filled in a moment after the dialog has opened.
+    await page.getByLabel('What should it do?').and(page.locator(':not(:placeholder-shown)')).waitFor();
     assert.equal(await page.getByLabel('What should it do?').inputValue(), 'Write to the customers.');
     await page.getByLabel('What should it do?').fill('');
     await page.keyboard.press('Escape');

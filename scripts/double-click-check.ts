@@ -223,7 +223,7 @@ try {
     assert.equal(allowed(), before + 1);
   });
 
-  for (const counts of [true, false]) await check(`with a finger, neither the tap that opens a panel nor a second one allows anything${counts ? '' : ', also if the browser does not count them'}`, async () => {
+  for (const counts of [true, false]) await check(`with a finger, neither a tap that opens a card or a panel nor the next one allows anything${counts ? '' : ', also if the browser does not count them'}`, async () => {
     const wide = await (await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true, colorScheme: 'light' })).newPage(), name = counts ? 'Deploy five' : 'Deploy six';
     wide.setDefaultTimeout(4000);
     listen(wide);
@@ -245,12 +245,16 @@ try {
     };
     await none(2);
     await wide.keyboard.press('Escape');
-    // The campus opens the panel as soon as the finger is up, which is before the click.
+    // In the campus the first tap shows the card, which asks as well, and the second one opens the panel as soon as the finger is up, which is before the click.
     to = await enter(wide, name);
+    await taps(wide, to, 1);
+    await seen(wide.locator('.campus-card').getByRole('button', { name: 'Allow once' }));
+    await settled(wide);
+    assert.equal(allowed(), before, 'after the card');
     await none(1);
     await wide.keyboard.press('Escape');
     to = await enter(wide, name);
-    await none(2);
+    await none(3);
     await taps(wide, to, 1);
     await settled(wide);
     assert.equal(allowed(), before + 1);

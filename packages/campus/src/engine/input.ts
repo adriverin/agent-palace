@@ -7,7 +7,7 @@ export interface Hands {
   /** The key to open what is near. False: nothing is, and the key goes on to the page. */
   open(): boolean;
   click(x: number, y: number, finger: boolean): void;
-  twice(x: number, y: number): void;
+  twice(x: number, y: number, finger: boolean): void;
   hover(x: number, y: number): void;
   leave(): void;
   pan(dx: number, dy: number): void;
@@ -86,7 +86,7 @@ export function listen(canvas: HTMLCanvasElement, hands: Hands, signal: AbortSig
     if (!down.delete(e.pointerId) || down.size) return;
     if (from.moved || from.pinched || e.type === 'pointercancel') return hands.release();
     const now = e.timeStamp;
-    if (now - last.t < 350 && Math.hypot(e.offsetX - last.x, e.offsetY - last.y) < 12) { last.t = 0; return hands.twice(e.offsetX, e.offsetY); }
+    if (now - last.t < 350 && Math.hypot(e.offsetX - last.x, e.offsetY - last.y) < 12) { last.t = 0; return hands.twice(e.offsetX, e.offsetY, e.pointerType === 'touch'); }
     last = { t: now, x: e.offsetX, y: e.offsetY };
     hands.click(e.offsetX, e.offsetY, e.pointerType === 'touch');
   };

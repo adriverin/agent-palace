@@ -18,7 +18,7 @@ export function Name({ value, what, onSave }: { value: string; /** What is renam
   };
   return (
     <span className="campus-name">
-      {draft === null ? <span><strong title={value} onDoubleClick={begin}>{value}</strong><IconButton label={`Rename ${what}`} title="Rename (or double-click the name)" onClick={begin}>{icons.pencil}</IconButton></span>
+      {draft === null ? <span><strong title={value} onDoubleClick={begin}>{value || 'Untitled'}</strong><IconButton label={`Rename ${what}`} title="Rename (or double-click the name)" onClick={begin}>{icons.pencil}</IconButton></span>
         : <input ref={(el) => { if (el && document.activeElement !== el && !over.current) { el.focus(); el.select(); } }} type="text" aria-label={`Name of ${what}`} value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} onBlur={() => void end(true)}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;

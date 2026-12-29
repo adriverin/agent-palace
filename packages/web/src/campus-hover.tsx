@@ -18,7 +18,7 @@ export interface Pointing {
 }
 export type Aim = Over['target'];
 const keyOf = (t: Aim) => (t.kind === 'agent' ? t.key : t.id);
-interface Shown { key: string; target: Aim; box: Rect; below?: boolean; /** Where the pointer was. */ from: { x: number; y: number } | null; finger: boolean }
+interface Shown { key: string; target: Aim; box: Rect; below?: boolean; /** Where the pointer or the finger was. */ from: { x: number; y: number }; finger: boolean }
 
 /** So long the pointer rests on something before its card opens, and so long the card stays once the pointer has left. In ms. */
 const rest = 320, grace = 300;
@@ -46,6 +46,8 @@ export function Hover({ engine, pointing, place, focus, children }: {
   };
   /** By hand, or because something else opens. */
   const close = () => { Object.assign(now, { shut: now.shown?.key ?? '', from: { x: now.x, y: now.y } }); show(null); };
+  /** The pointer, in the pixels of the picture. */
+  const spot = () => { const r = wrap.current!.parentElement!.getBoundingClientRect(); return { x: now.x - r.left, y: now.y - r.top }; };
   const plan = () => { clearTimeout(now.timer); now.timer = window.setTimeout(turn, now.shown ? grace : rest); };
   function turn() {
     const { over, shown } = now, key = over ? keyOf(over.target) : '';
@@ -56,8 +58,7 @@ export function Hover({ engine, pointing, place, focus, children }: {
       const el = card.current, busy = el?.querySelector('[data-stay], [aria-busy="true"]') || (el?.contains(document.activeElement) && document.activeElement!.matches('input, textarea'));
       if (busy || performance.now() - now.nearing < 140) return plan();
     }
-    const at = card.current?.parentElement?.parentElement?.getBoundingClientRect();
-    if (over && key !== now.shut && free()) show({ key, ...over, from: { x: now.x - (at?.left ?? 0), y: now.y - (at?.top ?? 0) }, finger: false });
+    if (over && key !== now.shut && free()) show({ key, ...over, from: spot(), finger: false });
     else if (shown) show(null);
   }
 
@@ -86,7 +87,7 @@ export function Hover({ engine, pointing, place, focus, children }: {
         const key = keyOf(over.target), again = now.before === key;
         now.before = '';
         if (again || !free()) return false;
-        show({ key, ...over, from: null, finger: true });
+        show({ key, ...over, from: spot(), finger: true });
         return true;
       },
     };
@@ -108,7 +109,7 @@ export function Hover({ engine, pointing, place, focus, children }: {
     document.documentElement.addEventListener('pointerleave', () => within(false), early);
     addEventListener('pointerdown', (e) => {
       if (card.current?.contains(e.target as Node)) return;
-      now.before = now.shown?.key ?? '';
+      Object.assign(now, { before: now.shown?.key ?? '', x: e.clientX, y: e.clientY });
       // A click opens it, or begins to drag the picture.
       if (now.over) now.shut = keyOf(now.over.target);
       if (now.shown) show(null);
@@ -131,14 +132,16 @@ export function Hover({ engine, pointing, place, focus, children }: {
     const el = card.current, room = wrap.current;
     if (!el || !room || !shown) return void (placed.current = null);
     const lay = () => {
-      const w = room.clientWidth, h = room.clientHeight - bottom, { box: b, from } = shown, left = b.x - room.offsetLeft;
+      const w = room.clientWidth, h = room.clientHeight - bottom, { box, from } = shown;
+      // A label can reach further than what it belongs to, and nothing opens under the pointer.
+      const x0 = Math.min(box.x, from.x), y0 = Math.min(box.y, from.y), b = { x: x0, y: y0, w: Math.max(box.x + box.w, from.x) - x0, h: Math.max(box.y + box.h, from.y) - y0 }, left = b.x - room.offsetLeft;
       el.style.maxHeight = `${Math.max(180, h - 2 * edge)}px`;
       const cw = el.offsetWidth, ch = el.offsetHeight, most = Math.max(edge, h - edge - ch), fit = (y: number) => Math.max(edge, Math.min(most, y));
       const under = b.y + b.h + gap, right = left + b.w + gap, before = left - gap - cw, across = Math.max(edge, Math.min(w - edge - cw, left + b.w / 2 - cw / 2));
       let x = shown.below ? null : right + cw <= w - edge ? right : before >= edge ? before : null, y = fit(b.y - 8);
       if (x === null && (shown.below || under + ch <= h - edge)) [x, y] = [across, under];
       else if (x === null && b.y - gap - ch >= edge) [x, y] = [across, b.y - gap - ch];
-      else if (x === null) { const px = from ? from.x - room.offsetLeft : left + b.w / 2, beside = px + 18; x = Math.max(edge, beside + cw <= w - edge ? beside : px - 18 - cw); y = fit(from ? from.y - 40 : b.y + b.h / 2); }
+      else if (x === null) { const px = from.x - room.offsetLeft, beside = px + 18; x = Math.max(edge, beside + cw <= w - edge ? beside : px - 18 - cw); y = fit(from.y - 40); }
       // Something new on it must not move it, as long as it has room.
       if (placed.current?.of === shown) y = Math.min(placed.current.y, most);
       placed.current = { of: shown, y };

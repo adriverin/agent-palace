@@ -85,6 +85,9 @@ try {
     await seen(card.getByText('npm publish --access public --tag next', { exact: true }));
     await seen(card.getByText(/^Waits for you: permission/));
     await shot('card-permission');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await shot('card-permission-dark');
+    await page.emulateMedia({ colorScheme: 'light' });
     const allow = card.getByRole('button', { name: 'Allow once' }), b = (await allow.boundingBox())!;
     await page.mouse.move(b.x + 9, b.y + 9, { steps: 20 });
     await allow.click();
@@ -132,6 +135,7 @@ try {
     await dialog.getByRole('button', { name: 'Walk to', exact: false }).first().waitFor();
     await page.keyboard.press('Enter');
     await gone(dialog);
+    await seen(trail.getByRole('button', { name: 'Paint the van', exact: true }));
     await trail.getByRole('button', { name: 'Add an agent' }).click();
     await dialog.getByRole('button', { name: 'Later' }).click();
     await dialog.getByLabel('What should it do?').fill('say Painted.');
@@ -144,9 +148,11 @@ try {
     await until(() => layout().desks.some((d) => d.agent === id), 1000);
     const desk = layout().desks.find((d) => d.agent === id)!, { rect, seat } = world('shop').buildings.flatMap((b) => b.desks.map((d) => ({ ...d, rect: b.rect }))).find((d) => d.agent === id)!;
     assert(seat.x >= rect.x && seat.x < rect.x + rect.w);
+    assert.equal(layout().buildings.find((b) => b.id === desk.building)?.name, 'Paint the van');
     const p = await locate(seat.x + 0.5, seat.y - 0.5), card = over.getByRole('region');
     await point(p);
     await seen(card.getByText('Not started'));
+    await seen(card.getByText('Untitled'));
     await shot('card-later');
     await card.getByRole('button', { name: 'Start', exact: true }).click();
     await seen(card.getByText('Finished'));
@@ -226,6 +232,9 @@ try {
     await seen(sheet.getByText('Merge the branch.'));
     await sheet.evaluate((e) => (e.scrollTop = 0));
     await shot('panel-building');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await shot('panel-building-dark');
+    await page.emulateMedia({ colorScheme: 'light' });
     await sheet.getByRole('button', { name: 'Rename the task' }).click();
     const name = sheet.getByRole('textbox', { name: 'Name of the task' });
     await name.fill('Something else');
