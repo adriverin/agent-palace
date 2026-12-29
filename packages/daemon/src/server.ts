@@ -10,7 +10,7 @@ import type { CampusLevel } from '@acc/campus/world';
 import { readEdits } from './campus.ts';
 import { Control } from './control.ts';
 import type { Helper } from './helper.ts';
-import type { Hub, Plan, Position, Scope, Task } from './hub.ts';
+import type { Hub, More, Plan, Position, Scope, Task } from './hub.ts';
 import { Network, type NetworkOptions } from './network.ts';
 import { BadRequest, reply, sendPage, talk, type Method } from './wire.ts';
 
@@ -67,8 +67,10 @@ const scope = (p: any) => oneOf<Scope>(p, 'scope', ['uncommitted', 'branch']);
 
 const list = (p: any, name: string) => (p?.[name] === undefined ? {} : { [name]: texts(p, name) });
 const flag = (p: any, name: string): Record<string, boolean> => (typeof p?.[name] === 'boolean' ? { [name]: p[name] } : {});
+/** What goes with a prompt. */
+const more = (p: any): More => ({ ...optional(p, 'effort'), ...list(p, 'files') });
 const planned = (p: any): Partial<Plan> => ({
-  ...optional(p, 'adapter'), ...optional(p, 'prompt'), ...optional(p, 'cwd'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'name'), ...optional(p, 'model'), ...list(p, 'after'), ...flag(p, 'passOn'), ...flag(p, 'now'), ...place(p),
+  ...optional(p, 'adapter'), ...optional(p, 'prompt'), ...optional(p, 'cwd'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'effort'), ...list(p, 'files'), ...list(p, 'after'), ...flag(p, 'passOn'), ...flag(p, 'now'), ...place(p),
   ...(p?.approvals === undefined ? {} : { approvals: oneOf(p, 'approvals', ['native', 'ask', 'automatic']) }), ...(p?.starts === undefined ? {} : { starts: oneOf(p, 'starts', ['itself', 'ok', 'agent']) }),
 });
 
@@ -83,21 +85,34 @@ const methods = (hub: Hub): Record<string, Method> => ({
   models: (p) => hub.models(p.key === undefined ? { adapter: text(p, 'adapter') } : { key: text(p, 'key') }),
   launch: async (p) => ({
     key: await hub.launch(text(p, 'adapter'), {
-      cwd: text(p, 'cwd'), ...optional(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'project'), ...optional(p, 'boardTask'), ...optional(p, 'forkOf'), ...optional(p, 'directs'),
+      cwd: text(p, 'cwd'), ...optional(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'effort'), ...optional(p, 'task'), ...optional(p, 'project'), ...optional(p, 'boardTask'), ...optional(p, 'forkOf'), ...optional(p, 'directs'), ...list(p, 'files'),
       ...(p.approvals === undefined ? {} : { approvals: oneOf(p, 'approvals', ['native', 'ask', 'automatic']) }),
     }),
   }),
   /** To the project as a whole; '' for all of them. The agent only matters for the first message. */
-  ask_project: async (p) => ({ key: await hub.ask(text(p, 'project'), text(p, 'text'), text(p, 'adapter'), p.confirmed === true, optional(p, 'model').model) }),
+  ask_project: async (p) => ({ key: await hub.ask(text(p, 'project'), text(p, 'text'), text(p, 'adapter'), p.confirmed === true, optional(p, 'model').model, more(p)) }),
   attach: (p) => hub.attach(text(p, 'key'), p.confirmed === true),
   track: (p) => hub.track(text(p, 'key')),
   release: (p) => hub.release(text(p, 'key')),
-  send: (p) => hub.send(text(p, 'key'), text(p, 'text'), p.confirmed === true, optional(p, 'model').model),
-  continue_with: (p) => hub.continueWith(text(p, 'key'), text(p, 'adapter'), text(p, 'text'), optional(p, 'model').model),
+  send: (p) => hub.send(text(p, 'key'), text(p, 'text'), p.confirmed === true, optional(p, 'model').model, more(p)),
+  continue_with: (p) => hub.continueWith(text(p, 'key'), text(p, 'adapter'), text(p, 'text'), optional(p, 'model').model, more(p)),
   respond: (p) => hub.respond(text(p, 'key'), text(p, 'requestId'), answer(p)),
   approvals: (p) => hub.setApprovals(text(p, 'key'), oneOf(p, 'to', ['ask', 'automatic'])),
   interrupt: (p) => hub.interrupt(text(p, 'key')),
-  history: (p) => hub.history(text(p, 'key'), limit(p)),
+  clear: (p) => hub.clear(text(p, 'key'), p.confirmed === true),
+  history: (p) => hub.history(text(p, 'key'), limit(p), 'marked'),
+  /** An image that stands in this conversation. */
+  image: (p) => hub.image(text(p, 'key'), text(p, 'item'), number(p, 'n') ?? 0),
+  /** A piece of a file that the user adds, in base64. The first one has its name and size, the others its id. */
+  upload: (p) => hub.files.put({ ...optional(p, 'id'), ...optional(p, 'name'), ...(number(p, 'size') === undefined ? {} : { size: number(p, 'size')! }), at: number(p, 'at') ?? 0, data: text(p, 'data') }),
+  unupload: (p) => hub.files.remove(text(p, 'path')),
+  /** One that was added and is not sent yet. */
+  preview: (p) => hub.files.preview(text(p, 'path')),
+  /** CLAUDE.md, AGENTS.md and the like. One is named by its place in this list, not by a path. */
+  guides: (p) => hub.guides(text(p, 'project')),
+  save_guide: (p) => hub.saveGuide(text(p, 'project'), text(p, 'id'), text(p, 'text'), text(p, 'was')),
+  /** Files in this folder, to pick from while one types. */
+  files: (p) => hub.filesIn(text(p, 'cwd'), text(p, 'typed')),
   folders: (p) => hub.folders(text(p, 'typed')),
   stored: (p) => hub.stored(text(p, 'adapter'), limit(p)),
   board: (p) => hub.board(text(p, 'cwd')),
@@ -119,7 +134,7 @@ const methods = (hub: Hub): Record<string, Method> => ({
   replan: (p) => hub.chain.replan(text(p, 'key'), planned(p)),
   unplan: (p) => hub.chain.unplan(text(p, 'key')),
   /** `prompt`: as the user sees it and sends it, if they had it before them. */
-  start_planned: async (p) => ({ key: await hub.chain.start(text(p, 'key'), optional(p, 'prompt').prompt) }),
+  start_planned: async (p) => ({ key: await hub.chain.start(text(p, 'key'), optional(p, 'prompt').prompt, list(p, 'files').files) }),
   then: (p) => hub.chain.then(text(p, 'from'), text(p, 'to'), { ...optional(p, 'prompt'), ...flag(p, 'passOn'), ...flag(p, 'now') }),
   unlink: (p) => hub.unlink(text(p, 'from'), text(p, 'to')),
   changes: (p) => hub.changes(text(p, 'key'), scope(p)),
@@ -186,6 +201,8 @@ export interface ServerOptions {
   ask?: (number: string) => Promise<boolean>;
   /** Lets the person at this Mac choose a folder in a window of the system. Null if they chose none. */
   choose?: (start: string, gone: AbortSignal) => Promise<string | null>;
+  /** The same for files. None if they chose none. */
+  chooseFiles?: (start: string, gone: AbortSignal) => Promise<string[]>;
   network?: Pick<NetworkOptions, 'listen' | 'names' | 'awake'> & { port?: number };
 }
 /** After a refusal. Nobody should be asked until they give in. */
@@ -273,6 +290,12 @@ export async function serve(hub: Hub, o: ServerOptions): Promise<Server> {
       // One that is not there yet will stand in the folder above it. Without either, the window opens where it was last.
       const at = [start, path.dirname(start)].map((f) => { try { return hub.folder(f); } catch { return ''; } }).find(Boolean) ?? '';
       return { folder: await o.choose(at, mine.signal) };
+    },
+    choose_files: async (p) => {
+      if (!o.chooseFiles) throw new BadRequest('There is no window to choose files in on this system. Type their paths.');
+      choosing?.abort();
+      const mine = (choosing = new AbortController());
+      return { files: await o.chooseFiles((() => { try { return hub.folder(optional(p, 'start').start ?? ''); } catch { return ''; } })(), mine.signal) };
     },
     remove_device: (p) => hub.removeDevice(text(p, 'id')),
     login_link: () => {

@@ -9,7 +9,7 @@ export const fixture = (name: string): Line[] =>
 
 /** Stands in for the SDK: plays recorded lines, waiting where the real one waited. */
 export function fakeQuery(lines: Line[], crash?: string) {
-  const log = { options: undefined as any, prompts: [] as string[], results: [] as PermissionResult[], modes: [] as string[], stays: '', all: [] as any[], closed: 0, commands: [] as any[], models: [] as any[], model: [] as (string | undefined)[], usage: null as any };
+  const log = { options: undefined as any, prompts: [] as string[], results: [] as PermissionResult[], modes: [] as string[], stays: '', all: [] as any[], closed: 0, commands: [] as any[], models: [] as any[], model: [] as (string | undefined)[], applied: null as any, flags: [] as any[], usage: null as any };
   let interrupted: () => void = () => {};
   const interrupt = new Promise<void>((r) => (interrupted = r));
   const query = ({ prompt, options }: any) => {
@@ -37,7 +37,7 @@ export function fakeQuery(lines: Line[], crash?: string) {
       if (crash) throw new Error(crash);
       await close;
     }
-    return Object.assign(run(), { setPermissionMode: async (mode: string) => (log.modes.push(mode), { mode: log.stays || mode }), interrupt: async () => interrupted(), close: () => (log.closed++, closed()), supportedCommands: async () => log.commands, supportedModels: async () => log.models, setModel: async (m?: string) => { if (m === 'refused') throw new Error('not allowed here'); log.model.push(m); }, usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => { if (!log.usage) throw new Error('not signed in'); return log.usage; } });
+    return Object.assign(run(), { setPermissionMode: async (mode: string) => (log.modes.push(mode), { mode: log.stays || mode }), interrupt: async () => interrupted(), close: () => (log.closed++, closed()), supportedCommands: async () => log.commands, supportedModels: async () => log.models, setModel: async (m?: string) => { if (m === 'refused') throw new Error('not allowed here'); log.model.push(m); }, applyFlagSettings: async (s: any) => { if (s.effortLevel === 'refused') throw new Error('not allowed here'); log.flags.push(s); if (log.applied) log.applied = { ...log.applied, effort: s.effortLevel }; }, getSettings: async () => ({ applied: log.applied ?? undefined }), usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => { if (!log.usage) throw new Error('not signed in'); return log.usage; } });
   };
   return { query: query as any, log };
 }

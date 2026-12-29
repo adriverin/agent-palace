@@ -1,9 +1,11 @@
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { getSessionMessages, type SessionMessage, type SessionStore } from '@anthropic-ai/claude-agent-sdk';
-import type { HistoryItem } from '@acc/core';
+import { toPicture, type HistoryItem, type Picture } from '@acc/core';
 import { findConversation } from './move.ts';
-import { isSummary, toHistory } from './translate.ts';
+import { imagesIn, isSummary, toHistory } from './translate.ts';
 
 const boundary = '"subtype":"compact_boundary"';
 const entries = (lines: string[]) => lines.flatMap((l) => {
@@ -33,4 +35,17 @@ export async function conversation(home: string, id: string, limit: number): Pro
     }
   }
   return toHistory(all).slice(-limit);
+}
+
+/** One of the images of an item. They only stand in the file: the conversation above says how many there are. */
+export async function pictureOf(home: string, id: string, item: string, n: number): Promise<Picture | null> {
+  const [, part] = /^([\w-]+)(?::\d+)?$/.exec(item) ?? [], file = part && /^[\w-]+$/.test(id) && (await findConversation(home, id));
+  if (!file) return null;
+  const lines = createInterface({ input: createReadStream(path.join(home, file)), crlfDelay: Infinity });
+  for await (const line of lines) {
+    if (!line.includes(part) || !line.includes('"image"')) continue;
+    const images = entries([line]).map((m) => imagesIn(m, item)).find(Boolean);
+    if (images) return lines.close(), toPicture(images[n]);
+  }
+  return null;
 }

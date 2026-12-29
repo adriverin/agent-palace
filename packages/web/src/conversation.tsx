@@ -4,10 +4,12 @@ import remarkGfm from 'remark-gfm';
 import type { HistoryItem, Session } from '@acc/core';
 import { addEvent } from '@acc/core/conversation';
 import { atWork } from '@acc/core/finished';
-import { readPassed, readSigned } from '@acc/core/signature';
+import { readFiles, readPassed, readSigned } from '@acc/core/signature';
 import { Diff, Problem } from './bits.tsx';
 import { connection } from './connection.ts';
+import { icons } from './icons.tsx';
 import { agentName, plainStep } from './model.ts';
+import { Pictures } from './pictures.tsx';
 
 const page = 100;
 
@@ -54,7 +56,7 @@ export function Conversation({ session, online }: { session: Session; online: bo
       {more && <button className="link" onClick={() => { atEnd.current = false; more(); }}>Show earlier messages</button>}
       {!items && !error && <p className="empty">Loading the conversation.</p>}
       {items?.length === 0 && <p className="empty">No messages yet.</p>}
-      <Over value={!atWork(session)}>{items && inRuns(items).map((r) => (r.length > 4 ? <Run key={r[0]!.id} items={r} /> : r.map((i) => <Entry key={i.id} item={i} />)))}</Over>
+      <Over value={!atWork(session)}>{items && inRuns(items).map((r) => (r.length > 4 ? <Run key={r[0]!.id} of={session.key} items={r} /> : r.map((i) => <Entry key={i.id} of={session.key} item={i} />)))}</Over>
     </div>
   );
 }
@@ -71,26 +73,30 @@ function inRuns(items: HistoryItem[]): HistoryItem[][] {
 }
 
 /** Many steps in a row, folded. Those that run now or did not work stay in sight. */
-function Run({ items }: { items: HistoryItem[] }) {
+function Run({ of, items }: { of: string; items: HistoryItem[] }) {
   const failed = items.filter((i) => i.status === 'failed' || i.status === 'declined').length, last = items.at(-1)!;
   return (
     <div className="run">
       <details>
         <summary>{items.length} steps{failed > 0 && <span className="end failed">{failed} did not work</span>}{last.status !== 'started' && <span className="last">{plainStep(last.text)}</span>}</summary>
-        {items.map((i) => <Tool key={i.id} item={i} />)}
+        {items.map((i) => <Tool key={i.id} of={of} item={i} />)}
       </details>
-      {last.status === 'started' && <Tool item={last} />}
+      {last.status === 'started' && <Tool of={of} item={last} />}
     </div>
   );
 }
 
-const Entry = memo(function Entry({ item: i }: { item: HistoryItem }) {
-  if (i.role === 'tool') return <Tool item={i} />;
-  const { by, text: whole } = i.role === 'user' ? readSigned(i.text) : { by: undefined, text: i.text }, { text, passed } = i.role === 'user' ? readPassed(whole) : { text: whole, passed: [] };
+const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
+const Entry = memo(function Entry({ of, item: i }: { of: string; item: HistoryItem }) {
+  if (i.cut) return <p className="cut" title={i.at ? new Date(i.at).toLocaleString() : undefined}><strong>Context cleared</strong> The agent has forgotten what is above.</p>;
+  if (i.role === 'tool') return <Tool of={of} item={i} />;
+  const { by, text: whole } = i.role === 'user' ? readSigned(i.text) : { by: undefined, text: i.text }, { text: asked, passed } = i.role === 'user' ? readPassed(whole) : { text: whole, passed: [] };
+  const { text, files } = i.role === 'user' ? readFiles(asked) : { text: asked, files: [] }, seen = i.images ? files.filter((f) => f.seen) : [], rest = files.filter((f) => !seen.includes(f));
   return (
     <article className={`message ${i.role} ${by ? 'relayed' : ''}`}>
       <h4 className={by ? 'by' : 'hidden'}>{by ?? (i.role === 'user' ? 'You' : 'Agent')}</h4>
-      {i.role === 'user' ? <><p className="plain">{text}</p>{passed.map((p, n) => <details key={n} className="passed"><summary>{p.told ? `What it was told of the conversation with ${p.from.split(', ').map(agentName).join(' and ')}` : `Passed on from ${p.from}`}</summary><p className="plain">{p.text}</p></details>)}</> : (
+      {i.role === 'user' ? <>{(text.trim() || !files.length) && <p className="plain">{text}</p>}{!!i.images && <Pictures of={of} item={i.id} count={i.images} names={seen.map((f) => fileName(f.path))} />}{rest.length > 0 && <ul className="files given" aria-label="Files">{rest.map((f) => <li key={f.path} title={f.path}><span className="kind">{icons.file}</span><span className="about"><span className="name">{fileName(f.path)}</span></span></li>)}</ul>}{passed.map((p, n) => <details key={n} className="passed"><summary>{p.told ? `What it was told of the conversation with ${p.from.split(', ').map(agentName).join(' and ')}` : `Passed on from ${p.from}`}</summary><p className="plain">{p.text}</p></details>)}</> : (
         <Markdown remarkPlugins={[remarkGfm]} components={{
           a: ({ href, children }) => (/^https?:/.test(href ?? '') ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <span className="path" title={href}>{children}</span>),
           img: ({ alt, src }) => <span className="path">[image: {alt || String(src)}]</span>,
@@ -104,14 +110,15 @@ const Entry = memo(function Entry({ item: i }: { item: HistoryItem }) {
 const Over = createContext(false);
 const ends = { started: 'running', completed: '', failed: 'failed', declined: 'rejected' } as const;
 
-function Tool({ item: i }: { item: HistoryItem }) {
+function Tool({ of, item: i }: { of: string; item: HistoryItem }) {
   const over = useContext(Over), end = over && i.status === 'started' ? 'not finished' : ends[i.status ?? 'completed'];
-  const head = <><span className="summary">{i.text}</span>{end && <span className={`end ${i.status}`}>{end}</span>}</>;
-  if (!i.detail && !i.output) return <div className="tool">{head}</div>;
+  const head = <><span className="summary">{i.text}</span>{!!i.images && <span className="end">{i.images === 1 ? 'image' : `${i.images} images`}</span>}{end && <span className={`end ${i.status}`}>{end}</span>}</>;
+  if (!i.detail && !i.output && !i.images) return <div className="tool">{head}</div>;
   return (
     <details className="tool">
       <summary>{head}</summary>
       {i.detail && (i.files ? <Diff text={i.detail} /> : <pre className="code">{i.detail}</pre>)}
+      {!!i.images && <Pictures of={of} item={i.id} count={i.images} />}
       {i.output && <pre className="code output">{i.output}</pre>}
     </details>
   );

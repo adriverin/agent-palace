@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  addEvent, applyEvent, atWork, chosenTask, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, newSession, NotPossible, sessionKey, suggestPrefix, survivesRestart, withTold,
-  type AdapterHealth, type AgentEvent, type Answer, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Session, type TaskState, type Usage,
+  addEvent, applyEvent, atWork, chosenTask, clearing, clears, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, NeedsConfirmation, newSession, NotPossible, sessionKey, suggestPrefix, survivesRestart, withTold,
+  type AdapterHealth, type AgentEvent, type Answer, type Before, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type Picture, type ProviderAdapter, type Session, type TaskState, type Usage,
 } from '@acc/core';
 import { isKnown, projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
 import type { CampusConfig, CampusExport, CampusExportOptions, CampusMap } from '@acc/campus/world';
@@ -14,10 +14,12 @@ import { bringIn, check, exportCampus } from './campus-file.ts';
 import { Cards, of, rhythm, type Rhythm } from './cards.ts';
 import { chatInstructions, Control, instructions } from './control.ts';
 import { Copies } from './copies.ts';
+import { Files, suggest, type Uploaded } from './files.ts';
 import { changes, fileDiff, log, type ChangedFile, type Changes, type FileDiff, type Scope } from './git.ts';
 import { merge, readme, type Past, type Step } from './past.ts';
 import { Boards, findBoard, readTask, taskAfter, type Board, type BoardTask, type TaskDetail, type TaskRef } from './kanvas.ts';
 import { Chain, Lines, taskKey, type Plan } from './chain.ts';
+import { Guidance, type GuideFile, type GuideList } from './guides.ts';
 import { Helper } from './helper.ts';
 import { Limits, type Ages } from './limits.ts';
 import { retell } from './retell.ts';
@@ -32,6 +34,9 @@ export type ReviewFile = ChangedFile & { byAgent: boolean };
 
 /** `startNext`: it has the tools to start the agent that comes after it. */
 export type Abilities = Capabilities & { startNext: boolean };
+
+const nothingSaid = 'Nothing has been said that it could forget.';
+const withoutUnused = ({ unused: _, ...b }: Before): Before => b;
 
 export type Change =
   | { type: 'session'; session: Session; can: Abilities }
@@ -96,6 +101,16 @@ const untilde = (p: string) => p.replace(/^~(?=\/|$)/, os.homedir());
 /** Joins the adapters, the store and the clients. Knows no provider. */
 const ownSettings = 'This agent decides by its own settings when to ask. Change them there.';
 const ownModel = 'The model of this agent can only be chosen in its own settings.';
+const ownEffort = 'How much this agent reasons can only be chosen in its own settings.';
+type Prompt = Awaited<ReturnType<Files['give']>>;
+export type { GuideFile, GuideList, Uploaded };
+/** What else holds for a prompt and what follows it. */
+export interface More {
+  /** It reasons this much from here on. */
+  effort?: string;
+  /** Paths of files that go with the prompt, from the folder of the agent if they are not full ones. */
+  files?: string[];
+}
 
 export class Hub {
   readonly sessions = new Map<string, Session>();
@@ -129,6 +144,9 @@ export class Hub {
   private equipped = new Map<string, string>();
   private controls = new Map<string, Promise<Control | Helper>>();
   readonly chain: Chain;
+  /** What the user has given to agents. */
+  readonly files: Files;
+  readonly guidance: Guidance;
   readonly campus: Campus;
   private cards: Cards;
   private summarising = new Map<string, Promise<void>>();
@@ -164,8 +182,10 @@ export class Hub {
     this.campus = new Campus(this, store);
     this.cards = new Cards(this, o.cards ?? rhythm);
     this.info = o.info;
+    this.files = new Files(o.info ? path.dirname(o.info) : path.join(os.tmpdir(), 'agent-control-centre'));
     this.limits = new Limits(adapters, { tell: (adapterId, usage) => (store.saveUsage(adapterId, usage), this.tell({ type: 'usage', adapterId, usage })), watched: () => this.clients.size > 0, ...(o.limits ? { ages: o.limits } : {}) });
     this.adapters = new Map(adapters.map((a) => [a.id, a]));
+    this.guidance = new Guidance(() => adapters.filter((a) => this.health.get(a.id)?.ok));
     this.boards = new Boards((b) => this.boardChanged(b));
     this.copies = new Copies(store.beside('conversations'), this.adapters, () => this.sessions.values());
   }
@@ -225,6 +245,7 @@ export class Hub {
       this.store.saveSession(cut);
       this.open({ key: `${key}#stopped`, sessionKey: key, kind: 'attention', title: 'Interrupted when the app stopped', detail: s.activity ? `It was at: ${s.activity}` : 'It was at work.', openedAt: Date.now() });
     }
+    void this.files.tidy([...this.chain.planned.values()].flatMap((p) => p.files ?? [])).catch(() => {});
     this.campus.begin();
     this.chain.begin();
     this.limits.start();
@@ -720,7 +741,7 @@ export class Hub {
       /** A subtask is an agent that has not started. */
       startsSubtasks: true,
       supportsChat: true,
-      supportsHistory: true,
+      supportsHistory: true, supportsFiles: true, supportsGuides: true,
       tasks: [...this.tasks.values()],
       projects: [...this.projects.values()],
       devices: this.deviceList(),
@@ -760,13 +781,17 @@ export class Hub {
    * there to talk to. It can do without a folder. `startedBy`: the agent that wanted it, if it was not the user.
    * `number` and `standIn` come from the plan that it was. `imported`: its prompt, if that came with a campus file.
    */
-  async launch(adapterId: string, o: LaunchOptions & { task?: string; number?: number; standIn?: boolean; project?: string; boardTask?: string; directs?: string; chat?: boolean; startedBy?: string; imported?: string }): Promise<string> {
+  async launch(adapterId: string, o: LaunchOptions & { files?: string[]; task?: string; number?: number; standIn?: boolean; project?: string; boardTask?: string; directs?: string; chat?: boolean; startedBy?: string; imported?: string }): Promise<string> {
     if (o.directs !== undefined && !this.info) throw new NotPossible('Orchestrators are not available here.');
-    const { task, number, standIn = false, directs = null, chat = false, project = directs === '' ? 'Orchestrator' : directs ?? undefined, name: given, boardTask, startedBy, imported, ...options } = { ...o, cwd: this.folder(o.cwd || (o.directs === undefined ? '' : this.folderFor(o.directs))) };
+    const { task, number, standIn = false, directs = null, chat = false, project = directs === '' ? 'Orchestrator' : directs ?? undefined, name: given, boardTask, startedBy, imported, files, ...options } = { ...o, cwd: this.folder(o.cwd || (o.directs === undefined ? '' : this.folderFor(o.directs))) };
     // Before anything starts.
     if (boardTask) this.findTask(options.cwd, boardTask);
     const name = given ?? (directs === null ? undefined : chat ? directs || 'All projects' : 'Orchestrator');
     this.allowed(adapterId, options.approvals);
+    if (files?.length) {
+      const { text: prompt, images } = await this.files.give(options.prompt ?? '', files, options.cwd);
+      Object.assign(options, { prompt, images });
+    }
     const a = this.adapter(adapterId), helps = !!this.info && (directs !== null || this.settings.handOver || this.settings.planTasks);
     // Its tools can call before the launch is over.
     const ticket = randomBytes(24).toString('base64url'), known = Promise.withResolvers<string>();
@@ -775,7 +800,7 @@ export class Hub {
     const release = this.hold(a);
     let nativeId: string;
     try {
-      nativeId = await a.launch({ ...options, ...(helps ? this.extras(ticket, directs, chat) : {}) });
+      nativeId = await a.launch({ ...options, reads: this.files.folder, ...(helps ? this.extras(ticket, directs, chat) : {}) });
     } catch (e) {
       release();
       this.tickets.delete(ticket);
@@ -806,7 +831,8 @@ export class Hub {
           this.store.setImported(key, foreign);
           this.imported.set(key, foreign);
         }
-        if (!standIn && !s.name && o.prompt) this.keep({ ...s, name: o.prompt.trim().split('\n')[0]!.slice(0, 80), standIn: true });
+        const begins = o.prompt?.trim().split('\n')[0] || (files?.[0] && path.basename(files[0]));
+        if (!standIn && !s.name && begins) this.keep({ ...s, name: begins.slice(0, 80), standIn: true });
       });
     } finally {
       release();
@@ -819,18 +845,19 @@ export class Hub {
     return [...this.sessions.values()].filter((s) => s.chat && s.directs === project && s.taskState !== 'done').sort((a, b) => b.createdAt - a.createdAt)[0];
   }
   /** Says something in that conversation. It begins with the first message, with this agent. With `model`, it goes on with that one from here. */
-  async ask(project: string, text: string, adapterId: string, confirmed = false, model = ''): Promise<string> {
-    if (!text.trim()) throw new NotPossible('The message is empty.');
+  async ask(project: string, text: string, adapterId: string, confirmed = false, model = '', more: More = {}): Promise<string> {
+    if (!text.trim() && !more.files?.length) throw new NotPossible('The message is empty.');
     // Two messages in a row must not begin two conversations. So from finding that there is none to noting
     // that one begins, nothing else may run: no `await` in between, not even for something that is there already.
     let key: string | undefined;
     while (!key && this.beginning.has(project)) key = await this.beginning.get(project)!.catch(() => undefined);
     key ??= this.chatOf(project)?.key;
     if (key) {
-      await this.send(key, text, confirmed, model);
+      await this.send(key, text, confirmed, model, more);
       return key;
     }
-    const start = this.launch(adapterId, { cwd: '', directs: project, chat: true, prompt: text, ...(model ? { model } : {}) });
+    if (clears(text)) throw new NotPossible(nothingSaid);
+    const start = this.launch(adapterId, { cwd: '', directs: project, chat: true, prompt: text, ...(model ? { model } : {}), ...more });
     this.beginning.set(project, start);
     try {
       return await start;
@@ -855,18 +882,23 @@ export class Hub {
     await this.track(key);
     const { s, a } = this.get(key);
     this.settled(key);
+    if (s.earlier.at(-1)?.unused) {
+      this.changing.add(key);
+      return this.beginAgain(key).finally(() => this.changing.delete(key));
+    }
     await a.attach(s.nativeId, { confirmed, ...this.resuming(s, a) });
   }
   /** What a process is given that goes on with a conversation. */
   private resuming(s: Session, a: ProviderAdapter) {
-    return { ...(s.cwd ? { cwd: s.cwd } : {}), ...(a.setApprovals && s.approvals !== 'unknown' ? { approvals: s.approvals === 'user' ? 'ask' as const : 'automatic' as const } : {}), ...this.toolsOf(s) };
+    return { ...(s.cwd ? { cwd: s.cwd } : {}), ...(a.setApprovals && s.approvals !== 'unknown' ? { approvals: s.approvals === 'user' ? 'ask' as const : 'automatic' as const } : {}), ...(s.effort ? { effort: s.effort } : {}), ...this.toolsOf(s) };
   }
   private toolsOf(s: Session): Extras {
-    if (!this.info || (s.directs === null && !this.settings.handOver && !this.settings.planTasks)) return {};
+    const reads = this.files.folder;
+    if (!this.info || (s.directs === null && !this.settings.handOver && !this.settings.planTasks)) return { reads };
     let ticket = this.equipped.get(s.key);
     // It counts as its tools once they have called: a session that runs already does not get them.
     if (!ticket && s.directs === null) this.tickets.set((ticket = randomBytes(24).toString('base64url')), { directs: null, chat: false, key: Promise.resolve(s.key) });
-    return ticket ? this.extras(ticket, s.directs, s.chat) : {};
+    return { reads, ...(ticket ? this.extras(ticket, s.directs, s.chat) : {}) };
   }
   private settled(key: string) {
     if (this.changing.has(key)) throw new NotPossible('Its agent is being changed. Try again in a moment.');
@@ -877,21 +909,42 @@ export class Hub {
   }
 
   /** Sends a prompt, resuming the session first if needed. With `model`, it goes on with that one from here. */
-  async send(key: string, text: string, confirmed = false, model = '') {
-    const { s, a } = this.get(key);
-    if (!text.trim()) throw new NotPossible('The prompt is empty.');
+  async send(key: string, text: string, confirmed = false, model = '', more: More = {}) {
+    const { cwd } = this.get(key).s, files = !!more.files?.length;
+    if (!text.trim() && !files) throw new NotPossible('The prompt is empty.');
+    if (clears(text) && !files) return this.clear(key, confirmed);
+    // Making images smaller takes a moment, and the card can change its agent in it.
+    const given = files ? await this.files.give(text, more.files, cwd) : { text, images: [] }, { s, a } = this.get(key);
     this.settled(key);
-    if (model && !a.setModel) throw new NotPossible(ownModel);
+    this.settable(a, model, more);
     if (!a.capabilities(s.nativeId).send.ok) {
       // Its provider has deleted the conversation, so it goes on in a new one that is told what was said.
-      if (await this.copies.alone(a, s)) return this.tellTo(key, a, a, text, model);
+      if (!s.earlier.at(-1)?.unused && await this.copies.alone(a, s)) {
+        this.settled(key);
+        this.changing.add(key);
+        return this.tellTo(key, a, a, given, model || (a.setModel ? s.model : ''), a.setEffort ? { effort: more.effort || s.effort } : {}).finally(() => this.changing.delete(key));
+      }
       await this.attach(key, confirmed);
     }
-    if (model) await a.setModel!(s.nativeId, model);
+    // After its context was cleared, it can have become another conversation just now.
+    const { nativeId } = this.sessions.get(key)!;
+    await this.choose(a, nativeId, model, more);
     // An orchestrator that waits for others should hear the user first.
     const ticket = s.directs === null ? undefined : this.equipped.get(key);
     if (ticket) void this.controls.get(ticket)?.then((c) => c instanceof Control && c.nudge());
-    await a.send(s.nativeId, text);
+    await a.send(nativeId, given.text, given.images);
+    this.used(key);
+  }
+
+  /** Refuses what this agent has no setting for, before anything happens. */
+  private settable(a: ProviderAdapter, model: string, { effort }: More) {
+    if (model && !a.setModel) throw new NotPossible(ownModel);
+    if (effort && !a.setEffort) throw new NotPossible(ownEffort);
+  }
+  /** The model comes first: which levels there are depends on it. */
+  private async choose(a: ProviderAdapter, nativeId: string, model: string, { effort }: More) {
+    if (model) await a.setModel?.(nativeId, model);
+    if (effort) await a.setEffort?.(nativeId, effort);
   }
 
   // --- another agent for the same conversation ----------------------------
@@ -902,9 +955,9 @@ export class Hub {
    * was, with its name, task, place and lines. If it does not work out, everything is as before.
    * Without `model`, it is the usual one of that agent.
    */
-  async continueWith(key: string, adapterId: string, text: string, model = '') {
-    const { s, a: from } = this.get(key), to = this.adapter(adapterId), prompt = text.trim(), health = this.health.get(to.id);
-    if (!prompt) throw new NotPossible('The prompt is empty.');
+  async continueWith(key: string, adapterId: string, text: string, model = '', more: More = {}) {
+    const { s, a: from } = this.get(key), to = this.adapter(adapterId), health = this.health.get(to.id);
+    if (!text.trim() && !more.files?.length) throw new NotPossible('The prompt is empty.');
     if (to === from) throw new NotPossible('This agent has the conversation already.');
     if (!health?.ok) throw new NotPossible(`This agent is not available${health?.note ? `: ${health.note}` : '.'}`);
     if (!s.cwd) throw new NotPossible('The folder of this conversation is not known.');
@@ -913,9 +966,10 @@ export class Hub {
     this.settled(key);
     this.changing.add(key);
     try {
+      const prompt = await this.files.give(text.trim(), more.files, s.cwd);
       if (atWork(s)) await this.halt(s, from);
-      if (to.adopt && to.provider === from.provider) await this.moveTo(key, from, to, prompt, model);
-      else await this.tellTo(key, from, to, prompt, model);
+      if (to.adopt && to.provider === from.provider && !s.earlier.at(-1)?.unused) await this.moveTo(key, from, to, prompt, model, more);
+      else await this.tellTo(key, from, to, prompt, model, more);
     } finally {
       this.changing.delete(key);
     }
@@ -929,9 +983,9 @@ export class Hub {
     }
     throw new NotPossible('It did not stop within ten seconds. Close it under the folder details, then try again.');
   }
-  /** Puts a session of another agent behind the card. Returns how to undo it. */
-  private swap(key: string, to: ProviderAdapter, nativeId: string, whole: boolean): () => void {
-    const before = this.sessions.get(key)!, at = Date.now(), { adapterId, nativeId: old } = before;
+  /** Puts a session of another agent behind the card, or an empty one of the same. Returns how to undo it. */
+  private swap(key: string, to: ProviderAdapter, nativeId: string, how: 'whole' | 'told' | 'empty'): () => void {
+    const before = this.sessions.get(key)!, at = Date.now(), { adapterId, nativeId: old } = before, whole = how === 'whole', empty = how === 'empty';
     const next = applyEvent(before, { kind: 'connection', connection: 'stored', nativeId: old, at });
     const show = (s: Session) => {
       this.sessions.set(key, s);
@@ -940,36 +994,43 @@ export class Hub {
       this.keep(s);
     };
     // The new one would name it after its first prompt, which is not what the conversation is about.
-    show({ ...next, adapterId: to.id, nativeId, model: '', earlier: [...before.earlier, { adapterId, nativeId: old, until: at, whole }], ...(whole || !before.name ? {} : { renamed: true }) });
+    const left: Before = { adapterId, nativeId: old, until: at, whole, ...(empty ? { cleared: true, unused: true } : {}) };
+    // In an empty one that was never used nobody said anything, so it is only exchanged.
+    const last = before.earlier.at(-1), earlier = last?.unused ? [...before.earlier.slice(0, -1), empty ? last : withoutUnused(last)] : [...before.earlier, left];
+    show({
+      ...next, adapterId: to.id, nativeId, model: empty ? before.model : '', effort: whole || empty ? before.effort : '', earlier, ...(whole || !before.name ? {} : { renamed: true }),
+      // What it came to is still so. What it planned and asked, it has forgotten.
+      ...(empty ? { plan: [], question: null, lastTurn: before.lastTurn?.outcome === 'completed' ? before.lastTurn : null } : {}),
+    });
     return () => show(before);
   }
-  private async moveTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string, model: string) {
+  private async moveTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: Prompt, model: string, more: More) {
     const { nativeId, attached } = this.sessions.get(key)!, other = this.keyOf(to.id, nativeId);
     if (other !== key && this.sessions.has(other)) throw new NotPossible('This account has a card of its own for this conversation. Go on there, or remove that one from the list first.');
     if (attached) await from.release(nativeId);
     await to.adopt!(nativeId, from);
-    const undo = this.swap(key, to, nativeId, true);
+    const undo = this.swap(key, to, nativeId, 'whole');
     try {
       await to.attach(nativeId, this.resuming(this.sessions.get(key)!, to));
-      if (model) await to.setModel?.(nativeId, model);
-      await to.send(nativeId, prompt);
+      await this.choose(to, nativeId, model, more);
+      await to.send(nativeId, prompt.text, prompt.images);
     } catch (e) {
       await to.release(nativeId).catch(() => {});
       undo();
       throw e;
     }
   }
-  private async tellTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string, model: string) {
-    const items = await this.history(key, 1000), s = this.sessions.get(key)!, was = [...new Set([...s.earlier.map((b) => b.adapterId), s.adapterId])].join(', ');
+  private async tellTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: Prompt, model: string, more: More) {
+    const items = await this.history(key, 1000, 'known'), s = this.sessions.get(key)!, since = s.earlier.slice(s.earlier.findLastIndex((b) => b.cleared) + 1), was = [...new Set([...since.map((b) => b.adapterId), s.adapterId])].join(', ');
     const release = this.hold(to);
     let nativeId = '', undo = () => {};
     try {
       // Where the user decided about every step, they still do.
-      nativeId = await to.launch({ cwd: s.cwd, ...(model ? { model } : {}), approvals: s.approvals === 'user' && (to.canAsk ?? true) ? 'ask' : 'native', ...this.toolsOf(s) });
+      nativeId = await to.launch({ cwd: s.cwd, ...(model ? { model } : {}), ...(more.effort ? { effort: more.effort } : {}), approvals: s.approvals === 'user' && (to.canAsk ?? true) ? 'ask' : 'native', ...this.toolsOf(s) });
       if (s.attached) await from.release(s.nativeId);
-      undo = this.swap(key, to, nativeId, false);
+      undo = this.swap(key, to, nativeId, 'told');
       this.letIn(to, nativeId);
-      await to.send(nativeId, withTold(prompt, was, retell(items, s.plan)));
+      await to.send(nativeId, items.length ? withTold(prompt.text, was, retell(items, s.plan)) : prompt.text, prompt.images);
     } catch (e) {
       if (nativeId) await to.release(nativeId).catch(() => {});
       undo();
@@ -977,6 +1038,53 @@ export class Hub {
     } finally {
       release();
     }
+  }
+
+  // --- the same agent with an empty context -------------------------------
+
+  /**
+   * The agent forgets the conversation. Its card stays what it was, with its name, task, place, lines, model and
+   * effort, and what was said can still be read. If it does not work out, everything is as before.
+   */
+  async clear(key: string, confirmed = false) {
+    const { s, a } = this.get(key);
+    if (!s.cwd) throw new NotPossible('The folder of this conversation is not known.');
+    this.folder(s.cwd);
+    if (s.earlier.at(-1)?.unused || (!s.prompt && !s.lastTurn && !atWork(s))) throw new NotPossible(nothingSaid);
+    if (!s.attached && atWork(s)) throw new NotPossible('It is at work in another program. Stop it there first, or wait until it has finished.');
+    this.settled(key);
+    if (!confirmed) throw new NeedsConfirmation(clearing(s));
+    this.changing.add(key);
+    try {
+      if (atWork(s)) await this.halt(s, a);
+      await this.beginAgain(key);
+      for (const i of [...this.inbox.values()]) if (i.sessionKey === key && i.kind !== 'finished') this.close(i.key, 'cleared');
+    } finally {
+      this.changing.delete(key);
+    }
+  }
+  /** An empty conversation of the same agent takes the place of the one that it has. */
+  private async beginAgain(key: string) {
+    const { s, a } = this.get(key), release = this.hold(a);
+    let nativeId = '', undo = () => {};
+    try {
+      const approvals = s.approvals === 'automatic' && a.setApprovals ? 'automatic' : s.approvals === 'user' && (a.canAsk ?? true) ? 'ask' : 'native';
+      nativeId = await a.launch({ cwd: this.folder(s.cwd), ...(s.model && a.setModel ? { model: s.model } : {}), ...(s.effort && a.setEffort ? { effort: s.effort } : {}), approvals, ...this.toolsOf(s) });
+      if (this.sessions.get(key)!.attached) await a.release(s.nativeId);
+      undo = this.swap(key, a, nativeId, 'empty');
+      this.letIn(a, nativeId);
+    } catch (e) {
+      if (nativeId) await a.release(nativeId).catch(() => {});
+      undo();
+      throw e;
+    } finally {
+      release();
+    }
+  }
+  /** Something was said since its context was cleared, so from now on the provider has it. */
+  private used(key: string) {
+    const s = this.sessions.get(key), last = s?.earlier.at(-1);
+    if (last?.unused) this.keep({ ...s!, earlier: [...s!.earlier.slice(0, -1), withoutUnused(last)] });
   }
 
   /** `by`: the orchestrator that answered, if it was not the user. */
@@ -1000,7 +1108,8 @@ export class Hub {
   async commands(of: { key: string } | { adapter: string; cwd: string }): Promise<Command[]> {
     if ('adapter' in of) return (await this.adapter(of.adapter).commands?.({ cwd: this.folder(of.cwd) })) ?? [];
     const { s, a } = this.get(of.key);
-    return (await a.commands?.({ cwd: this.folder(s.cwd), nativeId: s.nativeId })) ?? [];
+    const own = (await a.commands?.({ cwd: this.folder(s.cwd), nativeId: s.nativeId })) ?? [];
+    return [...own.filter((c) => !clears(c.name)), { name: '/clear', about: 'Forget the conversation and start again with an empty context', also: ['/new', '/reset'] }];
   }
   /** The models of an agent that is here, or of one that would start. */
   async models(of: { key: string } | { adapter: string }): Promise<ModelChoice[]> {
@@ -1012,19 +1121,40 @@ export class Hub {
     const { s, a } = this.get(key);
     await a.interrupt(s.nativeId);
   }
-  async history(key: string, limit = 100) {
+  /** `how`: with a mark where the context was cleared, for the page, or only what the agent has not forgotten. */
+  async history(key: string, limit = 100, how: 'all' | 'marked' | 'known' = 'all') {
     const { s, a } = this.get(key);
     // Read at least as much as is held here, or older items would look like gaps.
-    const stored = await this.copies.read(a, s.nativeId, { limit: Math.max(limit, 100), cwd: s.cwd });
+    const stored = s.earlier.at(-1)?.unused ? [] : await this.copies.read(a, s.nativeId, { limit: Math.max(limit, 100), cwd: s.cwd });
     let all = fillGaps(stored, this.recent.get(key) ?? []).slice(-limit);
     // What was said with agents before, unless the one after them has it in its own conversation.
     for (const b of s.earlier.toReversed()) {
       if (b.whole || all.length >= limit) continue;
+      if (b.cleared && how === 'known') break;
+      if (b.cleared && how === 'marked') all.unshift({ id: `cut:${b.nativeId}`, role: 'agent', text: '', at: b.until, cut: true });
       const before = this.adapters.get(b.adapterId), items = before && await this.copies.read(before, b.nativeId, { limit: limit - all.length, cwd: s.cwd }).catch(() => []);
       // Ids are only unique within one conversation.
       all = [...(items ?? []).map((i) => ({ ...i, id: `${b.nativeId}:${i.id}` })), ...all];
     }
     return all;
+  }
+  /** An image that stands in the conversation of an agent, by its item and its place there. */
+  async image(key: string, item: string, n: number): Promise<Picture | null> {
+    const { s, a } = this.get(key);
+    // Those of agents before it have the name of their conversation in front (see `history`).
+    const b = s.earlier.find((x) => item.startsWith(`${x.nativeId}:`)), from = b ? this.adapters.get(b.adapterId) : a;
+    return (await from?.image?.(b?.nativeId ?? s.nativeId, { item: b ? item.slice(b.nativeId.length + 1) : item, n, cwd: s.cwd })) ?? null;
+  }
+  /** The files with instructions for the agents of a project, or only the user's own ones (''). */
+  guides(project: string): Promise<GuideList> {
+    return this.guidance.list(project && this.folderOf(project));
+  }
+  saveGuide(project: string, id: string, text: string, was: string): Promise<GuideList> {
+    return this.guidance.save((project && this.folderOf(project)) || '', id, text, was);
+  }
+  /** Files of a folder that go with what was typed so far. */
+  filesIn(cwd: string, typed: string): Promise<string[]> {
+    return suggest(this.folder(cwd), typed);
   }
   /** Folders that start with what was typed so far. */
   folders(typed: string): string[] {

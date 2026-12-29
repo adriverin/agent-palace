@@ -3,10 +3,12 @@ import { chosenTask, defaultTask, isDefault } from '@acc/core/codes';
 import { atWork } from '@acc/core/finished';
 import type { Settings } from '@acc/daemon/hub';
 import { IconButton, Problem, useActs, useAction, useNow, useStore } from './bits.tsx';
+import { AttachButton, AttachMore, Chips, useSheetFiles } from './attach.tsx';
 import { connection, here } from './connection.ts';
+import { LongText } from './field.tsx';
 import { Avatar, Hub, icons, Kind } from './icons.tsx';
 import { least, Meter, shortly } from './limits.tsx';
-import { ModelField } from './models.tsx';
+import { EffortField, ModelField } from './models.tsx';
 import { agentName, duration, projectFolders, visible } from './model.ts';
 
 export function Dialog({ title, heading = title, onClose, children }: { title: string; /** In place of the title in words. */ heading?: ReactNode; onClose: () => void; children: ReactNode }) {
@@ -128,7 +130,7 @@ export function TaskSheet({ project, name: was, onCreated, onClose }: { project:
         <p className="task-path">{icons.frame}{project || 'No project'}</p>
         <label>Task title<input type="text" required data-focus={was ? undefined : ''} placeholder="What’s the main goal?" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label><span>Description <small>optional</small></span><textarea rows={4} placeholder="Describe the shared goals, features or criteria for success." value={about} onChange={(e) => setAbout(e.target.value)} /></label>
-        {!was && <p className="why">You can add subtasks after you create this task.</p>}
+        {!was && <p className="why">Then add agents to it. They can start now, after others or later.</p>}
         {rest && <p className="why">Agents that you give no other task come here, so this one always stays. To take an agent out, put it on another task.</p>}
         {was && agents.length > 0 && (
           <fieldset className="members">
@@ -139,7 +141,7 @@ export function TaskSheet({ project, name: was, onCreated, onClose }: { project:
           </fieldset>
         )}
         {on.some(atWork) && <p className="why">{on.filter(atWork).map((s) => s.name || 'Untitled').join(', ')} still at work. Marked as done, the task stays until that has stopped.</p>}
-        {removing && <p role="alert">Removing this task also removes {later === 1 ? 'the subtask' : `${later} subtasks`} on it that {later === 1 ? 'has' : 'have'} not started, with {later === 1 ? 'its description' : 'their descriptions'}. Its agents move to “{others}”.</p>}
+        {removing && <p role="alert">Removing this task also removes {later === 1 ? 'the agent' : `${later} agents`} on it that {later === 1 ? 'has' : 'have'} not started, with {later === 1 ? 'its prompt' : 'their prompts'}. Its agents move to “{others}”.</p>}
         <Problem>{error}</Problem>
         <div className="buttons end">
           {was && !rest && <button type="button" className="remove" disabled={busy} title={`Its agents move to “${others}”`} onClick={() => {
@@ -163,13 +165,15 @@ export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { di
   const { sessions, projects: added } = useStore(), { open } = useActs();
   const [agent, setAgent] = useAgent();
   const [directs, setDirects] = useState(first);
-  const [prompt, setPrompt] = useState(begun), [model, setModel] = useState('');
-  const { run, busy, error } = useAction();
+  const [prompt, setPrompt] = useState(begun), [model, setModel] = useState(''), [effort, setEffort] = useState('');
+  const { run, busy, error } = useAction(), id = useId(), field = useRef<HTMLTextAreaElement>(null);
+  const form = useRef<HTMLFormElement>(null), files = useSheetFiles('lead', form), [adding, setAdding] = useState(false);
   const projects = [...new Set([...projectFolders([...sessions.values()].filter((i) => visible(i.session, 'open', '')), added).map((r) => r.project), first])].filter(Boolean);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const { key } = await connection.call('launch', { adapter: agent, cwd: '', directs, ...(model.trim() ? { model } : {}), ...(prompt.trim() ? { prompt } : {}) });
+      const { key } = await connection.call('launch', { adapter: agent, cwd: '', directs, ...(model.trim() ? { model } : {}), ...(effort ? { effort } : {}), ...(prompt.trim() ? { prompt } : {}), ...files.given() });
+      files.sent();
       await seat(key, desk);
       onClose();
       open(key);
@@ -177,7 +181,7 @@ export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { di
   };
   return (
     <Dialog title="Start an orchestrator" onClose={onClose}>
-      <form onSubmit={submit}>
+      <form ref={form} onSubmit={submit} {...files.props}>
         <div className="intro">
           <Hub size={52} />
           <ul>
@@ -186,16 +190,18 @@ export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { di
             <li>{icons.close}It can never give a permission. Those requests still come to you.</li>
           </ul>
         </div>
-        <AgentChoice value={agent} onChange={(id) => { setAgent(id); setModel(''); }} />
-        <ModelField key={agent} agent={agent} value={model} onChange={setModel} />
+        <AgentChoice value={agent} onChange={(id) => { setAgent(id); setModel(''); setEffort(''); }} />
+        <div className="pair"><ModelField key={agent} agent={agent} value={model} onChange={setModel} /><EffortField agent={agent} model={model} value={effort} onChange={setEffort} /></div>
         <fieldset className="chips">
           <legend>Directs</legend>
           {['', ...projects].map((p) => <button key={p} type="button" aria-pressed={directs === p} onClick={() => setDirects(p)}>{p || 'All projects'}</button>)}
         </fieldset>
-        <label className="big">What do you want done?<textarea rows={4} data-focus placeholder="For example: finish the release. Split the work between the agents and check the result." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
+        <div className="big"><label htmlFor={id}>What do you want done?</label><LongText id={id} field={field} rows={4} data-focus="" placeholder="For example: finish the release. Split the work between the agents and check the result." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></div>
+        <Chips files={files} />
+        {adding ? <AttachMore files={files} onClose={() => { setAdding(false); field.current?.focus(); }} /> : <AttachButton wide open={false} onOpen={setAdding} />}
         <p className="why">It is an agent of its own, so it uses your plan like the others.</p>
         <Problem>{error}</Problem>
-        <div className="buttons end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !agent}>{busy ? 'Starting' : 'Start'}</button></div>
+        <div className="buttons end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !agent || files.waits}>{busy ? 'Starting' : 'Start'}</button></div>
       </form>
     </Dialog>
   );
@@ -232,7 +238,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         <Switch label="Short summaries on cards" note="One sentence on what you asked and one on what came of it, instead of the start of both texts. A small model writes them when you send a prompt, when the agent stops, and now and then in between. Each one uses a little of your plan." on={now.cardSummaries} busy={busy} onChange={(cardSummaries) => set({ cardSummaries })} />
         {now.cardSummaries && cardProblem && <p className="why careful">The last one could not be written: {cardProblem} It is tried again after ten minutes.</p>}
         <Switch label="Keep project summaries up to date" note="Writes the summary and the story of a project again when agents finish, at most every 3 minutes. Each one uses a little of your plan." on={now.autoSummaries} busy={busy} onChange={(autoSummaries) => set({ autoSummaries })} />
-        {now.planTasks !== undefined && <Switch label="Agents can plan tasks" note="Agents can read and add tasks and subtasks in their project. Orchestrators can do the same in the projects they direct. Planning starts no agents." on={now.planTasks} busy={busy} onChange={(planTasks) => set({ planTasks })} />}
+        {now.planTasks !== undefined && <Switch label="Agents can plan tasks" note="Agents can read and add tasks in their project, and agents that start later. Orchestrators can do the same in the projects they direct. Planning starts nothing." on={now.planTasks} busy={busy} onChange={(planTasks) => set({ planTasks })} />}
         <Switch label="Agents can start the next one" note="An agent can start the one that you planned after it, and one of its own if you ask it to. It never gets more rights than it has." on={now.handOver} busy={busy} onChange={(handOver) => set({ handOver })} />
         <label className="switch"><span>Summaries are written by<small>Always a small model, which is sent the latest messages of the agent. With “Its own provider”, Claude writes about Claude and Codex about Codex.</small></span>
           <select value={now.summariesBy} disabled={busy} onChange={(e) => set({ summariesBy: e.target.value })}>

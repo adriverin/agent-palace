@@ -28,7 +28,7 @@ export interface State {
   link: 'connecting' | 'online' | 'offline' | 'locked';
   /** The files were updated while the app was running: this page can do more than the app behind it. */
   older?: boolean;
-  /** A subtask is an agent that has not started. Missing if the app behind this page is older. */
+  /** Agents that start later stand on the board of their task. Missing if the app behind this page is older. */
   startsSubtasks?: boolean;
   /** One can talk about a project as a whole. */
   supportsChat?: boolean;
@@ -56,6 +56,10 @@ export interface State {
   supportsProjects?: boolean;
   /** The history of a project can be asked for. */
   supportsHistory?: boolean;
+  /** Files can go with a prompt. */
+  supportsFiles?: boolean;
+  /** The files with instructions can be edited. */
+  supportsGuides?: boolean;
   devices: Device[];
   /** While this browser is not let in: the number that the Mac shows in its question, or why it was not let in. */
   door: { number?: string; said?: 'refused' | 'busy' | 'cannot' | 'code' };
@@ -213,7 +217,7 @@ export class Connection {
       sessions: new Map(s.sessions.map((i: Item) => [i.session.key, i])), inbox: new Map(s.inbox.map((i: InboxItem) => [i.key, i])),
       layout: new Map(s.layout.map((p: Position) => [p.key, p])), links: s.links, planned: new Map((s.planned ?? []).map((p: Planned) => [p.key, p])),
       boards: new Map(s.boards.map((b: Board) => [b.path, b])), boardTasks: new Map(Object.entries(s.boardTasks)),
-      briefs: new Map(Object.entries(s.briefs)), settings: s.settings, cardProblem: s.cardProblem ?? '', tasks: s.tasks, projects: s.projects ?? [], supportsProjects: !!s.projects, supportsHistory: !!s.supportsHistory, devices: s.devices,
+      briefs: new Map(Object.entries(s.briefs)), settings: s.settings, cardProblem: s.cardProblem ?? '', tasks: s.tasks, projects: s.projects ?? [], supportsProjects: !!s.projects, supportsHistory: !!s.supportsHistory, supportsFiles: !!s.supportsFiles, supportsGuides: !!s.supportsGuides, devices: s.devices,
     });
     for (const key of this.watchers.keys()) void this.call('watch', { key });
   }

@@ -9,7 +9,7 @@ import {
   buildingId, configFormat, farthest, fileFormat, fileVersion, castle, hues, maxName, plotDistance, sizes, theMap, townId, settle, wellFormed, type BuildingPlace, type CampusCheck, type CampusConfig, type CampusExport, type CampusExportOptions, type CampusFile, type CampusLevel, type CampusMap, type CampusRecord,
   type DeskPlace, type FileAgent, type FileBuilding, type FileMessage, type FileProject, type FileTown, type FileTask, type TownPlace,
 } from '@acc/campus/world';
-import { NotPossible, readPassed, readSigned, type HistoryItem, type Session } from '@acc/core';
+import { NotPossible, readFiles, readPassed, readSigned, type HistoryItem, type Session } from '@acc/core';
 import { asRead, asSeen } from './alike.ts';
 import { projectSubject, type AgentBrief, type Brief, type ProjectBrief } from './briefs.ts';
 import { atWork, circles, firstLine, taskKey } from './chain.ts';
@@ -186,7 +186,7 @@ export async function exportCampus(hub: Hub, { level, projects: wanted, keepName
   return { file: tidy(file), left };
 }
 /** Without the marks that say who sent it, and what others passed on: that is with them. */
-const said = (i: HistoryItem) => (i.role === 'user' ? readPassed(readSigned(i.text).text).text : i.text).trim();
+const said = (i: HistoryItem) => (i.role === 'user' ? readFiles(readPassed(readSigned(i.text).text).text).text : i.text).trim();
 function stateOf(s: Session | undefined): NonNullable<FileAgent['state']> {
   if (!s) return 'planned';
   if (s.taskState === 'done' && !atWork(s)) return 'done';

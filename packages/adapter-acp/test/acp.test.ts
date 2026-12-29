@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, test } from 'node:test';
-import { applyEvent, newSession, type AdapterHealth, type AgentEvent, type AgentRequest, type Session } from '@acc/core';
+import { applyEvent, newSession, readFiles, withFiles, type AdapterHealth, type AgentEvent, type AgentRequest, type Session } from '@acc/core';
 import { AcpAdapter } from '../src/index.ts';
 import { lineDiff, toRequest } from '../src/translate.ts';
 
@@ -149,10 +149,14 @@ test('copies, past conversations in pages, and the choice of a model', async () 
   const t = await start(), id = await t.a.launch({ cwd: root, prompt: 'first', model: 'big' });
   await t.over(id);
   assert.equal(t.s(id).model, 'local/big');
-  assert.deepEqual(await t.a.models(), [{ id: 'local/small', name: 'Small' }, { id: 'local/big', name: 'Big' }]);
+  assert.deepEqual(await t.a.models(), [{ id: 'local/small', name: 'Small' }, { id: 'local/big', name: 'Big', efforts: ['low', 'high'] }], 'it only names the levels of the model that it uses');
   await t.a.setModel(id, 'local/small');
   assert.equal(t.s(id).model, 'local/small');
   await assert.rejects(t.a.setModel(id, 'huge'), /no model called "huge"/);
+  assert.equal(t.s(id).effort, 'low');
+  await t.a.setEffort(id, 'high');
+  assert.deepEqual([t.s(id).effort, t.s(id).model], ['high', 'local/small']);
+  await assert.rejects(t.a.setEffort(id, 'max'), /no effort "max", only low, high/);
   assert.equal(t.s(id).model, 'local/small');
   await t.a.setModel(id, 'local/big');
   const copy = await t.a.launch({ cwd: root, forkOf: id });
@@ -235,4 +239,25 @@ test('its commands are those that it names itself, and are sent as text', async 
   assert.deepEqual(await t.a.commands({}), wanted, 'for the next one');
   await t.a.attach(id, { cwd: root });
   assert.deepEqual(await t.a.commands({ nativeId: id }), wanted, 'told while it was being opened');
+});
+
+test('images go to it and come back, and one that cannot see gets the path only', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', file = path.join(root, 'a.png');
+  fs.writeFileSync(file, Buffer.from(png, 'base64'));
+  const prompt = withFiles('hello', [{ path: file, seen: true }]), images = [{ path: file, type: 'image/png' }];
+  const t = await start(), id = await t.a.launch({ cwd: root, prompt, images });
+  await t.over(id);
+  await t.a.send(id, `look ${png}`);
+  await until(() => t.events.some((e) => e.kind === 'tool'));
+  const look = async (a: AcpAdapter) => { const all = await a.history(id, { cwd: root }); return Promise.all(all.filter((i) => i.images).map(async (i) => [i.role, i.images, i.output, (await a.image(id, { item: i.id, n: 0 }))?.data === png, await a.image(id, { item: i.id, n: 1 })])); };
+  const both = [['user', 1, undefined, true, null], ['tool', 1, 'Here:', true, null]];
+  assert.deepEqual(await look(t.a), both);
+  await t.a.stop();
+  const later = await start({ store: t.store });
+  assert.deepEqual(await look(later.a), both, 'as it tells its conversation again');
+
+  const blind = await start({ env: { LACKS: 'images' } }), other = await blind.a.launch({ cwd: root, prompt, images });
+  await blind.over(other);
+  const [said] = await blind.a.history(other);
+  assert.deepEqual([said!.images, readFiles(said!.text)], [undefined, { text: 'hello', files: [{ path: file }] }]);
 });

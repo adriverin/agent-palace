@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Recorder } from '@acc/core/testing';
@@ -446,6 +447,21 @@ test('models: those that Codex shows, and another one for a thread', async () =>
   await adapter.stop();
 });
 
+test('effort: the levels of each model, with what the user has set, and another one for a thread', async () => {
+  const { server, rec, adapter, id, set, params } = await commanded(), levels = async () => (await adapter.models()).map((m) => [m.id, m.usual, m.efforts, m.effort]);
+  server.on['config/read'] = () => ({ config: { model: 'gpt-big', model_reasoning_effort: 'high' } });
+  assert.deepEqual(await levels(), [['gpt-big', true, ['low', 'high'], 'high'], ['gpt-small', undefined, ['low'], 'low']], 'the setting counts where the model has that level');
+  server.on['config/read'] = () => { throw new Error('unknown method'); };
+  assert.deepEqual(await levels(), [['gpt-big', undefined, ['low', 'high'], 'low'], ['gpt-small', undefined, ['low'], 'low']]);
+  await adapter.setEffort(id, 'high');
+  assert.deepEqual(params('thread/settings/update'), { threadId: id, effort: 'high' });
+  set({ effort: 'high' });
+  assert.equal(rec.sessions.get(id)!.effort, 'high');
+  await adapter.launch({ cwd: '/work/project', effort: 'low' });
+  assert.equal(params('thread/start').config.model_reasoning_effort, 'low');
+  await adapter.stop();
+});
+
 test('skills are listed with $, and go along when they are named', async () => {
   const { server, adapter, id, params } = await commanded(), skill = (name: string, enabled = true) => ({ name, description: `Long text about ${name}`, interface: { shortDescription: `About ${name}` }, path: `/skills/${name}/SKILL.md`, scope: 'user', enabled });
   server.on['skills/list'] = (p) => ({ data: [{ cwd: p.cwds[0], skills: [skill('pdf'), skill('off', false)] }] });
@@ -472,4 +488,30 @@ test('limits: read, and kept up to date by what the server mentions', async () =
   const answer = rec.events.findLast((e) => e.kind === 'message');
   assert.match((answer as { text: string }).text, /Context: 21k of 272k tokens\n- Plan: 5 hours /);
   await adapter.stop();
+});
+
+test('images: the prompt brings them, and those of its steps can be shown', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-codex-')), file = path.join(dir, 'a.png'), notes = path.join(dir, 'notes.png');
+  fs.writeFileSync(file, Buffer.from(png, 'base64'));
+  fs.writeFileSync(notes, 'secret text');
+  const { server, adapter, rec } = await setup(), id = await adapter.launch({ cwd: '/work/project', prompt: 'look', images: [{ path: file, type: 'image/png' }] });
+  assert.deepEqual(server.calls('turn/start')[0]!.params.input, [{ type: 'text', text: 'look', text_elements: [] }, { type: 'localImage', path: file }]);
+  const items = [
+    { type: 'userMessage', id: 'u', content: [{ type: 'text', text: 'look' }, { type: 'localImage', path: file }, { type: 'image', url: 'https://example.com/x.png' }] },
+    { type: 'imageView', id: 'v', path: file },
+    { type: 'imageView', id: 'fake', path: notes },
+    { type: 'mcpToolCall', id: 'm', server: 'browser', tool: 'screenshot', arguments: {}, status: 'completed', result: { content: [{ type: 'text', text: 'ok' }, { type: 'image', data: png, mimeType: 'image/png' }] } },
+    { type: 'dynamicToolCall', id: 'd', tool: 'shot', status: 'completed', contentItems: [{ type: 'inputImage', imageUrl: `data:image/png;base64,${png}` }] },
+    { type: 'imageGeneration', id: 'g', status: 'completed', result: png },
+  ];
+  // Two pages, the latest first.
+  server.on['thread/items/list'] = (p) => { const all = items.toReversed().map((item) => ({ item })), at = Number(p.cursor ?? 0); return { data: all.slice(at, at + 4), nextCursor: at + 4 < all.length ? String(at + 4) : null }; };
+  const all = await adapter.history(id);
+  assert.deepEqual(all.map((i) => [i.id, i.text, i.images]), [['u', 'look\n[image]', 1], ['v', `View ${file}`, 1], ['fake', `View ${notes}`, 1], ['m', 'browser: screenshot', 1], ['d', 'shot', 1], ['g', 'Make an image', 1]]);
+  const shown = async (item: string, n = 0) => (await adapter.image(id, { item, n }))?.data === png;
+  assert.deepEqual(await Promise.all(['u', 'v', 'm', 'd', 'g'].map((i) => shown(i))), [true, true, true, true, true]);
+  assert.deepEqual(await Promise.all([adapter.image(id, { item: 'fake', n: 0 }), adapter.image(id, { item: 'u', n: 1 }), adapter.image(id, { item: file, n: 0 })]), [null, null, null], 'only images, and only those of an item');
+  server.push({ method: 'item/completed', params: { threadId: id, item: items[1] } });
+  await rec.until('the step', () => rec.events.some((e) => e.kind === 'tool' && e.images === 1 && e.name === 'view_image'));
+  fs.rmSync(dir, { recursive: true, force: true });
 });

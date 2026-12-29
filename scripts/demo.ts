@@ -9,6 +9,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentEventBody, HistoryItem, ProviderAdapter } from '@acc/core';
+import { guides as claudeGuides } from '../packages/adapter-claude/src/guides.ts';
+import { guides as codexGuides } from '../packages/adapter-codex/src/guides.ts';
 import { FakeAdapter, FakeProvider } from '@acc/core/testing';
 import { Client, Hub, serve, Store, type ServerOptions } from '@acc/daemon';
 
@@ -57,21 +59,27 @@ const plans = (hours = 3_600_000, now = Date.now()) => ({
   second: { plan: 'pro', limits: [{ name: '5 hours', used: 100, resetsAt: now + 1.5 * hours }, { name: 'Week', used: 35, resetsAt: now + 100 * hours }] },
 });
 
+const levels = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** As the real ones name them, with the one first that is used without a choice. */
 const models = {
   claude: [
-    { id: 'opus', name: 'Opus 5.6', about: 'For complex work and everyday tasks', reported: 'claude-opus-5-6' }, { id: 'sonnet', name: 'Sonnet 5.6', about: 'Most efficient for simpler tasks', reported: 'claude-sonnet-5-6' },
-    { id: 'haiku', name: 'Haiku 5.5', about: 'Fastest for quick answers', reported: 'claude-haiku-5-5' }, { id: 'claude-opus-5-5', name: 'Opus 5.5', about: 'For complex work and everyday tasks', earlier: true as const },
+    { id: 'opus', name: 'Opus 5.6', about: 'For complex work and everyday tasks', reported: 'claude-opus-5-6', usual: true as const, efforts: levels, effort: 'medium' }, { id: 'sonnet', name: 'Sonnet 5.6', about: 'Most efficient for simpler tasks', reported: 'claude-sonnet-5-6', efforts: levels },
+    { id: 'haiku', name: 'Haiku 5.5', about: 'Fastest for quick answers', reported: 'claude-haiku-5-5', efforts: ['low', 'high'] }, { id: 'claude-opus-5-5', name: 'Opus 5.5', about: 'For complex work and everyday tasks', earlier: true as const },
   ],
-  codex: [{ id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra', about: 'Our most capable and intuitive model.' }, { id: 'gpt-6-luna', name: 'GPT-6-Luna', about: 'Fast and affordable model for easier tasks.' }],
+  codex: [{ id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra', about: 'Our most capable and intuitive model.', usual: true as const, efforts: [...levels, 'ultra'], effort: 'high' }, { id: 'gpt-6-luna', name: 'GPT-6-Luna', about: 'Fast and affordable model for easier tasks.', efforts: levels, effort: 'medium' }],
 };
 
-export async function startDemo(o: { port?: number; store?: Store; folder: string; worlds?: FakeProvider[]; more?: ProviderAdapter[]; ask?: ServerOptions['ask']; choose?: ServerOptions['choose']; network?: ServerOptions['network']; settle?: number; /** Let the scripted model write on the cards. The checks look for what the agents say. */ cards?: boolean }) {
+export async function startDemo(o: { port?: number; store?: Store; folder: string; worlds?: FakeProvider[]; more?: ProviderAdapter[]; ask?: ServerOptions['ask']; choose?: ServerOptions['choose']; chooseFiles?: ServerOptions['chooseFiles']; network?: ServerOptions['network']; settle?: number; /** Let the scripted model write on the cards. The checks look for what the agents say. */ cards?: boolean }) {
   const worlds = o.worlds ?? [new FakeProvider(), new FakeProvider(), new FakeProvider()];
   const [claude, codex, second] = ['claude', 'codex', 'claude-account2'].map((id, i) => new FakeAdapter(id, worlds[i], id.split('-')[0])) as [FakeAdapter, FakeAdapter, FakeAdapter];
   Object.assign(claude, { plan: plans().claude, offers: models.claude });
   Object.assign(codex, { plan: plans().codex, offers: models.codex, known: [...codex.known, { name: '$pdf', about: 'Read and write PDF files' }, { name: '$release-notes', about: 'Write notes from the commits' }] });
   Object.assign(second, { plan: plans().second, offers: models.claude });
+  // The real rules, but never the real files of the user.
+  claude.guides = (f) => claudeGuides(path.join(o.folder, '.claude'), f);
+  second.guides = (f) => claudeGuides(path.join(o.folder, '.claude-account2'), f);
+  codex.guides = (f) => codexGuides(path.join(o.folder, '.codex'), f);
+  for (const f of ['.claude', '.claude-account2', '.codex']) fs.mkdirSync(path.join(o.folder, f), { recursive: true });
   const hub = new Hub(o.store ?? new Store(':memory:'), [claude, codex, second, ...(o.more ?? [])], { info: path.join(o.folder, 'daemon.json'), ...(o.settle === undefined ? {} : { settle: o.settle }) });
   const token = 'demo';
   // The same each time it is switched on, as in the real app.
@@ -81,7 +89,7 @@ export async function startDemo(o: { port?: number; store?: Store; folder: strin
   free.close();
   const server = await serve(hub, { port: o.port ?? 0, token, web: process.env.ACC_WEB ?? path.resolve(import.meta.dirname, '../packages/web/dist'),
     // Only this Mac can reach it, also when it acts as if it was on a network.
-    network: o.network ?? { port, listen: '127.0.0.1', names: async () => ({ near: ['my-mac.local', '127.0.0.1'], tailscale: ['my-mac.tailnet.example'] }) }, ...(o.ask ? { ask: o.ask } : {}), ...(o.choose ? { choose: o.choose } : {}) });
+    network: o.network ?? { port, listen: '127.0.0.1', names: async () => ({ near: ['my-mac.local', '127.0.0.1'], tailscale: ['my-mac.tailnet.example'] }) }, ...(o.ask ? { ask: o.ask } : {}), ...(o.choose ? { choose: o.choose } : {}), ...(o.chooseFiles ? { chooseFiles: o.chooseFiles } : {}) });
   await hub.start();
   if (!o.cards) hub.set({ cardSummaries: false });
   server.ready();

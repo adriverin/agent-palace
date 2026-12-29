@@ -31,13 +31,32 @@ export const chooser = `on run {theStart}
   end if
   return POSIX path of chosen
 end run`;
+/** One path on each line. A name cannot have a line break in a prompt anyway. */
+export const filePicker = `on run {theStart}
+  activate
+  if theStart is "" then
+    set chosen to choose file with prompt "Choose files for the agent" with multiple selections allowed
+  else
+    set chosen to choose file with prompt "Choose files for the agent" default location (POSIX file theStart) with multiple selections allowed
+  end if
+  set paths to {}
+  repeat with one in chosen
+    set end of paths to POSIX path of one
+  end repeat
+  set text item delimiters to linefeed
+  return paths as text
+end run`;
 /**
  * The window in which one chooses a folder in every Mac app; it can also make a new one. A web page cannot
  * do this by itself: what a browser lets a user choose there, it only gives the page without its path.
  * Null if nothing was chosen.
  */
-export const chooseOnMac = (start: string, signal?: AbortSignal): Promise<string | null> =>
-  new Promise((done, fail) => execFile('osascript', ['-e', chooser, start], { ...(signal ? { signal } : {}) }, (error, out, problem) => {
+export const chooseOnMac = (start: string, signal?: AbortSignal): Promise<string | null> => inWindow(chooser, start, signal).then((said) => said.replace(/(.)\/$/, '$1') || null);
+/** The same for files. None if nothing was chosen. */
+export const chooseFilesOnMac = (start: string, signal?: AbortSignal): Promise<string[]> => inWindow(filePicker, start, signal).then((said) => said.split('\n').filter(Boolean));
+/** What was chosen, or nothing. */
+const inWindow = (window: string, start: string, signal?: AbortSignal): Promise<string> =>
+  new Promise((done, fail) => execFile('osascript', ['-e', window, start], { ...(signal ? { signal } : {}) }, (error, out, problem) => {
     if (error && !signal?.aborted && !refused.test(problem)) fail(new Error(`The window could not be opened: ${problem.trim() || error.message}`));
-    else done(error ? null : out.trim().replace(/(.)\/$/, '$1') || null);
+    else done(error ? '' : out.trim());
   }));

@@ -44,6 +44,9 @@ export async function setModel(t: Thread, name: string) {
   await set(t, { model: to?.model ?? name, ...(level ? { effort: level } : {}) });
 }
 
+/** Holds from the next turn on. */
+export const setEffort = (t: Thread, effort: string): Promise<unknown> => set(t, { effort });
+
 async function model(t: Thread, args: string): Promise<Outcome> {
   const every = await t.models(), all = every.filter((m) => !m.hidden);
   const find = (w: string) => all.find((m) => [m.id, m.displayName].some((n) => n.toLowerCase() === w)) ?? (all.filter((m) => m.id.includes(w)).length === 1 ? all.find((m) => m.id.includes(w)) : undefined);
@@ -123,7 +126,7 @@ export const commands: Command[] = all.map(({ run: _, ...c }) => c);
 
 /** Where this app has something of its own for a command of the terminal. */
 const instead: Record<string, string> = {
-  diff: 'The changes are under "Changes", next to the conversation.', new: 'Press "New agent" to start a new conversation.', clear: 'Press "New agent" to start a new conversation.', resume: 'Earlier conversations are under "Past conversations", at the top.',
+  diff: 'The changes are under "Changes", next to the conversation.', new: 'To clear the context, send /clear with nothing behind it.', clear: 'To clear the context, send /clear with nothing behind it.', resume: 'Earlier conversations are under "Past conversations", at the top.',
   quit: 'Press "Stop following" under the folder details.', exit: 'Press "Stop following" under the folder details.', skills: 'Type $ to see the skills.', mention: 'Write the path of the file into your prompt.',
 };
 const inTerminal = /^(permissions|ide|config|keymap|vim|setup-default-sandbox|agents|subagents|apps|plugins|hooks|archive|delete|copy|experimental|approve|memories|import|feedback|logout|mcp|presets|daybreak|voice|ps|stop|clean|fork|app|side|btw|raw|debug-config|statusline|title|theme|pets?|tui|export|recap|cd|pwd|cwd|worktree|daemon|warnings)$/;

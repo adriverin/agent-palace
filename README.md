@@ -15,16 +15,16 @@ npm run demo     # the same page with scripted agents: no plan usage, nothing sa
 - **A new project** begins with the plus beside that search. Choose its folder: on the Mac, “Choose…” opens the window of macOS, which can also make a new one. Or write the path; if there is no such folder yet, it is made. A new or empty folder gets Git, unless you switch that off, and one with something in it is left as it is. The project is called like its folder and stays on the list without agents, until you take it off. The folder is never deleted. Folders where agents already are need no adding: they are projects by themselves.
 - **Tasks** group work toward a shared goal. In a project, choose “New task” and enter a title and optional description. You can add agents later by dragging them into a task on the canvas or choosing them in the task’s edit menu. Removing a task removes its cards that have not started, after a question, and keeps the agents.
 - **General** is the task of every agent that you gave no other one. Each project gets it when it is needed, it stands last, and it goes away when it is empty. You can rename and describe it, but not remove it.
-- **Subtasks** are agents that have not started. “Add subtask” writes a card with a title and a description, and **the description is the prompt**. Nothing runs until that prompt is sent, and then the same card goes on as the agent, at its place and with its code. There are three ways to start one:
-  - **You do.** Press Start on the card. Or open the card: it opens like a conversation, with the description in the prompt field, where you can read it, change it and send it. Changes are kept with the card. The agent and its model are chosen beside it.
+- **New agent** is the one way to add an agent, at the top or beside a task, and you choose there when it starts: **now**, **after others** or **later**. For the last two it writes a card with the prompt. Nothing runs until that prompt is sent, and then the same card goes on as the agent, at its place and with its code. There are three ways to start such a card:
+  - **You do.** Press Start on the card. Or open the card: it opens like a conversation, with the prompt in the field below, where you can read it, change it and send it. Changes are kept with the card. The agent, its model and its effort are chosen above it.
   - **It follows another agent or task.** Choose what it waits for in the form or in its panel, or draw a line to it on the canvas. When that has finished, it starts by itself, asks you first, or the agent before it decides. You set this for each card.
   - **An orchestrator does**, or an agent that you ask to start one. Both can name it by its code.
 - **Kanban** shows the cards of each task in columns, which follow from the agents: not started is “To do”, started is “In progress”, and finished is “In review”. Only you mark something as done. Dropping a card on “In progress” starts it. External Kanvas boards stay as they are.
-- **Agent prompts** start blank when you start an agent with “New agent” or add one to a task. The launch form shows the description of the task for reference. Write your instructions in “What should it do?”, or leave the field empty and write to the agent later. Agents can look up their task and its description with `list_tasks`.
+- **Agent prompts** start blank when you start an agent with “New agent”. The field grows with the text; drag its lower edge or press the arrows in its corner for more room. The launch form shows the description of the task for reference. Write your instructions in “What should it do?”, or leave the field empty and write to the agent later. Agents can look up their task and its description with `list_tasks`.
 - **Cards** are agents. The outline of a badge says which agent it is (Claude is scalloped, Codex a hexagon, others a rounded square, an orchestrator a violet circle). The colour of the whole card, the sign in the badge and the words say its state (see States below). A card shows what you asked for, how far the agent is in its own plan, and what has come of it, both in a short sentence (see Summaries below).
 - **States** are the same everywhere, each with its own colour, sign and words: *Working* (its dots move), *Waits for you* (a permission, an answer, or a start), *Waits for UTG-02* (another agent, by its code), *Plan used up until 15:00*, *Failed* with the reason, *Finished* (you have not looked at it yet), *Idle*, *Not started*, *Not connected* and *Done*. A plan that is used up is not an error: once it is full again, the agent waits for you, and **Go on** lets it carry on. “How it works” in the menu shows all of them.
 - **Counts** such as “2 working · 1 waits for you · 1 failed” stand at every project and task. Press one to see only those. The filters at the top do the same, and the choice stays after a reload.
-- **Codes** name every piece of work, by the rule that Kanvas uses. A task gets a prefix from its title (“Upload to GitHub” is `UTG`), and everything in it is numbered: `UTG-01`, `UTG-02`. A subtask keeps its code when its agent starts. Those in “General” are `G-01`, `G-02` and so on in each project. One that is linked to a Kanvas board shows the ID from there. A code stays when a task is renamed, and the search finds it. Beside it stands the title: the one you gave, else a short one from the agent’s first summary.
+- **Codes** name every piece of work, by the rule that Kanvas uses. A task gets a prefix from its title (“Upload to GitHub” is `UTG`), and everything in it is numbered: `UTG-01`, `UTG-02`. A card keeps its code when its agent starts. Those in “General” are `G-01`, `G-02` and so on in each project. One that is linked to a Kanvas board shows the ID from there. A code stays when a task is renamed, and the search finds it. Beside it stands the title: the one you gave, else a short one from the agent’s first summary.
 - **The message bar** at the bottom talks about the project in view (see “Ask about a project” below). Choose someone else at its left to write to one agent, several, everyone on a task or in a project, or the orchestrator. ⌘K puts you there. It says who cannot get the message and why.
 - **Commands** such as `/compact` work as in the agent's own app. Type / at the beginning of a prompt to see them (below).
 - **Limits**, at the bottom of the left column, show how much is left of each plan once you open them (below).
@@ -33,7 +33,7 @@ npm run demo     # the same page with scripted agents: no plan usage, nothing sa
 - **Changes**, next to the conversation, shows what Git says changed in the agent's folder: what is not committed, or everything since the branch started. Files that the agent edited with its own tools come first. The rest may come from a command it ran, another agent or you. Click a line number to mention that line in your prompt. The app only reads; it never stages, commits or reverts.
 - **Sessions in a Claude terminal** can be read. To also answer their requests here, install the hooks (below). To send prompts, take the session over: when it is idle, "Take over and send" closes it in the terminal and continues here. "Send to a copy" leaves the terminal alone.
 - **Open Codex sessions** can be joined. The page and the terminal then both work.
-- **Another agent for the same conversation**, for example when the 5-hour limit of one account is reached: choose who goes on next to the button under the prompt, or press "Continue with ..." at the error under "Waits for you". The card stays the same, with its name, task, place and lines. See below for what the next agent gets to know.
+- **Another agent for the same conversation**, for example when the 5-hour limit of one account is reached: choose who goes on above the prompt, or press "Continue with ..." at the error under "Waits for you". The card stays the same, with its name, task, place and lines. See below for what the next agent gets to know.
 - **Permissions**: an agent asks here what it would ask in its own app, and nothing else. For Claude that is the mode in your settings or, if they name none, the auto mode that its terminal starts in: Claude checks each step itself, lets routine ones pass and holds back risky ones. Codex and added agents follow their own settings. To decide about every step, choose "Ask me about every step" when you start an agent, or "Ask me" under Details in its panel; "Automatic" there, or "Stop asking for routine steps" under a request, turns that off. A conversation that you resume here keeps what you chose. An orchestrator cannot change it.
 - **Stopping the app** stops the Claude agents it launched, and those you added. The next prompt resumes them. Codex agents keep running.
 
@@ -72,11 +72,11 @@ Try it with `npm run demo`, or `npm run demo -- --many` for 30 projects with hun
 
 ### Ask an agent to plan a project
 
-Try asking an agent started here, “Read the current dashboard plan. Break guest checkout into tasks and subtasks, include acceptance criteria, and link the steps that depend on each other. Leave the work for later.”
+Try asking an agent started here, “Read the current dashboard plan. Break guest checkout into tasks and steps, include acceptance criteria, and link the steps that depend on each other. Leave the work for later.”
 
-The agent can use `list_tasks`, `create_task` and `create_subtask` in its current project. Orchestrators can plan in the projects they direct. These tools add cards directly to the dashboard. For each subtask an agent writes the prompt, and can say which agent and model does it, what it waits for, and how it starts then. They leave existing cards and external Kanvas boards alone. The first prompt of a subtask that an agent wrote says so, unless you opened the card and sent it yourself.
+The agent can use `list_tasks`, `create_task` and `create_subtask` in its current project. Orchestrators can plan in the projects they direct. These tools add cards directly to the dashboard. `create_subtask` writes a card for an agent that starts later: its prompt, and if wanted which agent and model does it, what it waits for, and how it starts then. They leave existing cards and external Kanvas boards alone. The first prompt of a card that an agent wrote says so, unless you opened the card and sent it yourself.
 
-**Agents can plan tasks** is on by default in Settings. You can switch it off independently of **Agents can start the next one**. Planning itself starts no agents: a subtask that would follow at once, because what it waits for has finished already, asks you first. If an older conversation lacks these tools, start a new agent from the updated dashboard.
+**Agents can plan tasks** is on by default in Settings. You can switch it off independently of **Agents can start the next one**. Planning itself starts no agents: a card that would follow at once, because what it waits for has finished already, asks you first. If an older conversation lacks these tools, start a new agent from the updated dashboard.
 
 ### One agent after another
 
@@ -108,9 +108,17 @@ If the app is not running when an agent finishes, the next one starts when the a
 - If you decided about every step before, you still do, unless the next agent only follows its own settings.
 - The text goes to the provider of the next agent, as with any prompt.
 
-### Choosing the model
+### Starting again with an empty context
 
-Under "New agent", "What comes next" and "Start an orchestrator", the list below the agents shows the models of the one you chose. Beside the button under a prompt, a second list next to the agents changes the model of a conversation: choose one and send, and it answers that prompt and all that follow.
+Press the eraser above a prompt, or "Clear context" under Details, or send `/clear`. The agent forgets the conversation, but it stays the same agent: its card, name, code, task, place, lines, model and effort. What was said before can still be read, above a line that says that the context was cleared. The app asks first, because it cannot be undone, and says so if the agent is at work and would be interrupted.
+
+- It works for Claude, Codex and other agents (ACP). Behind the card a new conversation of the same agent begins; the old one stays among the past conversations.
+- Instructions such as `CLAUDE.md` and `AGENTS.md` are read again.
+- An agent of another kind that goes on later is told only what was said since then.
+
+### Choosing the model and the effort
+
+Under "New agent", "What comes next" and "Start an orchestrator", the list below the agents shows the models of the one you chose. Above a prompt, a second list next to the agents changes the model of a conversation: choose one and send, and it answers that prompt and all that follow. A third one says **how much it reasons**.
 
 | Agent | What is listed |
 |---|---|
@@ -120,10 +128,33 @@ Under "New agent", "What comes next" and "Start an orchestrator", the list below
 
 - **Your default** names no model, so the agent uses the one from its own settings. The app cannot see which one that is before the agent has started.
 - "Another one…" takes the name of a model that is not listed.
+- **Effort** has only the levels that the chosen model offers, as the agent itself reports them, and there is no list for a model without any. It holds from the next prompt on and stays with the conversation, like the model. More effort gives more thorough answers, but takes longer and uses more of the plan. Other agents (ACP) name the levels only for the model that they use at the moment.
 - The lists come from the agents themselves, so new models appear without an update of this app. Asking uses nothing of the plan.
 - If the agent is at work, Claude changes at its next step, and Codex with its next turn.
 - The choice stays with the conversation, also when it is closed and resumed, or when another Claude account goes on with it. An agent of another kind starts with its own default, unless you choose there, too.
 - A long conversation has to be read again by the new model, which uses more of the plan once.
+
+### Files and images
+
+Wherever you write a prompt, files can go with it: in a conversation, in the message bar, with a new agent, and on the card of one that starts later. Press the paper clip, drop them, or paste a screenshot. They stand above the text until you send it, and in the conversation afterwards.
+
+- **Images** are shown to Claude, Codex and every other agent that takes images. Large ones are made smaller for the model first. An agent always gets the path of the file as well.
+- **Other files** go by their path. A browser does not say where a file lies, so "Add a copy", dropping and pasting give the agent a copy. "Link files on this Mac" and a path in the project folder, which is found while you type, give it the file itself.
+- **From your phone** it works the same, over its encrypted connection.
+- **Copies are kept** in the folder `files` of the app's data folder, up to 50 MB each and 2 GB in all. Those that were never sent are removed after a week. Claude may read there without asking you.
+
+An image that an agent looked at or made is shown when you unfold that step, and large on a click. The page can only get images that stand in a conversation, or that you have just added.
+
+### Instructions for agents
+
+CLAUDE.md, CLAUDE.local.md and AGENTS.md can be read and changed here, and created where one is missing: press the page with the lines in a project's bar, or choose "Instructions for agents" under the dots at the top. Below the files of the project are your own, which hold for all projects: one for each Claude account and one for Codex.
+
+- **For each file** you see its path and which agents read it. Claude, for example, reads AGENTS.md by itself only as long as there is no CLAUDE.md, so a new CLAUDE.md begins with a line that brings it in.
+- **Nothing is overwritten.** If the file was changed elsewhere while you were writing, you see both and decide.
+- **A link stays a link.** If your CLAUDE.md leads to AGENTS.md, the text is saved there.
+- **Agents read these files when a conversation begins.** The page names those that have begun already. "Clear context" gives them the new text.
+
+No other files can be written this way.
 
 ### Commands
 
@@ -199,7 +230,7 @@ The steps on a card are not a summary: they come from the agent's own plan. The 
 Write into the message bar without choosing anyone, for example “What is happening right now?”. An agent answers just above the bar. It has no card, because it is not one of those that do the work, and it is not counted among them. Each project has one such conversation, and “All projects” has its own. It begins with your first question, goes on where it was, and the plus in its header begins a new one. At the right of the bar you choose which agent and model answers. That holds from your next message on, also in the middle of a conversation.
 
 - It sees the state, task and summary of every agent there, and reads their conversations when a summary is not enough.
-- It can add tasks and subtasks, and read and write files in the project. It asks for permission where the same agent would ask in its own app, and you answer right there.
+- It can add tasks and agents that start later, and read and write files in the project. It asks for permission where the same agent would ask in its own app, and you answer right there.
 - **It commits and pushes** when you ask for it: “Commit and push it”. It looks at the changes first, writes the messages, leaves out keys and passwords, and says what it did. If other agents are at work in the folder, their files may be half done, so it asks before it commits those. It is told never to force a push. That is an instruction, not a lock: if it matters to you, protect the branch at the server.
 - It cannot prompt, stop or start agents. The app enforces this. For that there is the orchestrator.
 - The button at the top right opens it at the side, where you also see which files changed. It uses your plan like any other agent.

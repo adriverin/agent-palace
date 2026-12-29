@@ -180,3 +180,78 @@ test('a long conversation keeps its beginning, its end and its plan', () => {
   assert.match(text, /answer 199 x+\n- Bash: npm test \(failed\)\n\nIts plan, with what is done marked x:\n\[x\] Write it\n\[>\] Test it$/);
   assert.ok(!retell(items.slice(0, 3), []).includes('left out'));
 });
+
+test('effort: chosen with a prompt, kept with the conversation, and given again after a restart', async () => {
+  const boot = world(), w = await boot(), key = await w.hub.launch('claude', { cwd: dir, prompt: 'say one', effort: 'max' });
+  assert.deepEqual([w.one.given?.effort, w.s(key).effort], ['max', 'max']);
+  await w.hub.send(key, 'say two');
+  assert.deepEqual(w.one.calls, [], 'nobody chose, so nothing is set');
+  await w.hub.send(key, 'say three', false, 'small', { effort: 'high' });
+  assert.deepEqual([w.one.calls, w.s(key).effort, w.s(key).said], [['model small', 'effort high'], 'high', 'three'], 'the model first, because it has levels of its own');
+  await w.stop();
+  const b = await boot();
+  assert.deepEqual([b.s(key).effort, b.s(key).attached], ['high', true]);
+  // The same conversation under another account keeps it. Another agent has levels of its own.
+  await b.hub.continueWith(key, 'claude-two', 'say four');
+  assert.equal(b.s(key).effort, 'high');
+  await b.hub.continueWith(key, 'codex', 'say five', '', { effort: 'low' });
+  assert.deepEqual([b.codex.given?.effort, b.s(key).effort], ['low', 'low']);
+  // One that has no such setting is not sent the prompt.
+  Object.assign(b.codex, { setEffort: undefined });
+  await assert.rejects(b.hub.send(key, 'say six', false, '', { effort: 'high' }), { code: 'not_possible' });
+  assert.equal(b.s(key).said, 'five');
+  await b.stop();
+});
+
+test('a cleared context: the same card with an empty conversation, and what was said can still be read', async () => {
+  const boot = world(), w = await boot(), key = await w.hub.launch('claude', { cwd: dir, prompt: 'say one', name: 'Refunds', task: 'Ship it', project: 'Shop', model: 'small', effort: 'high', approvals: 'ask' });
+  const other = await w.hub.launch('codex', { cwd: dir, prompt: 'say x' }), old = w.s(key).nativeId, code = w.hub.codeOf(w.s(key));
+  w.hub.place([{ key, x: 10, y: 20 }]);
+  w.hub.link(key, other);
+  await assert.rejects(w.hub.send(key, '/clear'), { code: 'needs_confirmation', message: /forgets everything.*cannot be undone/ });
+  assert.equal(w.s(key).nativeId, old, 'not without asking');
+  assert.ok((await w.hub.commands({ key })).some((c) => c.name === '/clear'));
+  await w.hub.send(key, ' /clear ', true);
+  const s = w.s(key);
+  assert.deepEqual([s.name, s.task, s.project, s.adapterId, s.model, s.effort, s.attached, s.execution, s.prompt], ['Refunds', 'Ship it', 'Shop', 'claude', 'fake-2', 'high', true, 'idle', 'say one']);
+  assert.notEqual(s.nativeId, old);
+  assert.deepEqual([w.one.given?.model, w.one.given?.effort, w.one.given?.approvals, w.one.given?.tools?.name, w.one.given?.prompt], ['fake-2', 'high', 'ask', 'control_centre', undefined]);
+  assert.deepEqual([w.hub.layout.get(key), w.hub.links.size, w.hub.sessions.size, w.hub.codeOf(s)], [{ key, x: 10, y: 20 }, 1, 2, code]);
+  const marked = async (h = w.hub) => (await h.history(key, 100, 'marked')).map((i) => (i.cut ? '---' : i.text));
+  assert.deepEqual([await marked(), await w.texts(key)], [['say one', 'one', '---'], ['user: say one', 'agent: one']]);
+  await assert.rejects(w.hub.clear(key, true), /Nothing has been said/);
+
+  // An empty conversation cannot be resumed, so after a restart there is another one.
+  const empty = s.nativeId;
+  await w.stop();
+  const b = await boot();
+  await b.hub.release(key).catch(() => {});
+  await b.hub.send(key, 'say two');
+  assert.notEqual(b.s(key).nativeId, empty);
+  assert.deepEqual([b.s(key).said, b.s(key).earlier, b.hub.sessions.size], ['two', [{ adapterId: 'claude', nativeId: old, until: b.s(key).earlier[0]!.until, whole: false, cleared: true }], 2]);
+  assert.deepEqual(await marked(b.hub), ['say one', 'one', '---', 'say two', 'two']);
+
+  // Who goes on hears only what came after that.
+  await b.hub.continueWith(key, 'codex', 'say three');
+  const told = readPassed((await b.hub.history(key)).findLast((i) => i.role === 'user')!.text).passed[0]!;
+  assert.ok(told.from === 'claude' && /USER: say two/.test(told.text) && !/say one/.test(told.text));
+  await b.hub.clear(key, true);
+  await b.hub.continueWith(key, 'claude', 'say four');
+  assert.deepEqual([readPassed((await b.hub.history(key)).findLast((i) => i.role === 'user')!.text).passed, b.s(key).adapterId, b.s(key).earlier.map((e) => [!!e.cleared, !!e.unused])], [[], 'claude', [[true, false], [false, false], [true, false]]], 'nothing at all if nothing did');
+  await b.stop();
+});
+
+test('a context is cleared while the agent is at work, or stays as it is if that does not work', async () => {
+  const w = await world()(), key = await w.hub.launch('claude', { cwd: dir, prompt: 'hang', name: 'A' });
+  await assert.rejects(w.hub.clear(key), { code: 'needs_confirmation', message: /at work, and this interrupts it/ });
+  const { launch } = w.one, before = w.s(key);
+  w.one.launch = async () => { throw new Error('Not logged in.'); };
+  await assert.rejects(w.hub.clear(key, true), /Not logged in/);
+  assert.deepEqual([w.s(key).nativeId, w.s(key).earlier, w.s(key).attached], [before.nativeId, [], true]);
+  w.one.launch = launch;
+  await w.hub.send(key, 'hang');
+  await w.hub.clear(key, true);
+  assert.deepEqual([w.s(key).execution, w.s(key).earlier.length, w.s(key).lastTurn, kinds(w.hub)], ['idle', 1, null, []]);
+  await assert.rejects(w.hub.ask('', '/clear', 'claude'), /Nothing has been said/);
+  await w.stop();
+});

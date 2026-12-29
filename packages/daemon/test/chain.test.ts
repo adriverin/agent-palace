@@ -327,11 +327,11 @@ test('a plan can be changed, and one that could not start can be started again',
   await settle();
   assert.deepEqual([planned(c)!.state, planned(c)!.error, items(hub)], ['failed', 'Not logged in.', ['“C2” could not start']]);
   adapter.launch = launch;
-  hub.chain.replan(c, { prompt: 'say newer', model: 'big' });
+  hub.chain.replan(c, { prompt: 'say newer', model: 'big', effort: 'max' });
   await settle();
   assert.deepEqual([planned(c)!.state, planned(c)!.error, planned(c)!.prompt], ['failed', 'Not logged in.', 'say newer'], 'other words do not start it');
   await hub.chain.start(c);
-  assert.deepEqual([!!session('C2'), items(hub)], [true, []]);
+  assert.deepEqual([!!session('C2'), items(hub), session('C2')!.effort], [true, [], 'max']);
 });
 
 test('restart: plans survive, what finished meanwhile counts, and nothing starts twice', async () => {

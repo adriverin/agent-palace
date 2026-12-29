@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import type { ModelChoice } from '@acc/core';
 import { connection } from './connection.ts';
-import { modelGroups } from './model.ts';
+import { isModel, modelGroups } from './model.ts';
 
 /** An agent that is here, or one that would start. */
 type Of = { key: string } | { adapter: string };
@@ -31,6 +31,46 @@ export function useModels(of: Of | null): ModelChoice[] | null {
 export function ModelOptions({ all, inUse }: { all: ModelChoice[]; inUse?: string }) {
   const { now, earlier } = modelGroups(all, inUse), option = (m: ModelChoice) => <option key={m.id} value={m.id}>{m.name}</option>;
   return <>{now.map(option)}{earlier.length > 0 && <optgroup label="Earlier models">{earlier.map(option)}</optgroup>}</>;
+}
+
+/** What to call a level. The providers have these words, and Codex some of its own. */
+const levels: Record<string, string> = { xhigh: 'Extra high' };
+export const effortName = (level: string) => levels[level] ?? level.charAt(0).toUpperCase() + level.slice(1);
+/** The levels of a model, by its id or by what a session says that it uses. Without either, those of the usual one. None if it has no such setting, or if that is not known. */
+export function effortsOf(all: ModelChoice[] | null, model: string): { levels: string[]; usual: string } {
+  const m = all?.find((x) => (model ? isModel(x, model) : x.usual));
+  return { levels: m?.efforts ?? [], usual: m?.effort ?? '' };
+}
+/** What stands first in the list if no level is named. */
+const unnamed = (usual: string, whose: string) => `${whose} default${usual ? `: ${effortName(usual).toLowerCase()}` : ''}`;
+
+/** The choice of effort in a row above a prompt. `now`: the level that goes on if none is chosen. Nothing is shown for a model without one. */
+export function EffortSelect({ of: { levels, usual }, value, now = '', disabled, className, onChange }: { of: ReturnType<typeof effortsOf>; value: string; now?: string; disabled?: boolean; className?: string; onChange: (effort: string) => void }) {
+  if (!levels.length) return null;
+  const stays = levels.includes(now) ? now : '';
+  return (
+    <select aria-label="Effort" title="How much it reasons" className={className} value={levels.includes(value) ? value : ''} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{stays ? `${effortName(stays)} effort` : `${unnamed(usual, 'Its')} effort`}</option>
+      {levels.filter((l) => l !== stays).map((l) => <option key={l} value={l}>{effortName(l)} effort</option>)}
+    </select>
+  );
+}
+
+/** The effort of an agent that is to start, below its model. */
+export function EffortField({ agent, model, value, onChange }: { agent: string; model: string; value: string; onChange: (effort: string) => void }) {
+  const all = useModels(agent ? { adapter: agent } : null), { levels, usual } = effortsOf(all, model), id = useId(), gone = !!all && !!value && !levels.includes(value);
+  // Another model does not have to have the same levels.
+  useEffect(() => { if (gone) onChange(''); }, [gone]);
+  if (!levels.length) return null;
+  return (
+    <div className="model">
+      <label htmlFor={id}>Effort</label>
+      <select id={id} value={gone ? '' : value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{unnamed(usual, 'Your')}</option>
+        {levels.map((l) => <option key={l} value={l}>{effortName(l)}</option>)}
+      </select>
+    </div>
+  );
 }
 
 /** No model has a space for a name. */

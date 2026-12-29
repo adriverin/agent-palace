@@ -853,7 +853,7 @@ try {
       await there(townId(long));
       await crumb(`About ${long}`).click();
       await fits('town');
-      await dialog.getByRole('button', { name: 'New agent' }).click();
+      await dialog.getByRole('button', { name: 'New agent', exact: true }).click();
       await fits('agent');
       await close();
       await crumb(`About ${long}`).click();

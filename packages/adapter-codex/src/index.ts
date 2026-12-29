@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import {
-  NeedsConfirmation, NotPossible,
-  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type HistoryItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type StoredSession, type Usage,
+  NeedsConfirmation, NotPossible, toPicture,
+  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type HistoryItem, type LaunchOptions, type ModelChoice, type Picture, type PromptImage, type ProviderAdapter, type StoredSession, type Usage,
 } from '@acc/core';
 import { leftText } from '@acc/core/limits';
 import { Rpc, RpcError, type Msg, type Transport } from '@acc/core/rpc';
-import { connectSocket, readPages } from './client.ts';
-import { commands, findCommand, setModel, type Outcome, type Settings, type Thread as Target } from './commands.ts';
+import { codexHome, connectSocket, readPages } from './client.ts';
+import { guides } from './guides.ts';
+import { commands, findCommand, setEffort, setModel, type Outcome, type Settings, type Thread as Target } from './commands.ts';
 import { testedVersion, type Model, type RateLimits, type Skill, type Thread, type ThreadStatus } from './protocol.ts';
-import { requestKey, toApprovals, toExecution, toHistory, toLimits, toResponse, translate } from './translate.ts';
+import { imagesOf, requestKey, toApprovals, toExecution, toHistory, toLimits, toResponse, translate } from './translate.ts';
 
 interface Followed {
   turnId: string | null;
@@ -35,17 +37,18 @@ interface Asked {
 
 /** Settings for one thread, on top of the user's own. */
 /** For a thread that Codex loads now. One that is loaded already would be copied to change them. */
-const extras = ({ tools, instructions }: Extras) => ({
+const extras = ({ tools, instructions, effort }: Extras & { effort?: string }) => ({
   config: {
     // Off for most models, and without it a thread does not say how far it is.
     'tools.update_plan.enabled': true,
+    ...(effort ? { model_reasoning_effort: effort } : {}),
     // The user agreed to these tools by launching with them, and one of them waits for other agents.
     ...(tools ? { mcp_servers: { [tools.name]: { command: tools.command, args: tools.args, env: tools.env, default_tools_approval_mode: 'approve', tool_timeout_sec: 1800 } } } : {}),
   },
   ...(instructions ? { developerInstructions: instructions } : {}),
 });
 
-const input = (text: string): object[] => [{ type: 'text', text, text_elements: [] }];
+const input = (text: string, images: PromptImage[] = []): object[] => [{ type: 'text', text, text_elements: [] }, ...images.map((i) => ({ type: 'localImage', path: i.path }))];
 const thousand = (n: number) => `${Math.round(n / 1000)}k`;
 const yes: Can = { ok: true };
 
@@ -290,7 +293,7 @@ export class CodexAdapter implements ProviderAdapter {
     f.cwd = r.thread.cwd;
     // It does not say whether plan mode is on, so what is known stays.
     f.now = settingsOf(r.model, r.reasoningEffort, r.serviceTier, f.now.mode);
-    this.emit(r.thread.id, { kind: 'info', info: { ...this.info(r.thread), model: r.model, approvals: toApprovals(r.approvalsReviewer, r.approvalPolicy) } });
+    this.emit(r.thread.id, { kind: 'info', info: { ...this.info(r.thread), model: r.model, effort: r.reasoningEffort ?? '', approvals: toApprovals(r.approvalsReviewer, r.approvalPolicy) } });
     this.emit(r.thread.id, { kind: 'connection', connection: 'live', attached: true });
     this.emit(r.thread.id, toExecution(r.thread.status.type === 'notLoaded' ? { type: 'idle' } : r.thread.status));
   }
@@ -336,7 +339,7 @@ export class CodexAdapter implements ProviderAdapter {
     const f = this.track(id);
     if (o.tools) f.tools = this.equipped(id, o.tools.name);
     this.announce(r);
-    if (o.prompt) await this.send(id, o.prompt);
+    if (o.prompt) await this.send(id, o.prompt, o.images);
     return id;
   }
 
@@ -381,11 +384,20 @@ export class CodexAdapter implements ProviderAdapter {
     return (await rpc.call('model/list', {})).data;
   }
   async models(): Promise<ModelChoice[]> {
-    return (await this.offered(await this.open())).filter((m) => !m.hidden).map((m) => ({ id: m.model, name: m.displayName, ...(m.description ? { about: m.description } : {}) }));
+    const rpc = await this.open(), [all, own] = await Promise.all([this.offered(rpc), rpc.call('config/read', { includeLayers: false }).then((r) => r.config, () => null)]);
+    const usual = own?.model ?? all.find((m) => m.isDefault)?.model;
+    return all.filter((m) => !m.hidden).map((m) => {
+      const efforts = m.supportedReasoningEfforts.map((e) => e.reasoningEffort), named = own?.model_reasoning_effort;
+      // What the user has set counts for every model that has this level.
+      return { id: m.model, name: m.displayName, ...(m.description ? { about: m.description } : {}), ...(efforts.length ? { efforts, effort: named && efforts.includes(named) ? named : m.defaultReasoningEffort } : {}), ...(m.model === usual ? { usual: true as const } : {}) };
+    });
   }
   /** Codex reports the change itself. A turn that runs is finished with the model it began with. */
   async setModel(id: string, model: string) {
     await setModel(this.target(id), model);
+  }
+  async setEffort(id: string, effort: string) {
+    await setEffort(this.target(id), effort);
   }
 
   /** What a command can see and do of one thread. */
@@ -414,17 +426,17 @@ export class CodexAdapter implements ProviderAdapter {
     if ('say' in done) this.answer(id, done.say);
   }
 
-  async send(id: string, text: string) {
+  async send(id: string, text: string, images: PromptImage[] = []) {
     const { f } = this.need(id), run = findCommand(text);
     await f.tools;
     delete f.tools;
-    return run ? this.command(id, text.trim(), run) : this.prompt(id, text);
+    return run ? this.command(id, text.trim(), run) : this.prompt(id, text, images);
   }
-  private async prompt(id: string, text: string) {
+  private async prompt(id: string, text: string, images: PromptImage[] = []) {
     const { rpc, f } = this.need(id), named = [...text.matchAll(/(?:^|\s)\$([\w:-]+)/g)].map((m) => m[1]);
     // Naming a skill is enough for people. Codex wants to know where it is, too.
     const skills = named.length ? (await this.skills(rpc, f.cwd).catch(() => [])).filter((s) => named.includes(s.name)) : [];
-    const said = [...input(text), ...skills.map((s) => ({ type: 'skill', name: s.name, path: s.path }))];
+    const said = [...input(text, images), ...skills.map((s) => ({ type: 'skill', name: s.name, path: s.path }))];
     if (f.turnId) {
       try {
         await rpc.call('turn/steer', { threadId: id, expectedTurnId: f.turnId, input: said });
@@ -457,6 +469,25 @@ export class CodexAdapter implements ProviderAdapter {
   async history(id: string, o: { limit?: number } = {}): Promise<HistoryItem[]> {
     const rpc = await this.open();
     return toHistory((await readPages(rpc, 'thread/items/list', { threadId: id, sortDirection: 'desc' }, o.limit ?? 100)).reverse());
+  }
+
+  guides(folder?: string) {
+    return guides(codexHome(), folder);
+  }
+  async image(id: string, { item, n }: { item: string; n: number }): Promise<Picture | null> {
+    const rpc = await this.open();
+    let cursor: unknown = null;
+    // Most often it is one of the last. Codex has no way to ask for a single one.
+    for (let page = 0; page < 40; page++) {
+      const { data, nextCursor }: any = await rpc.call('thread/items/list', { threadId: id, sortDirection: 'desc', limit: 50, ...(cursor ? { cursor } : {}) });
+      const hit = data.find((e: any) => String(e.item.id) === item);
+      if (hit) {
+        const at = imagesOf(hit.item)[n];
+        return at ? toPicture('kept' in at ? at.kept : await fs.readFile(at.path, 'base64').catch(() => null)) : null;
+      }
+      if (!data.length || !(cursor = nextCursor)) break;
+    }
+    return null;
   }
 
   async listStored(o: { limit?: number } = {}): Promise<StoredSession[]> {

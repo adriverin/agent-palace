@@ -53,6 +53,19 @@ export interface Step {
 
 export type ToolStatus = 'started' | 'completed' | 'failed' | 'declined';
 
+/** An image on this Mac that an agent gets to see together with its prompt. */
+export interface PromptImage {
+  path: string;
+  /** Such as `image/png`. */
+  type: string;
+}
+/** An image to show. */
+export interface Picture {
+  type: string;
+  /** In base64. */
+  data: string;
+}
+
 /** Keeps very long tool input and output out of the interface, and says so. */
 export const clip = (s: string, max = 8000) => (s.length > max ? `${s.slice(0, max)}\n… ${s.length - max} more characters` : s);
 
@@ -65,8 +78,8 @@ export type AgentEventBody =
    * `id` and `toolId` match the ids in `history`, so the two can be merged.
    * `aside`: a command such as /usage, or its answer. It is shown, but says nothing about the work.
    */
-  | { kind: 'message'; id?: string; role: 'user' | 'agent'; text: string; question?: Question; aside?: true }
-  | { kind: 'tool'; toolId: string; name: string; summary: string; status: ToolStatus; files?: string[]; detail?: string; output?: string }
+  | { kind: 'message'; id?: string; role: 'user' | 'agent'; text: string; question?: Question; aside?: true; images?: number }
+  | { kind: 'tool'; toolId: string; name: string; summary: string; status: ToolStatus; files?: string[]; detail?: string; output?: string; images?: number }
   /** The whole plan, each time it changes. */
   | { kind: 'plan'; steps: Step[] }
   | { kind: 'request'; request: AgentRequest }
@@ -92,6 +105,8 @@ export interface SessionInfo {
   name?: string;
   branch?: string;
   model?: string;
+  /** How much it reasons, as the provider calls it. Empty if it says that there is no such setting. */
+  effort?: string;
   approvals?: Approvals;
   updatedAt?: number;
 }
@@ -118,13 +133,19 @@ export interface Extras {
   /** Launching with these is the user's consent to their use. */
   tools?: ToolServer;
   instructions?: string;
+  /** The folder with what the user gave to agents. Reading there needs no permission. */
+  reads?: string;
 }
 
 export interface LaunchOptions extends Extras {
   cwd: string;
   prompt?: string;
+  /** What it gets to see with its prompt. Their paths stand in the prompt, too. */
+  images?: PromptImage[];
   name?: string;
   model?: string;
+  /** One of the levels of the model. Left out, it is what the user's own settings say. */
+  effort?: string;
   /** `native`, also if left out: it asks what it would ask in its own app, by the user's own settings there. `ask` sends approvals to the user. `automatic` needs `setApprovals`. */
   approvals?: 'native' | 'ask' | 'automatic';
   /** Continue from a copy of this session's conversation. */
@@ -147,8 +168,12 @@ export interface HistoryItem {
   files?: string[];
   detail?: string;
   output?: string;
+  /** How many images came with it: those that the user added, or what a tool showed the agent. `image` has them. */
+  images?: number;
   /** For a tool that changed the plan: the plan after it. */
   plan?: Step[];
+  /** Nobody said this. The context was cleared here, so the agent does not know what comes before it. */
+  cut?: true;
 }
 
 export interface AdapterHealth {
@@ -178,6 +203,12 @@ export interface ModelChoice {
   reported?: string;
   /** An earlier one, which the provider lists apart from the others. */
   earlier?: true;
+  /** The levels at which it can reason, from low to high. Missing if it has no such setting. */
+  efforts?: string[];
+  /** The level that it has if none is named, as far as the provider says. */
+  effort?: string;
+  /** The one that is used if none is named. */
+  usual?: true;
 }
 
 /** One limit of a plan. It is full again at `resetsAt`. */
@@ -198,6 +229,23 @@ export interface Usage {
   at: number;
   /** Why there is nothing newer. */
   problem?: string;
+}
+
+/** A file with instructions that agents read when their conversation begins, such as CLAUDE.md. It need not be there. */
+export interface Guide {
+  path: string;
+  /** Whether the agents of this provider read it. */
+  read: boolean;
+  /** What to know about that, in a sentence or two. */
+  note?: string;
+  /** What a new one should begin with. */
+  begin?: string;
+}
+export interface Guides {
+  /** The user's own, for all projects. */
+  own: Guide;
+  /** Those of a folder. */
+  here: Guide[];
 }
 
 export interface AdapterSink {
@@ -226,10 +274,11 @@ export interface ProviderAdapter {
    * Starts following a session. Without `confirmed`, rejects with
    * `NeedsConfirmation` when it might be open somewhere we cannot see.
    */
-  attach(nativeId: string, o?: Extras & { confirmed?: boolean; cwd?: string; /** Who decided before, if the user chose that here. */ approvals?: 'ask' | 'automatic' }): Promise<void>;
+  attach(nativeId: string, o?: Extras & { confirmed?: boolean; cwd?: string; /** Who decided before, if the user chose that here. */ approvals?: 'ask' | 'automatic'; /** How much it reasoned before, for a provider that forgets it. */ effort?: string }): Promise<void>;
   /** Stops following and frees resources. The conversation is kept. */
   release(nativeId: string): Promise<void>;
-  send(nativeId: string, text: string): Promise<void>;
+  /** `images`: an agent that cannot see any leaves them out. Their paths stand in the text. */
+  send(nativeId: string, text: string, images?: PromptImage[]): Promise<void>;
   respond(nativeId: string, requestId: string, answer: Answer): Promise<void>;
   interrupt(nativeId: string): Promise<void>;
   /**
@@ -246,6 +295,11 @@ export interface ProviderAdapter {
   history(nativeId: string, o?: { limit?: number; cwd?: string }): Promise<HistoryItem[]>;
   /** For how many days the provider keeps a conversation that nobody uses. Without this, it is for good. */
   keepsFor?(): Promise<number>;
+  /**
+   * One of the images that belong to an item of the conversation, by its place among them. Read from the
+   * conversation itself and nowhere else, so that nobody gets to see another file this way. Null if there is none.
+   */
+  image?(nativeId: string, o: { item: string; n: number; cwd?: string }): Promise<Picture | null>;
   /** Past conversations that could be resumed, newest first. */
   listStored(o?: { limit?: number }): Promise<StoredSession[]>;
   capabilities(nativeId: string): Capabilities;
@@ -254,10 +308,14 @@ export interface ProviderAdapter {
    * it like any other text and does what the provider's own app would do.
    */
   commands?(o: { cwd: string; nativeId?: string }): Promise<Command[]>;
+  /** The files with instructions that its agents read, for the user and in this folder. */
+  guides?(folder?: string): Promise<Guides>;
   /** The models of this account, or of this session if it runs here. Empty if the agent does not say. Asking costs nothing of the plan. */
   models?(o?: { nativeId?: string }): Promise<ModelChoice[]>;
   /** Another model for a session that is attached, from its next step or turn on. */
   setModel?(nativeId: string, model: string): Promise<void>;
+  /** Another level of reasoning for a session that is attached, from its next step or turn on. */
+  setEffort?(nativeId: string, effort: string): Promise<void>;
   /** Asks the provider how much of the plan is used. It costs nothing of the plan. */
   usage?(): Promise<Usage>;
   /** The model behind `oneOff`, in words. */

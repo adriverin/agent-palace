@@ -55,7 +55,7 @@ test('limits are read again after turns, and while a page is open', async () => 
   const c = await Client.connect({ port: server.port, token: 'x' });
   await pause(80);
   assert.ok(t.asked(t.one) > 2 && t.asked(t.two) > 0);
-  assert.deepEqual((await c.call('commands', { key })).map((x: any) => x.name), ['/compact', '/usage', '/review']);
+  assert.deepEqual((await c.call('commands', { key })).map((x: any) => x.name), ['/compact', '/usage', '/review', '/clear'], 'the last one is of this app');
   assert.equal((await c.call('commands', { adapter: 'codex', cwd: dir })).length, 3);
   await assert.rejects(c.call('commands', { adapter: 'codex', cwd: '/nowhere' }), /Not a folder/);
   assert.deepEqual([(await c.call('models', { key })).length, (await c.call('models', { adapter: 'codex' }))[1].id], [3, 'small']);

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { atWork } from '@acc/core/finished';
-import { Problem, useActs, useAction, useCode, useNow, useStore } from './bits.tsx';
+import { IconButton, Problem, useActs, useAction, useCode, useNow, useStore } from './bits.tsx';
 import { Canvas } from './canvas.tsx';
 import { connection } from './connection.ts';
 import { show, toggle, useShown } from './filter.ts';
@@ -33,7 +33,7 @@ function Fresh({ project }: { project: string }) {
 
 /** All projects as a list, or one project as a canvas, a board or a list. */
 export function Stage({ project, view, onView, selected, covered, bar, kept }: { /** For when it is shown again. */ kept: { current: { project: string | null; scroll: number } }; project: string | null; view: View; /** The column at the side is open, and so lies over a canvas. */ covered: boolean; /** Left out where there is no room for a canvas. */ onView?: (v: View) => void; selected: string | null; /** Where the filters and tools go in the bar at the top; null until it is there. Left out where they stand above the agents. */ bar?: HTMLElement | null }) {
-  const state = useStore(), { sessions, adapters, inbox, tasks, links, planned, startsSubtasks, supportsProjects } = state, { task, project: add } = useActs(), now = useNow();
+  const state = useStore(), { sessions, adapters, inbox, tasks, links, planned, startsSubtasks, supportsProjects, supportsGuides } = state, { task, guides, project: add } = useActs(), now = useNow();
   const open = useOpenAgents(project ?? '');
   const kanban = project !== null && view === 'kanban' && !!onView && !!startsSubtasks;
   const { filter: chosen, query } = useShown(), filter = kanban ? 'open' : chosen, code = useCode();
@@ -72,13 +72,14 @@ export function Stage({ project, view, onView, selected, covered, bar, kept }: {
   const tools = (
     <div className="bar">
       <div className="finder">
-        {kanban ? <p className="board-count">{groups.length} {groups.length === 1 ? 'task' : 'tasks'} · {total} {total === 1 ? 'subtask' : 'subtasks'}</p> : <div className={`pills ${pills.length > 6 ? 'packed' : ''}`} role="group" aria-label="Show">
+        {kanban ? <p className="board-count">{groups.length} {groups.length === 1 ? 'task' : 'tasks'} · {total} {total === 1 ? 'agent' : 'agents'}</p> : <div className={`pills ${pills.length > 6 ? 'packed' : ''}`} role="group" aria-label="Show">
           {pills.map(({ f, label, n }) => <button key={f} aria-label={`${label} ${n}`} title={label} aria-pressed={filter === f} onClick={() => toggle(f)}>{f !== 'open' && <Sign tone={f} size={16} />}<span className="label">{label}</span> <span className="n">{n}</span></button>)}
         </div>}
         {bar !== undefined && story}
         <label className="find" title="Search">{icons.search}<input type="search" placeholder="Search" aria-label={kanban ? 'Search tasks' : 'Search agents and tasks'} value={query} onChange={(e) => show({ query: e.target.value })} /></label>
       </div>
       {project !== null && <div className="bar-tools">
+        {supportsGuides && <IconButton label="Instructions for agents" title="CLAUDE.md and AGENTS.md: what the agents of this project are told" onClick={() => guides(storedProject(project))}>{icons.guide}</IconButton>}
         {open.length > 1 && <WriteToAll name={project} />}
         <button className="new-task" title="New task" onClick={() => task({ project: storedProject(project), onCreated: (name) => { show({ filter: 'open', query: '' }); setCreated(name); } })}>{icons.plus}<span>New task</span></button>
         {onView && <div className="segments" role="group" aria-label="View">{views.filter(([v]) => v !== 'kanban' || startsSubtasks).map(([v, label]) => <button key={v} aria-label={label} title={label} aria-pressed={view === v} onClick={() => onView(v)}>{icons[v]}</button>)}</div>}
@@ -92,7 +93,7 @@ export function Stage({ project, view, onView, selected, covered, bar, kept }: {
       {adapters.filter((a) => !a.health.ok).map((a) => <p key={a.id} className="problem">{agentName(a.id)}: {a.health.note}</p>)}
       {empty && (
         <div className="nothing">{query ? <p>No matches found.</p> : filter !== 'open' ? <p>{filter === 'done' ? 'No agent is marked as done yet.' : 'No agent is in this state.'}</p>
-          : kanban ? <><h2 className="hero">No tasks yet</h2><p>Create a task to start adding subtask cards.</p></>
+          : kanban ? <><h2 className="hero">No tasks yet</h2><p>Create a task, then add agents to it that start now, after others or later.</p></>
           : project !== null ? <Fresh project={project} />
           : <><h2 className="hero">No agents yet</h2><p>Start one with “New agent”, or open Claude Code or Codex in a terminal and it appears here.</p>{supportsProjects && <div className="buttons"><button onClick={() => add()}>{icons.plus}New project</button></div>}</>}</div>
       )}

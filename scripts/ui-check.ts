@@ -210,7 +210,7 @@ try {
     return (await who.inputValue()) === '' && (await who.locator('option').first().textContent()) === 'Codex · Week: 6% left' && session(keys.failed).name === 'Compress images';
   });
   await check('launching: folder suggestions, errors and the new conversation', async () => {
-    await page.getByRole('button', { name: 'New agent' }).click();
+    await page.getByRole('button', { name: 'New agent', exact: true }).click();
     const d = page.getByRole('dialog');
     await d.getByLabel('Folder').fill(path.join(folder, 'web'));
     await page.locator(`#folders option[value="${path.join(folder, 'website')}"]`).waitFor({ state: 'attached' });
@@ -226,7 +226,7 @@ try {
     await seen(panel.getByText('done', { exact: true }));
   });
   await check('launching: the model is chosen from a list, which belongs to the agent', async () => {
-    await page.getByRole('button', { name: 'New agent' }).click();
+    await page.getByRole('button', { name: 'New agent', exact: true }).click();
     const d = page.getByRole('dialog'), model = d.getByLabel('Model', { exact: true }), all = () => model.locator('option').allTextContents();
     const listed = (name: string) => model.locator('option', { hasText: name }).first().waitFor({ state: 'attached' });
     await d.getByRole('radio', { name: 'Claude', exact: true }).check();
@@ -250,7 +250,7 @@ try {
     return [...demo.hub.sessions.values()].find((s) => s.said === 'chosen')!.model === 'gpt-6-luna';
   });
   await check('launching: a model that is not listed can be named', async () => {
-    await page.getByRole('button', { name: 'New agent' }).click();
+    await page.getByRole('button', { name: 'New agent', exact: true }).click();
     const d = page.getByRole('dialog');
     await d.getByLabel('Model', { exact: true }).selectOption({ label: 'Another one…' });
     await d.getByLabel('Name of the model').fill('my-own-model');

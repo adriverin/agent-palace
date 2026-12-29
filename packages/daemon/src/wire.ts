@@ -35,8 +35,9 @@ export async function sendPage(req: IncomingMessage, res: ServerResponse, web: s
   if (!content) return void res.writeHead(503, { 'content-type': 'text/plain' }).end('The interface has not been built yet. Run: npm run build');
   res.writeHead(200, {
     'content-type': type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+    // Images of agents come over the socket, and the page makes an address (`blob:`) of its own for them.
     // No outside address at all: text written by an agent must not be able to send data anywhere.
-    'content-security-policy': `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' ws://${req.headers.host}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    'content-security-policy': `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' ws://${req.headers.host}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   }).end(content);
 }
 

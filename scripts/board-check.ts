@@ -84,7 +84,7 @@ try {
   });
   const dialog = page.getByRole('dialog');
   await check('launching: a task that is ready can be chosen, and fills in the prompt', async () => {
-    await page.getByRole('button', { name: 'New agent' }).click();
+    await page.getByRole('button', { name: 'New agent', exact: true }).click();
     await dialog.getByLabel('Codex').check();
     await dialog.getByLabel('Folder', { exact: true }).fill(path.join(folder, 'website'));
     await page.waitForTimeout(500);
@@ -106,7 +106,7 @@ try {
 
   // --- an agent behind ACP ---
   await check('acp: launching does not promise to ask about every step', async () => {
-    await page.getByRole('button', { name: 'New agent' }).click();
+    await page.getByRole('button', { name: 'New agent', exact: true }).click();
     await dialog.getByLabel('OpenCode').check();
     await dialog.getByText('Name and permissions').click();
     await seen(dialog.getByLabel('As in OpenCode itself'));

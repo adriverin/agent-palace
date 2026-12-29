@@ -2,7 +2,7 @@
 // providers cannot read each other's conversations, so this one is told what
 // was said and done. Long ones lose their middle: what was wanted at first and
 // what happened last matter most, and the files are there to look at.
-import { readPassed, readSigned, withoutTold, type HistoryItem, type Step } from '@acc/core';
+import { readFiles, readPassed, readSigned, withoutTold, type HistoryItem, type Step } from '@acc/core';
 
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max).trimEnd()}\n[${s.length - max} more characters left out]` : s);
 const marks = { done: 'x', doing: '>', todo: ' ' } as const;
@@ -14,8 +14,8 @@ function entry(i: HistoryItem, last: boolean): string {
   }
   if (i.role === 'agent') return `AGENT: ${cut(i.text.trim(), last ? 20_000 : 6000)}`;
   // What an earlier agent was told is left out: the conversation it stands for comes before this anyway.
-  const { by, as, text } = readSigned(withoutTold(i.text)), { text: asked, passed } = readPassed(text);
-  return [`${as === 'orchestrator' ? `ORCHESTRATOR (${by})` : as === 'agent' ? `ANOTHER AGENT (${by})` : as === 'app' ? 'THE APP' : 'USER'}: ${cut(asked.trim(), 8000)}`, ...passed.map((p) => `(It came with this from ${p.from}: ${cut(p.text, 2000)})`)].join('\n');
+  const { by, as, text } = readSigned(withoutTold(i.text)), { text: whole, passed } = readPassed(text), { text: asked, files } = readFiles(whole);
+  return [`${as === 'orchestrator' ? `ORCHESTRATOR (${by})` : as === 'agent' ? `ANOTHER AGENT (${by})` : as === 'app' ? 'THE APP' : 'USER'}: ${cut(asked.trim(), 8000)}`, ...(files.length ? [`(With these files: ${files.map((f) => f.path).join(', ')})`] : []), ...passed.map((p) => `(It came with this from ${p.from}: ${cut(p.text, 2000)})`)].join('\n');
 }
 
 /** `max`: how many characters it may take, about four to a token. */

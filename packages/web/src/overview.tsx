@@ -3,7 +3,7 @@ import type { Brief, Planned, ProjectBrief } from '@acc/daemon/hub';
 import { Code, GoOn, IconButton, Points, StatusLine, Summarise, Tally, useActs, useNow, useStore } from './bits.tsx';
 import { Avatar, Hub, icons } from './icons.tsx';
 import { ago, briefOf, bucket, byTask, groups, inOrder, news, outdated, projectBrief, projectOf, storedProject, taskKey, taskTarget, visible, workOn, type Item, type TaskGroup } from './model.ts';
-import { AddSubtask, Columns, TaskProgress, WorkCard } from './subtasks.tsx';
+import { AddAgent, Columns, TaskProgress, WorkCard } from './subtasks.tsx';
 
 /** Every project: how it stands, and its agents. Orchestrators come first, because they stand above the projects. */
 export function Overview({ items, plans, plain, selected, taskProjects, query }: { taskProjects: string[]; query: string; items: Item[]; plans: Planned[]; /** Nothing is filtered or searched. */ plain: boolean; selected: string | null }) {
@@ -61,8 +61,8 @@ export function Tasks({ project, groups: all, selected, kanban = false, query = 
           <section key={g.name} className="task" aria-label={`Task ${g.name}`}>
             <TaskHead project={project} group={g} kanban={kanban} />
             {g.about && <p className="about" title={g.about}>{g.about}</p>}
-            {kanban ? (workOn(storedProject(project), g.name, sessions.values(), planned.values()).total ? <Columns project={project} group={g} selected={selected} query={query} /> : <div className="no-subtasks"><AddSubtask project={project} name={g.name} /></div>)
-              : g.items.length || g.planned.length ? tiles : <p className="room"><AddSubtask project={project} name={g.name} /><button onClick={() => launch({ project: storedProject(project), task: g.name })}>{icons.addAgent}Add an agent</button></p>}
+            {kanban ? (workOn(storedProject(project), g.name, sessions.values(), planned.values()).total ? <Columns project={project} group={g} selected={selected} query={query} /> : <div className="no-agents"><AddAgent project={project} name={g.name} /></div>)
+              : g.items.length || g.planned.length ? tiles : <p className="room"><AddAgent project={project} name={g.name} /></p>}
           </section>
         );
       })}
@@ -80,9 +80,8 @@ export function TaskHead({ project, group: { name, rest, prefix, about, items, p
         {!rest && work.planned.length + work.done > 0 && <TaskProgress {...work} />}
         <Tally of={[...work.items.map((i) => i.session).filter((s) => bucket(s) !== 'done'), ...work.planned]} where={name} />
       </div>
-      {(kanban ? work.total : items.length + planned.length) > 0 && <AddSubtask project={project} name={name} />}
+      {(kanban ? work.total : items.length + planned.length) > 0 && <AddAgent project={project} name={name} />}
       {items.length > 1 && <IconButton label={`Write to everyone on ${name}`} onClick={() => write([taskTarget(project, name)])}>{icons.write}</IconButton>}
-      <IconButton label={`Add an agent to ${name}`} onClick={() => launch({ project: storedProject(project), task: name })}>{icons.addAgent}</IconButton>
       {/* What comes next is in here itself unless it gets a task, so it would wait for itself. */}
       {!rest && <IconButton label={`Plan what comes after ${name}`} onClick={() => launch({ project: storedProject(project), after: [taskKey(storedProject(project), name)] })}>{icons.next}</IconButton>}
       <IconButton label={`Edit the task ${name}`} onClick={() => task({ project: storedProject(project), name })}>{icons.more}</IconButton>

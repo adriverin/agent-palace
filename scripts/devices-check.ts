@@ -194,11 +194,12 @@ try {
     await dialog.getByRole('button', { name: 'Create task' }).tap();
     const task = p.getByRole('region', { name: 'Task Accept vouchers' });
     await seen(task);
-    await task.getByRole('button', { name: 'Add subtask to Accept vouchers' }).tap();
-    await dialog.getByLabel('Title').fill('Validate voucher codes');
-    await dialog.getByLabel('Description').fill('say Codes are checked.');
+    await task.getByRole('button', { name: 'New agent on Accept vouchers' }).tap();
+    await dialog.getByRole('button', { name: 'Later', exact: true }).tap();
+    await dialog.getByLabel('Name').fill('Validate voucher codes');
+    await dialog.getByLabel('What should it do?').fill('say Codes are checked.');
     await fits();
-    await dialog.getByRole('button', { name: 'Add subtask' }).tap();
+    await dialog.getByRole('button', { name: 'Plan it' }).tap();
     await seen(task.getByText('0/1', { exact: true }));
     await task.getByRole('button', { name: 'Start: Validate voucher codes' }).tap();
     await seen(task.getByRole('article', { name: 'Validate voucher codes' }).getByText('Finished'));

@@ -49,12 +49,12 @@ try {
   await check('/ shows what the agent understands, and the keys choose', async () => {
     await prompt.fill('/');
     await seen(option('/compact'));
-    if ((await list.getByRole('option').count()) !== 3) throw new Error(await list.innerText());
+    if ((await list.getByRole('option').count()) !== 4) throw new Error(await list.innerText());
     await prompt.press('ArrowDown');
     if ((await chosen()) !== '/usage') throw new Error(`chosen: ${await chosen()}`);
     await prompt.press('ArrowUp');
     await prompt.press('ArrowUp');
-    return (await chosen()) === '/review';
+    return (await chosen()) === '/clear';
   });
   await shot('commands-1-panel');
   await check('Enter completes the name, and only then sends it', async () => {
@@ -165,7 +165,7 @@ try {
     await field.fill('');
   });
   await check('a new agent can begin with a command, and each choice says what is left', async () => {
-    await page.getByRole('button', { name: 'New agent' }).click();
+    await page.getByRole('button', { name: 'New agent', exact: true }).click();
     const d = page.getByRole('dialog');
     await seen(d.getByText('Week: 6% left', { exact: true }));
     await d.getByRole('radio', { name: 'Codex', exact: true }).check();

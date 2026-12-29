@@ -102,7 +102,6 @@ try {
     await seen(dialog.getByRole('heading', { name: 'What comes next' }));
     await seen(dialog.getByRole('list', { name: 'It waits for' }).getByText('Run the full test suite'));
     await dialog.getByLabel('What should it do?').fill('say The report is written.');
-    await dialog.getByText('Folder, name and permissions').click();
     await dialog.getByLabel('Name').fill('Write the report');
     await shot('next-3-dialog');
     await button('Plan it').click();
@@ -141,7 +140,6 @@ try {
     const to = { x: space.x + space.width / 2, y: space.y + space.height - 130 };
     await connect('Release the shop package', to);
     await dialog.getByLabel('What should it do?').fill('say announced');
-    await dialog.getByText('Folder, name and permissions').click();
     await dialog.getByLabel('Name').fill('Announce it');
     await dialog.getByLabel('Task', { exact: false }).first().fill('');
     await dialog.getByLabel('Ask me first').check();
@@ -226,7 +224,6 @@ try {
     await node('Look for bugs').getByRole('button', { name: 'What comes after Look for bugs' }).click();
     await dialog.getByLabel('What should it do?').fill('say fixed');
     await dialog.getByLabel('Look for bugs decides').check();
-    await dialog.getByText('Folder, name and permissions').click();
     await dialog.getByLabel('Name').fill('Fix them');
     await shot('next-9-decides');
     await button('Plan it').click();
@@ -247,6 +244,7 @@ try {
     await seen(plan('Do the second half').getByText(/^Waits for [A-Z\d]+-\d+/));
     finish(work, 'Half done.');
     await seen(node('Do the second half'));
+    await fit();
     await node('Do the second half').locator('.card').click();
     await seen(panel.getByText('Do the first half', { exact: false }));
     await shot('next-10-from-agent');
@@ -300,7 +298,7 @@ try {
     await page.reload();
     await seen(page.getByRole('status').filter({ hasText: 'There is a new version.' }));
     await seen(node('Find the refund rounding bug'));
-    await page.getByRole('button', { name: 'New agent' }).click();
+    await page.getByRole('button', { name: 'New agent', exact: true }).click();
     await seen(dialog.getByLabel('What should it do?'));
     if (await dialog.getByText('When does it start?').count()) throw new Error('it offers what the app cannot do');
     await page.keyboard.press('Escape');

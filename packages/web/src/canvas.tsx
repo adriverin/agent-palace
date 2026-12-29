@@ -14,7 +14,7 @@ import { icons } from './icons.tsx';
 import { area, arrange, cardSize, dropCard, dropGroup, dropNew, frame, grid, groupAt, nearestCard, roam, smallest, type Point, type Spot } from './layout.ts';
 import { dependencies, isPlanned, projectOf, storedProject, taskKey, type Item, type TaskGroup } from './model.ts';
 import { PlannedCard } from './planned.tsx';
-import { AddSubtask } from './subtasks.tsx';
+import { AddAgent } from './subtasks.tsx';
 import { TaskHead } from './overview.tsx';
 
 type CardNode = Node<{ item: Item; selected: boolean }, 'card'>;
@@ -58,11 +58,11 @@ const edgeTypes = { link: LinkLine };
 
 /** A task that nobody works on: what it is about, and where its first agent goes. */
 function Room({ project, task, about }: { project: string; task: string; about: string }) {
-  const { launch, task: edit } = useActs(), of = { project: storedProject(project), name: task };
+  const { task: edit } = useActs(), of = { project: storedProject(project), name: task };
   return (
     <div className="room">
       <button className={`about nodrag ${about ? '' : 'none'}`} title={about ? 'Change it' : undefined} onClick={() => edit(of)}>{about ? <span>{about}</span> : 'Describe this task'}</button>
-      <footer><AddSubtask project={project} name={task} /><button className="nodrag" onClick={() => launch({ project: of.project, task })}>{icons.addAgent}Add an agent</button></footer>
+      <footer><AddAgent project={project} name={task} /></footer>
     </div>
   );
 }
@@ -125,7 +125,7 @@ function Board({ project, groups, leads, complete, selected, covered }: Props) {
   const flow = useReactFlow<AnyNode, LinkEdge>();
   const start = useRef(viewports()[project]).current;
   const cover = covered ? column : 0;
-  const whole = useMemo(() => ({ maxZoom: 1, padding: { top: '60px', right: '24px', bottom: '92px', left: `${cover + 24}px` } }) as const, [cover]);
+  const whole = useMemo(() => ({ maxZoom: 1, padding: { top: '60px', right: '24px', bottom: '128px', left: `${cover + 24}px` } }) as const, [cover]);
   const dragged = useRef<string | null>(null);
   /** The task that would take the card which is being dragged. */
   const [over, setOver] = useState<string | null>(null);
@@ -281,7 +281,7 @@ function Board({ project, groups, leads, complete, selected, covered }: Props) {
   // --- never an empty canvas ---
   const foot = height > 400 ? bar : 0;
   const extent = useMemo((): CoordinateExtent | null => (width && at.size ? roam([...at.values()], zoom, { width, height, foot }) : null), [at, width, height, zoom]);
-  const least = useMemo(() => (width && at.size ? smallest([...at.values()], { width, height, padding: { x: 48 + column, y: 152 } }) : 0.2), [at, width, height]);
+  const least = useMemo(() => (width && at.size ? smallest([...at.values()], { width, height, padding: { x: 48 + column, y: 188 } }) : 0.2), [at, width, height]);
   /** Between cards that are far apart there can still be nothing to see. Then it moves just as far as the nearest card. */
   const settle = () => {
     const v = flow.getViewport(), near = width ? nearestCard(all, { ...v, x: v.x - cover }, { width: width - cover, height: height - foot }) : null, p = near && at.get(near);

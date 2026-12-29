@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { readPassed, readSigned } from './signature.ts';
+import { readPassed, readSigned, withoutFiles } from './signature.ts';
 import type { AgentEvent, AgentRequest, Approvals, Connection, Evidence, Execution, Question, Step, TaskState } from './types.ts';
 
 /** Who had a conversation before the user gave it to another agent. */
@@ -7,8 +7,12 @@ export interface Before {
   adapterId: string;
   nativeId: string;
   until: number;
-  /** The next one took the conversation itself over. Otherwise it was only told what was said. */
+  /** The next one took the conversation itself over. Otherwise it was only told what was said, or nothing if it was cleared. */
   whole: boolean;
+  /** The user cleared the context: the same agent went on with an empty conversation. */
+  cleared?: true;
+  /** Nothing has been said since then. A provider keeps no empty conversation, so this one cannot be resumed. */
+  unused?: true;
 }
 
 export interface Session {
@@ -34,6 +38,8 @@ export interface Session {
   number: number;
   taskState: TaskState;
   model: string;
+  /** How much it reasons. Empty if that is not known, or if it has no such setting. */
+  effort: string;
   approvals: Approvals;
   createdAt: number;
 
@@ -75,7 +81,7 @@ export const sessionKey = (adapterId: string, nativeId: string) => `${adapterId}
 export function newSession(adapterId: string, nativeId: string, origin: Session['origin'], now: number): Session {
   return {
     key: sessionKey(adapterId, nativeId), adapterId, nativeId, earlier: [], origin,
-    name: '', renamed: false, standIn: false, project: '', cwd: '', branch: '', task: '', number: 0, taskState: 'active', model: '', approvals: 'unknown', createdAt: now,
+    name: '', renamed: false, standIn: false, project: '', cwd: '', branch: '', task: '', number: 0, taskState: 'active', model: '', effort: '', approvals: 'unknown', createdAt: now,
     connection: 'stored', connectionNote: '', attached: false, execution: 'unknown', evidence: 'observed', since: now, sinceExact: false, lastEventAt: now,
     activity: '', prompt: '', said: '', plan: [], directs: null, chat: false, startedBy: '', requests: [], lastTurn: null, question: null, reported: 'unknown',
   };
@@ -87,7 +93,7 @@ const oneLine = (s: string, max = 160) => cut(s.trim().split('\n').find((l) => l
 const unmarked = (s: string) =>
   s.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '').replace(/(\*\*|`)/g, '');
 /** The start of a prompt or an answer. */
-export const excerpt = (s: string, max = 400) => cut(unmarked(readPassed(readSigned(s).text).text).replace(/\s+/g, ' ').trim(), max);
+export const excerpt = (s: string, max = 400) => cut(unmarked(withoutFiles(readPassed(readSigned(s).text).text)).replace(/\s+/g, ' ').trim(), max);
 
 /** A question asked in plain text: the message ends with a question mark. */
 export function plainQuestion(text: string): Question | null {
@@ -114,7 +120,7 @@ export function applyEvent(prev: Session, e: AgentEvent): Session {
   let evidence: Evidence | undefined;
   switch (e.kind) {
     case 'info': {
-      const { cwd, name, branch, model, approvals } = e.info;
+      const { cwd, name, branch, model, effort, approvals } = e.info;
       if (cwd) {
         // After the first report an empty project can mean the user chose “No project”.
         if (!s.cwd && !s.project) s.project = path.basename(cwd);
@@ -126,6 +132,7 @@ export function applyEvent(prev: Session, e: AgentEvent): Session {
       }
       if (branch !== undefined) s.branch = branch;
       if (model) s.model = model;
+      if (effort !== undefined) s.effort = effort;
       if (approvals) s.approvals = approvals;
       s.lastEventAt = Math.max(prev.lastEventAt, e.info.updatedAt ?? 0);
       break;
@@ -153,7 +160,7 @@ export function applyEvent(prev: Session, e: AgentEvent): Session {
     case 'message':
       if (e.aside) break;
       if (e.text.trim()) {
-        s.activity = oneLine(unmarked(readSigned(e.text).text)) || oneLine(e.text);
+        s.activity = oneLine(unmarked(withoutFiles(readSigned(e.text).text))) || oneLine(e.text);
         s[e.role === 'user' ? 'prompt' : 'said'] = excerpt(e.text);
       }
       // A plan that was carried out says nothing about the next request.

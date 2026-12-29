@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { Session } from '@acc/core';
+import { clears } from '@acc/core/finished';
 import { clock, usedUp } from '@acc/core/limits';
 import { Code, Editable, IconButton, Problem, StatusLine, StepsBar, useActs, useAction, useCode, useNow, useStore } from './bits.tsx';
+import { AttachButton, AttachMore, Chips, useFiles } from './attach.tsx';
 import { Changes } from './changes.tsx';
 import { useCommands } from './commands.tsx';
+import { clearable, ClearContext } from './clear.tsx';
 import { connection } from './connection.ts';
 import { Conversation } from './conversation.tsx';
 import { Details } from './details.tsx';
 import { draftOf, setDraft } from './drafts.ts';
 import { Avatar, icons } from './icons.tsx';
 import { shortly } from './limits.tsx';
-import { ModelOptions, useModels } from './models.tsx';
+import { EffortSelect, effortsOf, ModelOptions, useModels } from './models.tsx';
 import { agentName, compose, goOn, handing, modelName, progress, successors, type Item } from './model.ts';
 import { meant, Request } from './request.tsx';
 
@@ -70,11 +73,16 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
   const [chosen, choose] = useState(''), next = others.find((o) => o.id === chosen), hand = next && handing(s, next);
   // Like another agent, another model is for the next prompt and what follows it.
   const reach = next ? next.id : c.mode === 'off' || c.mode === 'wait' ? '' : s.adapterId, canModel = !!adapters.find((a) => a.id === reach)?.canModel;
-  const models = useModels(!canModel ? null : next ? { adapter: next.id } : { key: s.key }), [model, setModel] = useState('');
+  const models = useModels(!canModel ? null : next ? { adapter: next.id } : { key: s.key }), [model, setModel] = useState(''), [effort, setEffort] = useState('');
   /** The model belongs to the conversation, so another account that gets all of it goes on with the same one. */
   const same = !next || next.whole;
+  const efforts = effortsOf(models, model || (same ? s.model : '')), kept = same && efforts.levels.includes(s.effort ?? '') ? s.effort : '';
+  /** What holds from this prompt on. With another model, some agents would go back to its default, although the list says that the level stays. */
+  const engine = () => { const level = efforts.levels.includes(effort) ? effort : model ? kept : ''; return { ...(model ? { model } : {}), ...(level ? { effort: level } : {}) }; };
+  const asBefore = () => { setModel(''); setEffort(''); };
   const [text, setText] = useState(() => draftOf(s.key));
-  const [asking, setAsking] = useState(false);
+  const form = useRef<HTMLFormElement>(null), files = useFiles(s.key, form, '.panel'), [adding, setAdding] = useState(false);
+  const [asking, setAsking] = useState(false), [clearing, setClearing] = useState(false);
   const { run, busy, error } = useAction();
   const field = useRef<HTMLTextAreaElement>(null);
   // An agent of another kind gets the prompt with all that was said before, so for it this is text.
@@ -91,32 +99,36 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
     },
   }), []);
 
-  const off = busy || !online || (hand ? !hand.ok : c.mode === 'off' || c.mode === 'wait');
+  const off = busy || !online || files.waits || (hand ? !hand.ok : c.mode === 'off' || c.mode === 'wait');
   const send = async (confirmed = false) => {
-    if (off || !text.trim()) return;
+    if (!text.trim() && !files.paths.length) return;
+    if (clears(text) && clearable(s)) return setClearing(true);
+    if (off) return;
     if (c.mode === 'confirm' && !confirmed) return setAsking(true);
     setAsking(false);
-    if (!await run(() => connection.call('send', { key: s.key, text, confirmed, ...(model ? { model } : {}) }))) return;
+    if (!await run(() => connection.call('send', { key: s.key, text, confirmed, ...engine(), ...files.given() }))) return;
+    files.sent();
     setText((now) => (now === text ? '' : now)); // the next one may have been begun
-    setModel('');
+    asBefore();
     onSent();
   };
   const copy = async () => {
     setAsking(false);
-    await run(async () => open((await launchCopy(s, text, model)).key));
+    await run(async () => { const { key } = await launchCopy(s, text, { ...(kept ? { effort: kept } : {}), ...engine(), ...files.given() }); files.sent(); open(key); });
     setText('');
   };
   const pass = async () => {
-    if (off || !await run(() => connection.call('continue_with', { key: s.key, adapter: next!.id, text: text.trim() || goOn, ...(model ? { model } : {}) }))) return;
+    if (off || !await run(() => connection.call('continue_with', { key: s.key, adapter: next!.id, text: text.trim() || goOn, ...engine(), ...files.given() }))) return;
+    files.sent();
     setText((now) => (now === text ? '' : now));
     choose('');
-    setModel('');
+    asBefore();
     onSent();
   };
-  const go = () => void (next ? pass() : c.mode === 'copy' ? text.trim() && !off && copy() : send());
+  const go = () => void (next ? pass() : c.mode === 'copy' && !clears(text) ? (text.trim() || files.paths.length) && !off && copy() : send());
   return (
-    <form className="composer" {...meant} onSubmit={(e) => { e.preventDefault(); go(); }}>
-      {asking ? (
+    <form className="composer" ref={form} {...meant} {...files.props} onSubmit={(e) => { e.preventDefault(); go(); }}>
+      {clearing ? <ClearContext session={s} onEnd={(cleared) => { setClearing(false); if (clears(text)) setText(''); if (cleared) onSent(); }} /> : asking ? (
         <div className="confirm" role="alertdialog" aria-label="Confirm">
           <p>{c.note}</p>
           <div className="buttons">
@@ -128,14 +140,9 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
       ) : (
         <>
           {commands.items}
-          <textarea ref={field} rows={1} aria-label="Prompt" {...commands.props} placeholder={next ? goOn : s.execution === 'working' && c.mode === 'send' ? 'Redirect it' : 'Write a prompt'} value={text} disabled={!next && c.mode === 'off'}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
-          <div className="row">
-            <p className="why">{hand ? hand.note : c.mode === 'confirm' ? '' : c.note || (spent ? `The plan of ${agentName(s.adapterId)} is used up${spent.until ? ` until ${clock(spent.until, now)}` : ''}.${others.some((o) => !o.spent) ? ' Another agent can go on.' : ''}` : '')}</p>
-            <span className="lists">
+          <span className="lists">
             {others.length > 0 && (
-              <select aria-label="Continue with" title="Another agent can go on with this conversation" value={next?.id ?? ''} disabled={busy} onChange={(e) => { choose(e.target.value); setModel(''); }}>
+              <select aria-label="Continue with" title="Another agent can go on with this conversation" value={next?.id ?? ''} disabled={busy} onChange={(e) => { choose(e.target.value); asBefore(); }}>
                 <option value="">{spent ? `${agentName(s.adapterId)} · used up` : label(s.adapterId, agentName(s.adapterId))}</option>
                 {others.map((o) => <option key={o.id} value={o.id}>{label(o.id, o.name)}</option>)}
               </select>
@@ -146,8 +153,18 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
                 <ModelOptions all={models} {...(same ? { inUse: s.model } : {})} />
               </select>
             )}
-            </span>
-            <button className="primary" disabled={off || (!next && !text.trim())}>{next ? (busy ? 'Changing' : 'Continue') : c.label}</button>
+            <EffortSelect of={efforts} value={effort} now={kept} disabled={busy} onChange={setEffort} />
+            {clearable(s) && <IconButton className="erase" label="Clear context" title="Clear context: the same agent, but it forgets the conversation" disabled={busy || !online} onClick={() => setClearing(true)}>{icons.erase}</IconButton>}
+          </span>
+          <Chips files={files} />
+          <textarea ref={field} rows={1} aria-label="Prompt" {...commands.props} placeholder={next ? goOn : s.execution === 'working' && c.mode === 'send' ? 'Redirect it' : 'Write a prompt'} value={text} disabled={!next && c.mode === 'off'}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
+          {adding && <AttachMore files={files} cwd={s.cwd} onClose={() => { setAdding(false); field.current?.focus(); }} />}
+          <div className="row">
+            <AttachButton open={adding} onOpen={setAdding} disabled={!next && c.mode === 'off'} />
+            <p className="why">{hand ? hand.note : c.mode === 'confirm' ? '' : c.note || (spent ? `The plan of ${agentName(s.adapterId)} is used up${spent.until ? ` until ${clock(spent.until, now)}` : ''}.${others.some((o) => !o.spent) ? ' Another agent can go on.' : ''}` : '')}</p>
+            <button className="primary" disabled={off || (!next && !text.trim() && !files.list.length)}>{next ? (busy ? 'Changing' : 'Continue') : c.label}</button>
           </div>
         </>
       )}
@@ -156,5 +173,5 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
   );
 }
 
-const launchCopy = (s: Session, prompt: string, model: string): Promise<{ key: string }> =>
-  connection.call('launch', { adapter: s.adapterId, cwd: s.cwd, forkOf: s.nativeId, name: `Copy of ${s.name || 'untitled'}`, ...(model ? { model } : {}), ...(s.task ? { task: s.task } : {}), project: s.project, ...(prompt.trim() ? { prompt } : {}) });
+const launchCopy = (s: Session, prompt: string, engine: { model?: string; effort?: string; files?: string[] }): Promise<{ key: string }> =>
+  connection.call('launch', { adapter: s.adapterId, cwd: s.cwd, forkOf: s.nativeId, name: `Copy of ${s.name || 'untitled'}`, ...engine, ...(s.task ? { task: s.task } : {}), project: s.project, ...(prompt.trim() ? { prompt } : {}) });

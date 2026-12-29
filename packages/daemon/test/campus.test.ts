@@ -226,7 +226,7 @@ test('a database from before the campus opens with everything in it, and gets on
   store.close();
   const now = new DatabaseSync(old);
   // What is new says nothing yet, and all the rest is as it was.
-  const added: Record<string, object> = { sessions: { imported: '' }, tasks: { imported: 0 } };
+  const added: Record<string, object> = { sessions: { imported: '', effort: '' }, tasks: { imported: 0 } };
   for (const t of tables) assert.deepEqual(now.prepare(`SELECT * FROM "${t}"`).all().map((r) => ({ ...r })), rows[t]!.map((r) => ({ ...r, ...added[t] })), t);
   assert.equal((now.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, migrations.length);
   now.close();

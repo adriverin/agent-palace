@@ -106,6 +106,31 @@ test('models: the list of the account, and another one for a conversation that r
   await adapter.stop();
 });
 
+test('effort: the levels that a model has, and the one that is really in use', async () => {
+  const { adapter, rec, log } = await setup();
+  log.models = [
+    { value: 'default', resolvedModel: 'claude-opus-5-6', displayName: 'Default (recommended)', description: 'Opus 5.6', supportedEffortLevels: ['low'] }, { value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus 5.6', description: '', supportedEffortLevels: ['low', 'high', 'max'] },
+    { value: 'haiku', resolvedModel: 'claude-haiku-5-5', displayName: 'Haiku 5.5', description: '' },
+  ];
+  log.applied = { model: 'claude-opus-5-6', effort: 'high' };
+  assert.deepEqual((await adapter.models()).map((m) => [m.id, m.usual, m.efforts, m.effort]), [['opus', true, ['low', 'high', 'max'], 'high'], ['haiku', undefined, undefined, undefined]]);
+  const id = await adapter.launch({ cwd: '/work', effort: 'max' }), effort = () => rec.sessions.get(id)!.effort;
+  assert.equal(log.options.effort, 'max');
+  await rec.until('what Claude makes of it', () => effort() === 'high');
+  await adapter.setEffort(id, 'low');
+  assert.deepEqual([log.flags, effort()], [[{ effortLevel: 'low' }], 'low']);
+  await assert.rejects(adapter.setEffort(id, 'refused'), /did not change the effort: not allowed here/);
+  assert.equal(effort(), 'low');
+  // A model without one.
+  log.applied = { model: 'claude-haiku-5-5', effort: null };
+  await adapter.setModel(id, 'haiku');
+  assert.equal(effort(), '');
+  await adapter.release(id);
+  await adapter.attach(id, { cwd: '/work', effort: 'low' });
+  assert.equal(log.options.effort, 'low', 'Claude forgets it when its process ends');
+  await adapter.stop();
+});
+
 test('limits: as Claude reports them, and as it mentions them with an answer', async () => {
   const reset = '2026-12-26T14:00:00Z', at = Date.parse(reset);
   const usage = { subscription_type: 'pro', rate_limits_available: true, rate_limits: { five_hour: { utilization: 22, utilization_precise: 21.6, resets_at: reset }, seven_day: { utilization: 100, utilization_precise: 99.7, resets_at: null }, seven_day_opus: null, model_scoped: [{ display_name: 'Opus', utilization: 5, resets_at: reset }] } } as any;

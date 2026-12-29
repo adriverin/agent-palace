@@ -41,7 +41,7 @@ try {
   });
 
   // --- a new agent goes where one looks ---
-  const newAgent = page.getByRole('button', { name: 'New agent' });
+  const newAgent = page.getByRole('button', { name: 'New agent', exact: true });
   const proposed = async () => { const r = [await dialog.locator('.chips [aria-pressed=true]').textContent(), path.basename(await dialog.getByLabel('Folder', { exact: true }).inputValue()), await dialog.getByLabel('Task', { exact: false }).first().inputValue()]; await page.keyboard.press('Escape'); await gone(dialog); return r.join(); };
   await check('new agent: it opens on the project in view, or on the last one', async () => {
     const all: string[] = [];
@@ -72,7 +72,7 @@ try {
     await dialog.getByRole('button', { name: 'Create task' }).click();
     await gone(dialog);
     const made = head('Write the release notes');
-    await seen(made.getByText('Add subtask'));
+    await seen(made.getByText('New agent'));
     // What it is about has the room, and the rest stands below it. Measured at one moment, since the canvas may still be moving.
     await seen(made.getByText(about));
     const [text, foot, all] = (await made.evaluate((e) => [e.querySelector('.about > span')!, e.querySelector('footer')!, e].map((x) => x.getBoundingClientRect().toJSON()))) as [DOMRect, DOMRect, DOMRect];
@@ -84,7 +84,7 @@ try {
   });
   await check('tasks: the description is editable and stays separate from the first agent’s prompt', async () => {
     const made = head('Write the release notes');
-    await made.getByRole('button', { name: 'Add an agent', exact: true }).click();
+    await made.getByRole('button', { name: 'New agent on Write the release notes' }).click();
     const context = dialog.getByRole('region', { name: 'Task context' }), prompt = dialog.getByLabel('What should it do?');
     await seen(context.getByText(about));
     if (await prompt.inputValue()) throw new Error('The description became a prompt');
@@ -119,7 +119,7 @@ try {
     await page.waitForTimeout(200);
     if ((await within('Ship version 2.4')) !== 'Find the refund rounding bug,Release the shop package') throw new Error(await within('Ship version 2.4'));
     if (overlaps(await frames()).length || overlaps(await boxes()).length) throw new Error('something overlaps');
-    await seen(head('Refund total is off by a cent').getByText('Add subtask'));
+    await seen(head('Refund total is off by a cent').getByText('New agent'));
     await fit();
     await shot('tasks-3-shared');
     const space = (await board.boundingBox())!;
@@ -166,7 +166,7 @@ try {
     return task(keys.permission) === 'Ship version 2.5' && task(keys.finished) === 'Ship version 2.5' && !names('shop').includes('2.4');
   });
   await check('tasks: an agent is added to one from its card', async () => {
-    await agents.getByRole('button', { name: 'Add an agent to Ship version 2.5' }).click();
+    await agents.getByRole('button', { name: 'New agent on Ship version 2.5' }).click();
     await dialog.getByLabel('What should it do?').fill('say The version number is set.');
     await dialog.getByText('Name and permissions').click();
     await dialog.getByLabel('Name').fill('Set the version');
@@ -191,7 +191,7 @@ try {
     const box = (name: string) => agents.getByRole('region', { name: `Task ${name}` });
     await view('List');
     await seen(box('Ship version 2.5').getByText('Set the version'));
-    await seen(box('Refund total is off by a cent').getByText('Add subtask'));
+    await seen(box('Refund total is off by a cent').getByText('New agent'));
     await shot('tasks-6-list');
     await show();
     await seen(box('Ship version 2.5').getByText('Set the version'));
@@ -296,7 +296,7 @@ try {
     await page.keyboard.press('Escape');
     await gone(dialog);
   });
-  await check('subtasks: a shared goal, what follows what, and progress across views', async () => {
+  await check('agents that start later: a shared goal, what follows what, and progress across views', async () => {
     await show('mobile-app');
     const before = demo.hub.sessions.size;
     await page.getByRole('button', { name: 'New task' }).click();
@@ -305,16 +305,17 @@ try {
     await dialog.getByRole('button', { name: 'Create task' }).click();
     await gone(dialog);
     const add = async (title: string, about: string, after?: string) => {
-      await agents.getByRole('button', { name: 'Add subtask to Guest checkout' }).click();
+      await agents.getByRole('button', { name: 'New agent on Guest checkout' }).click();
       await seen(dialog.getByRole('region', { name: 'Task context' }).getByText(/without an account/));
-      await dialog.getByLabel('Title').fill(title);
-      if (await dialog.getByLabel('Description').inputValue()) throw new Error('the goal of the task became a prompt');
-      await dialog.getByLabel('Description').fill(about);
+      await dialog.getByRole('button', { name: 'Later', exact: true }).click();
+      await dialog.getByLabel('Name').fill(title);
+      if (await dialog.getByLabel('What should it do?').inputValue()) throw new Error('the goal of the task became a prompt');
+      await dialog.getByLabel('What should it do?').fill(about);
       if (after) {
         await dialog.getByRole('button', { name: 'After others' }).click();
         await dialog.getByLabel('Wait for').selectOption({ label: after });
       }
-      await dialog.getByRole('button', { name: 'Add subtask' }).click();
+      await dialog.getByRole('button', { name: 'Plan it' }).click();
       await gone(dialog);
       await seen(agents.getByRole('article', { name: title }));
     };
@@ -344,7 +345,7 @@ try {
   await check('launching sends only the explicit prompt, and leaving it blank starts an idle agent', async () => {
     const lane = agents.getByRole('region', { name: 'Task Guest checkout' }), before = new Set(demo.hub.sessions.keys());
     const start = async (prompt: string) => {
-      await lane.getByRole('button', { name: 'Add an agent to Guest checkout' }).click();
+      await lane.getByRole('button', { name: 'New agent on Guest checkout' }).click();
       if (prompt) await dialog.getByLabel('What should it do?').fill(prompt);
       await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.then(() => undefined))));
       await shot('tasks-launch-context');

@@ -6,7 +6,8 @@ import { connection, here } from './connection.ts';
 import { LeadSheet, PastConversations, SettingsSheet, TaskSheet, wantsNotice } from './dialogs.tsx';
 import { Dock } from './dock.tsx';
 import { Door } from './door.tsx';
-import { draftOf, moveDraft } from './drafts.ts';
+import { begun, draftOf, moveDraft } from './drafts.ts';
+import { GuidesSheet } from './guides.tsx';
 import { Guide } from './guide.tsx';
 import { Hub, icons } from './icons.tsx';
 import { Inbox } from './inbox.tsx';
@@ -45,7 +46,7 @@ const lastPlace = (): string | undefined => { try { return JSON.parse(localStora
 
 /** What the column at the side shows. */
 type Part = 'projects' | 'notifications';
-type Sheet = { kind: 'launch'; where?: Where } | { kind: 'then'; from: string; to: string } | { kind: 'task'; project: string; name?: string; onCreated?: (name: string) => void } | { kind: 'lead'; directs?: string; prompt?: string; desk?: string } | { kind: 'project'; name?: string } | { kind: 'past' } | { kind: 'settings' } | { kind: 'phone' } | { kind: 'guide' };
+type Sheet = { kind: 'launch'; where?: Where } | { kind: 'then'; from: string; to: string } | { kind: 'task'; project: string; name?: string; onCreated?: (name: string) => void } | { kind: 'lead'; directs?: string; prompt?: string; desk?: string } | { kind: 'project'; name?: string } | { kind: 'guides'; project: string } | { kind: 'past' } | { kind: 'settings' } | { kind: 'phone' } | { kind: 'guide' };
 
 export function App() {
   const state = useStore();
@@ -124,7 +125,7 @@ export function App() {
     move({ project, agent, campus: !campus });
   }, [move]);
   const release = useCallback(() => {
-    if (!pinned.current || now.current.talk || draftOf('dock')) return;
+    if (!pinned.current || now.current.talk || begun('dock')) return;
     pinned.current = false;
     setTo(null);
   }, []);
@@ -133,7 +134,7 @@ export function App() {
   const travel = useCallback((name: string | null, instead = false) => {
     if (name === now.current.project) return;
     if (name !== null) localStorage.setItem('acc-project', name);
-    if (!now.current.talk && !draftOf('dock')) setTo((t) => (t && chatScope(t) !== null ? null : t));
+    if (!now.current.talk && !begun('dock')) setTo((t) => (t && chatScope(t) !== null ? null : t));
     else if (!chosen.current) { pinned.current = true; setTo(usually.current); }
     move({ project: name, agent: now.current.agent }, instead);
   }, [move]);
@@ -152,6 +153,7 @@ export function App() {
     then: (ends) => setSheet({ kind: 'then', ...ends }),
     lead: (o) => setSheet({ kind: 'lead', ...(now.current.project ? { directs: storedProject(now.current.project) } : {}), ...o }),
     task: (of) => setSheet({ kind: 'task', ...of }),
+    guides: (project) => setSheet({ kind: 'guides', project }),
     project: (name) => setSheet({ kind: 'project', ...(name ? { name } : {}) }),
   }), [open, go, choice]);
   const { blocking, results } = sortInbox([...state.inbox.values()]), waiting = blocking.length;
@@ -229,6 +231,7 @@ export function App() {
               {campus ? icons.grid : icons.map}<span>{campus ? 'Dashboard' : 'Game Visualisation'}</span>
             </button>}
             <More choices={[
+              ...(state.supportsGuides ? [{ label: 'Instructions for agents', icon: icons.guide, disabled: away, run: () => acts.guides(scope) }] : []),
               { label: 'Past conversations', icon: icons.past, disabled: away, run: () => setSheet({ kind: 'past' }) },
               ...(here ? [{ label: 'Open on a phone', icon: icons.phone, disabled: away, run: () => setSheet({ kind: 'phone' }) }] : []),
               { label: 'Settings', icon: icons.settings, disabled: away, run: () => setSheet({ kind: 'settings' }) },
@@ -237,7 +240,7 @@ export function App() {
             <button className="primary" aria-label="New agent" disabled={away} onClick={() => acts.launch()}>{icons.plus}<span>New agent</span></button>
           </header>
           {state.link === 'offline' && <p className="banner" role="alert">{here ? <>Not connected to the background process. What you see may be out of date. Trying again; if it was stopped, run <code>npm start</code>.</> : 'Not connected to your Mac. Trying again. It has to be awake, and this device on the same network or, like the Mac, connected to Tailscale.'}</p>}
-          {state.startsSubtasks === false && !state.older && !away && <p className="banner calm" role="status">There is a new version. Subtasks can be seen and started once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>.</p>}
+          {state.startsSubtasks === false && !state.older && !away && <p className="banner calm" role="status">There is a new version. The board of agents by task comes with it once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>.</p>}
           {state.older && !away && <p className="banner calm" role="status">There is a new version. Agents can be planned once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>. Everything else works as before.</p>}
           <main inert={state.link === 'offline'}>
             {side && (
@@ -266,6 +269,7 @@ export function App() {
           {sheet?.kind === 'task' && <TaskSheet project={sheet.project} name={sheet.name ?? ''} onCreated={sheet.onCreated} onClose={done} />}
           {sheet?.kind === 'lead' && <LeadSheet directs={sheet.directs ?? ''} prompt={sheet.prompt ?? ''} desk={sheet.desk} onClose={done} />}
           {sheet?.kind === 'project' && <NewProject {...(sheet.name ? { name: sheet.name } : {})} onClose={done} />}
+          {sheet?.kind === 'guides' && <GuidesSheet project={sheet.project} onClose={done} />}
           {sheet?.kind === 'past' && <PastConversations onClose={done} />}
           {sheet?.kind === 'settings' && <SettingsSheet onClose={done} />}
           {sheet?.kind === 'phone' && <PhoneSheet onClose={done} />}

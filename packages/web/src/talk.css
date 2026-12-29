@@ -1,0 +1,157 @@
+/* Talking to agents: who answers, how much it thinks, files, large fields, and the files with instructions. */
+
+/* --- who answers, above the text --- */
+.lists { flex-wrap: wrap; }
+.composer .lists select { field-sizing: content; height: 30px; padding-block: 0; border-radius: 10px; font-size: 13px; }
+.composer .row .why { flex: 1 1 0; min-width: 0; }
+.dock-row.choices { align-items: center; padding: 7px 7px 0; }
+.dock-row.choices + .dock-row { padding-top: 3px; }
+.dock-row.choices :is(.to, .engine-now) { height: 30px; min-height: 0; }
+.dock-row.choices .engine { flex: 0 1 auto; min-width: 0; }
+.dock-row.choices .engine-now { max-width: 100%; min-width: 0; }
+.dock-row.choices .fold { width: 30px; height: 30px; min-height: 0; }
+.engine-effort { flex: 0 1 auto; min-width: 0; width: auto; field-sizing: content; height: 30px; padding-block: 0; border: 0; background-color: transparent; color: var(--muted); font-size: 13px; font-weight: 450; text-overflow: ellipsis; }
+.engine-effort:hover { background-color: var(--fill); }
+.engine-effort:has(option:not(:first-child):checked) { color: var(--text); background-color: var(--fill); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
+/* Two choices that belong together. */
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: start; }
+
+/* --- the same agent with an empty context --- */
+.lists .erase { margin-left: auto; width: 30px; height: 30px; min-height: 0; }
+.conversation .cut { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 6px; margin: 12px 0; color: var(--muted); font-size: 13px; text-align: center; }
+.conversation .cut::before, .conversation .cut::after { content: ''; flex: 1 1 24px; min-width: 24px; height: 1px; background: var(--line); }
+.details .confirm { margin-top: 14px; }
+.conversation .cut strong { font-weight: 550; color: var(--text); }
+
+/* --- a field for a long text --- */
+.big { display: grid; gap: 6px; font-weight: 500; }
+.long { position: relative; display: block; }
+.long textarea { padding-right: 40px !important; }
+.long .enlarge { position: absolute; top: 5px; right: 5px; width: 28px; height: 28px; min-height: 0; color: var(--muted); }
+.long .enlarge:hover { color: var(--text); }
+.long .stretch { position: absolute; left: 0; right: 0; bottom: -7px; height: 14px; cursor: ns-resize; touch-action: none; }
+.long.up .stretch { bottom: auto; top: -7px; }
+.long .stretch::after { content: ''; position: absolute; left: 50%; top: 5px; width: 36px; height: 4px; margin-left: -18px; border-radius: 4px; background: var(--idle); opacity: .4; transition: opacity .15s, width .2s var(--ease), margin .2s var(--ease); }
+.long .stretch:is(:hover, :focus-visible, :active)::after { opacity: 1; width: 56px; margin-left: -28px; }
+.long .stretch:focus-visible { outline: none; }
+dialog:has(.long.large) { width: min(980px, calc(100vw - 32px)); }
+
+/* --- files that go with a prompt, and images --- */
+.files, .message .files { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin-bottom: 0; padding: 0; list-style: none; }
+.files:first-child, :not(.message) > .files { margin-top: 0; }
+.files > li { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: min(260px, 100%); margin: 0 !important; padding: 4px; border-radius: 12px; background: var(--fill); font-size: 13px; }
+.files .kind, .files .picture { flex: none; width: 36px; height: 36px; border-radius: 9px; }
+.files .kind { display: grid; place-items: center; color: var(--muted); background: var(--surface); }
+.files .about { display: grid; gap: 3px; min-width: 0; padding-right: 2px; }
+.files .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files small { color: var(--fail-text); font-size: 12px; line-height: 1.3; }
+.files progress { width: 90px; height: 4px; appearance: none; border: 0; border-radius: 4px; overflow: hidden; background: var(--fill-strong); }
+.files progress::-webkit-progress-bar { background: transparent; }
+.files progress::-webkit-progress-value { background: var(--accent); }
+.files .icon { flex: none; width: 26px; height: 26px; min-height: 0; color: var(--muted); }
+.files .icon svg { width: 14px; height: 14px; }
+.files > .bad { max-width: 100%; background: var(--fail-tint); }
+.files.given > li { padding-right: 10px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.dock > .files { padding: 9px 12px 0; }
+
+.composer .attach { flex: none; width: 32px; height: 32px; min-height: 0; margin: 0 auto 0 -6px; color: var(--muted); }
+.dock .attach { flex: none; width: 34px; height: 34px; min-height: 0; color: var(--muted); }
+.attach:is(:hover, [aria-expanded=true]) { color: var(--text); }
+.attach.wide { justify-self: start; margin-top: -6px; padding: 5px 12px 5px 8px; font-size: 13px; }
+.attach-more { display: grid; gap: 8px; min-width: 0; padding: 8px; border-radius: 14px; background: var(--sunken); }
+.dock > .attach-more { margin: 9px 9px 0; }
+.attach-more .row { flex-wrap: nowrap; justify-content: flex-start; gap: 6px; }
+.attach-more .row > button:not(.icon) { min-width: 0; padding: 5px 12px 5px 8px; font-size: 13px; }
+.attach-more .icon { width: 28px; height: 28px; min-height: 0; }
+.attach-more input[type=text] { flex: 1; min-width: 0; font-weight: 400; }
+.attach-more .found { margin: 0; padding: 0; list-style: none; }
+.attach-more .found button { display: flex; gap: 8px; align-items: baseline; justify-content: flex-start; width: 100%; padding: 5px 10px; background: none; border-radius: 8px; font-size: 13px; font-weight: 450; text-align: left; }
+.attach-more .found button:is(:hover, :focus-visible) { background: var(--fill); }
+.attach-more .found span { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-more .found small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+
+/* A file is held over it. */
+/* Without weight, so that what has a place of its own keeps it. */
+:where(.dropping:not(dialog)) { position: relative; }
+.dropping::after { content: 'Drop to add'; position: absolute; inset: 6px; z-index: 30; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--surface) 82%, transparent); color: var(--accent); font-size: 15px; font-weight: 600; pointer-events: none; }
+
+.picture { display: grid; place-items: center; padding: 0; min-height: 0; overflow: hidden; border-radius: 12px; background: var(--fill); color: var(--muted); cursor: zoom-in; }
+.picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.picture.gone { cursor: default; }
+.pictures { display: flex; flex-wrap: wrap; gap: 8px; }
+/* As high from the start as with the image in it, so that nothing moves when it comes. */
+.pictures .picture { height: 132px; min-width: 132px; max-width: min(300px, 100%); box-shadow: inset 0 0 0 1px var(--line); }
+.pictures .picture img { width: auto; max-width: 100%; object-fit: contain; }
+.tool .pictures { margin: 8px 0 8px 14px; }
+.large-picture { width: fit-content; max-width: calc(100vw - 40px); max-height: calc(100vh - 40px); }
+.large-picture[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.large-picture > .row { gap: 8px; padding: 10px 10px 10px 18px; font-size: 14px; }
+.large-picture strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.large-picture .view { min-height: 0; overflow: auto; padding: 0 10px 10px; text-align: center; }
+.large-picture .view img { max-width: 100%; max-height: calc(100vh - 120px); border-radius: 12px; vertical-align: top; }
+.large-picture .view.whole img { max-width: none; max-height: none; border-radius: 0; }
+
+/* --- the files with instructions --- */
+dialog:has(.guides) { width: min(1000px, calc(100vw - 32px)); }
+.guides { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 22px; align-items: start; }
+.guides .which { display: grid; gap: 14px; min-width: 0; }
+.guides h3 { margin: 0 0 4px 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.guides .which ul { margin: 0; padding: 0; list-style: none; }
+.guides .which li button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 12px; background: none; text-align: left; }
+.guides .which li button > span:first-child { display: grid; min-width: 0; font-size: 13px; font-weight: 400; }
+.guides .which strong { font-weight: 600; font-size: 14px; }
+.guides .which small { color: var(--muted); }
+.guides .which .draft { color: var(--need-text); }
+.guides .which li button:hover { background: var(--sunken); }
+.guides .which li button[aria-current=true] { background: var(--fill); }
+.guides .by { display: flex; flex: none; gap: 3px; }
+.guides .edit { gap: 12px; min-width: 0; }
+.guides .about { display: grid; gap: 4px; }
+.guides .path { display: flex; align-items: center; gap: 4px; min-width: 0; font-family: var(--mono); font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.guides .path svg { flex: none; }
+.guides .long textarea { font-family: var(--mono); font-size: 13px; line-height: 1.55; tab-size: 4; min-height: 220px; }
+.guides .none { display: grid; justify-items: start; gap: 10px; padding: 26px; border-radius: 16px; background: var(--sunken); }
+.guides .confirm { min-width: 0; }
+.guides .confirm .code { max-height: 220px; overflow: auto; margin: 10px 0; }
+.guides .sent { display: inline-flex; align-items: center; gap: 4px; margin-right: auto; color: var(--good-text); }
+
+@media (max-width: 760px) {
+  .composer .lists { flex-wrap: nowrap; }
+  .composer .lists select { height: 36px; flex: 0 1 auto; min-width: 0; max-width: 45%; padding: 0 4px 0 10px; font-size: 16px; }
+  .composer .lists select:first-child:not(:last-child) { flex: 1 1 0; max-width: none; }
+  .composer .row .why { flex: none; }
+  .lists .erase { display: none; } /* under Details, and /clear */
+  .dock-row.choices :is(.to, .engine-now, .engine-effort) { height: 36px; }
+  .dock-row.choices { gap: 4px; }
+  .dock-row.choices .to { flex: 0 3 auto; min-width: 84px; max-width: 45%; }
+  .dock-row.choices .engine { flex: 0 0 auto; }
+  .dock-row.choices .engine-now { padding-inline: 6px; }
+  .dock-row.choices .engine-now > svg:last-child { display: none; }
+  .engine-effort { flex: 0 0 auto; max-width: 40%; font-size: 16px; appearance: none; padding-inline: 5px; background-image: none; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  /* The button, the field and Send in one row; what was added above them. */
+  .composer { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .composer > textarea { grid-column: 2; order: 2; }
+  .composer .attach { order: 1; margin: 0 -4px 0 0; }
+  .composer .row > .primary { order: 3; }
+  .composer .row > .why { order: 4; }
+  .composer > .problem { order: 5; }
+  .composer.first > .long { grid-column: 1 / -1; }
+  .composer.first .row > .primary { grid-column: 2 / -1; }
+  .composer.first .row > .why { order: 0; }
+  .composer .attach-more .row { display: flex; }
+  .composer .attach, .dock .attach { width: 40px; height: 40px; }
+  .files .icon { width: 36px; height: 36px; }
+  .files > li { max-width: 100%; }
+  .attach-more .row > button:not(.icon) { min-height: 40px; }
+  .attach-more input[type=text] { font-size: 16px; }
+  .attach-more .found button { min-height: 40px; align-items: center; }
+  .large-picture { max-width: 100vw; max-height: 100dvh; border-radius: 0; width: 100vw; height: 100dvh; }
+  .long .enlarge { top: 2px; right: 2px; width: 38px; height: 38px; }
+  .long textarea { padding-right: 42px !important; }
+  dialog:has(.guides), dialog:has(.long.large) { width: 100vw; }
+  .guides { grid-template-columns: minmax(0, 1fr); }
+  .guides .edit { scroll-margin-top: 14px; }
+  .guides .which li button { min-height: 44px; }
+  .guides .long textarea { font-size: 16px; }
+}
