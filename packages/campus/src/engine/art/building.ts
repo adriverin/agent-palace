@@ -76,26 +76,26 @@ export function drawBuildings(sheet: Sheet) {
 
   // The tops of walls. Bits: 1 above, 2 right, 4 below, 8 left, and 16 to 128 the corners clockwise from the
   // top right, which only matter where both sides next to them are walls too.
-  for (const m of capCases) sheet.add(`cap${m}`, draw(T, T, (p) => p.fill((x, y) => {
+  for (const m of capCases) sheet.tile(`cap${m}`, draw(T, T, (p) => p.fill((x, y) => {
     const low = m & 4 ? T : capDeep;
     if (y >= low) return null;
     const open = (bit: number, d: number) => (m & bit ? 99 : d), corner = (bit: number, dx: number, dy: number) => (m & bit ? 99 : Math.max(dx, dy));
     const d = Math.min(open(1, y), open(2, 15 - x), open(4, low - 1 - y), open(8, x), corner(16, 15 - x, y), corner(32, 15 - x, 15 - y), corner(64, x, 15 - y), corner(128, x, y));
     return d === 0 ? 0x6b6273 : d === 1 ? 0xffffff : d === 2 ? 0xf1ede6 : 0xe2dcd2;
-  })), 0, wallUp);
+  })));
   const faceHigh = T + wallUp - capDeep;
   // Wallpaper, in the hue of the room.
-  for (let v = 0; v < 3; v++) sheet.add(`paper${v}`, draw(T, faceHigh, (p) => p.fill((x, y) => {
+  for (let v = 0; v < 3; v++) sheet.tile(`paper${v}`, draw(T, faceHigh, (p) => p.fill((x, y) => {
     if (y === 0) return 0x8d8495;
     if (y > faceHigh - 3) return y === faceHigh - 2 ? 0xffffff : 0x9d93a0;
     if (y === faceHigh - 7) return 0xc9c0c4;
     if (y > faceHigh - 7) return x % 8 === 7 ? 0xcdc4c6 : 0xe4dcdc;
     return v === 0 ? (x % 8 < 4 ? 0xf6f0ea : 0xe9e1dc) : v === 1 ? ((x % 8 === 3 && y % 5 === 2) || (x % 8 === 7 && y % 5 === 4) ? 0xd9cfcd : 0xf3ece6) : y % 4 === 0 ? 0xe3dbd6 : 0xf3ece6;
-  })), 0, 0);
+  })));
 
   // The outer wall as one sees it from the street.
   for (const [name, s] of Object.entries(styles)) {
-    sheet.add(`low-${name}`, draw(T, faceHigh, (p) => p.fill((x, y) => (y === 0 ? shade(s.front(x, 9), -0.5) : y === faceHigh - 1 ? shade(s.front(x, 25), -0.4) : s.front(x, y + frontHigh - faceHigh)))), 0, 0);
+    sheet.tile(`low-${name}`, draw(T, faceHigh, (p) => p.fill((x, y) => (y === 0 ? shade(s.front(x, 9), -0.5) : y === faceHigh - 1 ? shade(s.front(x, 25), -0.4) : s.front(x, y + frontHigh - faceHigh)))));
   }
 
   // Over the way in, in the hue of the building.
