@@ -7,6 +7,7 @@ import type { Engine, Level, Target, Viewpoint, Where } from '@acc/campus/engine
 import type { Scene } from '@acc/campus/scene';
 import { castle, theMap, townId, type Rect, type World } from '@acc/campus/world';
 import { Code, IconButton, Problem, useAction, useActs, useMedia } from './bits.tsx';
+import { command } from './connection.ts';
 import { details, directory, find, isOpen, kindFor, nearestTown, nextOf, projectIn, type Result } from './campus-lookup.ts';
 import { HoverCard } from './campus-cards.tsx';
 import { KeysAndSigns } from './guide.tsx';
@@ -48,10 +49,10 @@ function Search({ frame, here, needs, go, open, close }: { frame: Frame; /** The
         onChange={(e) => { setQuery(e.target.value); setAt(0); }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || !current) return;
-          if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); if (e.metaKey) open(current.target); else choose(current, e.shiftKey); }
+          if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); if (e.metaKey || e.ctrlKey) open(current.target); else choose(current, e.shiftKey); }
           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setAt((index + (e.key === 'ArrowUp' ? -1 : 1) + shown.length) % shown.length); }
         }} />
-      <p className="row why"><span role="status">{found.length ? `${found.length} found` : needs && !query ? 'Nothing waits for you.' : 'Nothing found.'}</span><span className="spring" /><span><kbd>↵</kbd> Jump</span><span><kbd>⇧↵</kbd> Walk</span><span><kbd>⌘↵</kbd> Open</span></p>
+      <p className="row why"><span role="status">{found.length ? `${found.length} found` : needs && !query ? 'Nothing waits for you.' : 'Nothing found.'}</span><span className="spring" /><span><kbd>↵</kbd> Jump</span><span><kbd>⇧↵</kbd> Walk</span><span><kbd>{command}↵</kbd> Open</span></p>
       <ul ref={list} className="destinations" id="destinations">
         {shown.map((r, i) => {
           const { target, name, who, path, away } = r;

@@ -43,19 +43,22 @@ export function claudeEnv(configDir?: string): Record<string, string> {
   return { ...env, ...(configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}) };
 }
 
+/** Which of these processes have a terminal, by what `ps` says: `ttys003` on macOS, `pts/3` or `tty1` on Linux, `??` or `?` for none. */
+export const inTerminal = (ps: string) => new Set([...ps.matchAll(/(\d+)[ \t]+(?:ttys?\d+|pts\/\d+)/g)].map((m) => Number(m[1])));
+
 export function claudeCli(env: Record<string, string>): ClaudeCli {
   const options = { env, timeout: 15_000, maxBuffer: 256 * 1024 * 1024 };
   const read = async (...args: string[]) => JSON.parse((await run(process.execPath, [path.join(import.meta.dirname, 'read.ts'), ...args], options)).stdout);
   return {
-    binary: async () => (await run('which', ['claude'], options)).stdout.trim(),
+    binary: async () => (await run('/bin/sh', ['-c', 'command -v claude'], options)).stdout.trim(),
     version: async () => /\d+\.\d+\.\d+/.exec((await run('claude', ['--version'], options)).stdout)?.[0] ?? 'unknown',
     agents: async () => {
       const all = (JSON.parse((await run('claude', ['agents', '--json'], options)).stdout) as Partial<LiveAgent>[]).filter((a): a is LiveAgent => !!a.sessionId && !!a.cwd);
       const pids = all.flatMap((a) => a.pid ?? []);
       // Fails if one of them has just ended; the output is still good.
       const ps = pids.length ? await run('ps', ['-o', 'pid=,tty=', '-p', pids.join()], options).catch((e) => ({ stdout: String(e.stdout ?? '') })) : { stdout: '' };
-      const inTerminal = new Set([...ps.stdout.matchAll(/(\d+)\s+ttys?\d+/g)].map((m) => Number(m[1])));
-      return all.map((a) => ({ ...a, terminal: inTerminal.has(a.pid ?? 0) }));
+      const shown = inTerminal(ps.stdout);
+      return all.map((a) => ({ ...a, terminal: shown.has(a.pid ?? 0) }));
     },
     end: async (pid) => {
       const gone = () => {

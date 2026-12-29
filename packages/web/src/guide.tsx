@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { here } from './connection.ts';
+import { command, here } from './connection.ts';
 import { Dialog } from './dialogs.tsx';
 import { Bubble, Hub, icons, Kind, Sign } from './icons.tsx';
 import type { Kind as State } from './model.ts';
@@ -21,8 +21,8 @@ export function KeysAndSigns({ campus, onClose }: { campus: boolean; onClose: ()
           <Key keys={['1 – 4']}>Zoom: map to desk</Key>
           <Key keys={['G']}>Campus or cards</Key>
         </>}
-        <Key keys={['⌘K']}>Write a message</Key>
-        <Key keys={['⌘B']}>Side column</Key>
+        <Key keys={[`${command}K`]}>Write a message</Key>
+        <Key keys={[`${command}B`]}>Side column</Key>
         <Key keys={['⇧↩']}>New line</Key>
         <Key keys={['Esc']}>Close</Key>
       </ul>}
@@ -42,7 +42,7 @@ export function Guide({ campus, onClose }: { campus: boolean; onClose: () => voi
     <Dialog title="How it works" onClose={onClose}>
       <div className="guide">
         <ul className="points-list">
-          <Point icon={icons.folder} title="Projects">are folders on your Mac. Each has its own tasks and agents.</Point>
+          <Point icon={icons.folder} title="Projects">are folders on your computer. Each has its own tasks and agents.</Point>
           <Point icon={icons.frame} title="Tasks">are shared goals. Agents without one are in “General”.</Point>
           <Point icon={icons.play} title="Agents">work on one thing each, and have a code such as UTG-02 to name them by. Only you mark them as done.</Point>
           <Point icon={icons.check} title="Notifications">list what waits for you. Agents ask for the same permissions as in their own app; change that under Details.</Point>

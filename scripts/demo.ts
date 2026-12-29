@@ -1,7 +1,7 @@
 // The interface with scripted agents: no provider, no plan usage, nothing saved.
 // Prompts that do something: `run <command>`, `edit <file>`, `choose`, `ask`,
 // `hang`, `fail`, `plan <a> | <b>` and `say <text>`.
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -13,6 +13,7 @@ import { guides as claudeGuides } from '../packages/adapter-claude/src/guides.ts
 import { guides as codexGuides } from '../packages/adapter-codex/src/guides.ts';
 import { FakeAdapter, FakeProvider } from '@acc/core/testing';
 import { Client, Hub, serve, Store, type ServerOptions } from '@acc/daemon';
+import { hasDesktop, openPage } from '../packages/daemon/src/system.ts';
 
 const report = `The refund total was wrong because of rounding.
 
@@ -225,7 +226,7 @@ if (import.meta.main) {
   await fill(demo, folder);
   if (process.argv.includes('--many')) await many(demo, folder);
   const { url } = await (await demo.client()).call('login_link');
-  if (process.argv.includes('--open')) execFile('open', [url]);
+  if (process.argv.includes('--open') && hasDesktop()) void openPage(url);
   console.log(`Demo with scripted agents. Nothing is saved. Stop it with Ctrl+C.\n${url}`);
   process.on('SIGINT', () => (fs.rmSync(folder, { recursive: true, force: true }), process.exit(0)));
 }

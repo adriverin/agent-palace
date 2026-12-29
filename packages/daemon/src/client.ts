@@ -34,7 +34,7 @@ export class Client {
     return c;
   }
   /** Connects to the daemon that uses the current app folder. */
-  static local(home = appHome()): Promise<Client> {
+  static async local(home = appHome()): Promise<Client> {
     const read = (f: string) => fs.readFileSync(path.join(home, f), 'utf8').trim();
     return Client.connect({ port: JSON.parse(read('daemon.json')).port, token: read('token') });
   }

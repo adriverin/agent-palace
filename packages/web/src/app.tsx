@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { rememberPlace, usePlace } from './address.ts';
 import { ActsContext, Clock, IconButton, useMedia, useStore, type Acts, type Where } from './bits.tsx';
 import type { CampusProps, Turn } from './campus.tsx';
-import { connection, here } from './connection.ts';
+import { command, connection, here } from './connection.ts';
 import { LeadSheet, PastConversations, SettingsSheet, TaskSheet, wantsNotice } from './dialogs.tsx';
 import { Dock } from './dock.tsx';
 import { Door } from './door.tsx';
@@ -171,8 +171,8 @@ export function App() {
       if (e.key === 'Escape' && now.current.talk) return setTalk(false);
       if (e.key === 'Escape' && now.current.agent) open(null);
       if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); setFocus((n) => n + 1); }
-      // Not with Ctrl, which moves the cursor in a text on a Mac.
-      if (e.key.toLowerCase() === 'b' && e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); setShut((s) => !s); }
+      // Not with Ctrl on a Mac, where it moves the cursor in a text.
+      if (e.key.toLowerCase() === 'b' && (command === '⌘' ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) { e.preventDefault(); setShut((s) => !s); }
     };
     addEventListener('keydown', keys);
     return () => removeEventListener('keydown', keys);
@@ -223,7 +223,7 @@ export function App() {
       <ActsContext value={acts}>
         <div ref={app} className={`app ${campus ? 'on-campus' : ''} ${opened ? 'with-panel' : ''} ${side && !over ? '' : 'wide'} ${over ? 'over' : ''} ${width.set ? 'sized' : ''}`}>
           <header className="topbar">
-            {!small && <IconButton className={shut && waiting ? 'waits' : ''} label={shut ? `Show projects and notifications${waiting ? `, ${waiting} waiting for you` : ''}` : 'Hide projects and notifications'} title={`${shut ? 'Show' : 'Hide'} column (⌘B)`} aria-expanded={!shut} onClick={() => setShut(!shut)}>{icons.side}{shut && waiting > 0 && <span className="badge-count">{waiting}</span>}</IconButton>}
+            {!small && <IconButton className={shut && waiting ? 'waits' : ''} label={shut ? `Show projects and notifications${waiting ? `, ${waiting} waiting for you` : ''}` : 'Hide projects and notifications'} title={`${shut ? 'Show' : 'Hide'} column (${command}B)`} aria-expanded={!shut} onClick={() => setShut(!shut)}>{icons.side}{shut && waiting > 0 && <span className="badge-count">{waiting}</span>}</IconButton>}
             <h1 title="Control Centre"><Hub size={24} /><span className="hidden">Control Centre</span></h1>
             <ProjectTitle project={project} drops={!side} count={small} />
             {small ? <span className="spring" /> : <div className="bar-slot" ref={setBar} inert={state.link === 'offline'} />}
@@ -239,7 +239,7 @@ export function App() {
             ]} />
             <button className="primary" aria-label="New agent" disabled={away} onClick={() => acts.launch()}>{icons.plus}<span>New agent</span></button>
           </header>
-          {state.link === 'offline' && <p className="banner" role="alert">{here ? <>Not connected, so this may be out of date. Trying again. If it was stopped, run <code>npm start</code>.</> : 'Not connected to your Mac. Trying again. It has to be awake, and both on the same network or Tailscale.'}</p>}
+          {state.link === 'offline' && <p className="banner" role="alert">{here ? <>Not connected, so this may be out of date. Trying again. If it was stopped, run <code>npm start</code>.</> : 'Not connected to your computer. Trying again. It has to be awake, and both on the same network or Tailscale.'}</p>}
           {state.startsSubtasks === false && !state.older && !away && <p className="banner calm" role="status">New version: restart Control Centre to use the board. Press Ctrl+C where it runs, then run <code>npm start</code>.</p>}
           {state.older && !away && <p className="banner calm" role="status">New version: restart Control Centre to plan agents. Press Ctrl+C where it runs, then run <code>npm start</code>.</p>}
           <main inert={state.link === 'offline'}>

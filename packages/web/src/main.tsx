@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app.tsx';
-import { connection } from './connection.ts';
+import { command, connection } from './connection.ts';
 import './style.css';
 import './tasks.css';
 import './standing.css';
@@ -19,7 +19,7 @@ export { Avatar, icons, Kind, Sign } from './icons.tsx';
 export { KeysAndSigns } from './guide.tsx';
 export { Entry } from './inbox.tsx';
 export { meant } from './request.tsx';
-export { connection };
+export { command, connection };
 export { Dialog } from './dialogs.tsx';
 export { ModelField } from './models.tsx';
 export { FolderInput } from './new-project.tsx';

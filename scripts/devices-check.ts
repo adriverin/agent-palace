@@ -41,7 +41,7 @@ try {
     await lost.goto(`http://127.0.0.1:${port}/`);
     await until('the question', () => asked.length === 1);
     answer(null);
-    await seen(lost.getByText('your Mac could not ask you', { exact: false }));
+    await seen(lost.getByText('open the link that it shows in this browser', { exact: false }));
     await shot(lost, 'devices-1-cannot');
   });
   await check('another browser: refused, it sees nothing and cannot ask again and again', async () => {
@@ -266,10 +266,10 @@ try {
   await check('phone: it comes back by itself when the network was off for a moment', async () => {
     const mac = await demo.client();
     await mac.call('network', { on: false });
-    await seen(p.getByText('Not connected to your Mac.', { exact: false }));
+    await seen(p.getByText('Not connected to your computer.', { exact: false }));
     await shot(p, 'devices-11-offline');
     await mac.call('network', { on: true });
-    await p.getByText('Not connected to your Mac.', { exact: false }).waitFor({ state: 'hidden', timeout: 12_000 });
+    await p.getByText('Not connected to your computer.', { exact: false }).waitFor({ state: 'hidden', timeout: 12_000 });
   });
   await check('phone: removed on the Mac, it is out at once and stays out', async () => {
     await d.more('Open on phone');

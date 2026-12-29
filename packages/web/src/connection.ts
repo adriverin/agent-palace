@@ -60,6 +60,9 @@ export interface State {
   supportsFiles?: boolean;
   /** The files with instructions can be edited. */
   supportsGuides?: boolean;
+  /** A window of the system can open to choose them in. Only on macOS, and not from a phone. */
+  choosesFolders?: boolean;
+  choosesFiles?: boolean;
   devices: Device[];
   /** While this browser is not let in: the number that the Mac shows in its question, or why it was not let in. */
   door: { number?: string; said?: 'refused' | 'busy' | 'cannot' | 'code' };
@@ -76,6 +79,8 @@ export class CallError extends Error {
 const tokenKey = 'acc-token', deviceKey = 'acc-device';
 /** On the Mac itself, or on a device that came in over the network. */
 export const here = ['127.0.0.1', 'localhost'].includes(location.hostname);
+/** What goes before a letter in a shortcut on this keyboard. */
+export const command = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘' : 'Ctrl+';
 /** The server does not know this device, or no longer. */
 const unknown = 4401;
 
@@ -117,6 +122,8 @@ export class Connection {
     const [, what, code = ''] = /^#(login|pair)=(.+)$/.exec(location.hash) ?? [];
     if (what) history.replaceState(null, '', '/');
     if (!location.hash) returnToLast();
+    // A link pasted into the address of a page that is open already does not load it again.
+    addEventListener('hashchange', () => { if (/^#(login|pair)=/.test(location.hash)) location.reload(); });
     if (what === 'login') {
       const r = await fetch('/login', { method: 'POST', body: JSON.stringify({ code }) }).catch(() => null);
       if (r?.ok) localStorage.setItem(tokenKey, (await r.json()).token);
@@ -217,7 +224,7 @@ export class Connection {
       sessions: new Map(s.sessions.map((i: Item) => [i.session.key, i])), inbox: new Map(s.inbox.map((i: InboxItem) => [i.key, i])),
       layout: new Map(s.layout.map((p: Position) => [p.key, p])), links: s.links, planned: new Map((s.planned ?? []).map((p: Planned) => [p.key, p])),
       boards: new Map(s.boards.map((b: Board) => [b.path, b])), boardTasks: new Map(Object.entries(s.boardTasks)),
-      briefs: new Map(Object.entries(s.briefs)), settings: s.settings, cardProblem: s.cardProblem ?? '', tasks: s.tasks, projects: s.projects ?? [], supportsProjects: !!s.projects, supportsHistory: !!s.supportsHistory, supportsFiles: !!s.supportsFiles, supportsGuides: !!s.supportsGuides, devices: s.devices,
+      briefs: new Map(Object.entries(s.briefs)), settings: s.settings, cardProblem: s.cardProblem ?? '', tasks: s.tasks, projects: s.projects ?? [], supportsProjects: !!s.projects, supportsHistory: !!s.supportsHistory, supportsFiles: !!s.supportsFiles, supportsGuides: !!s.supportsGuides, choosesFolders: !!s.choosesFolders, choosesFiles: !!s.choosesFiles, devices: s.devices,
     });
     for (const key of this.watchers.keys()) void this.call('watch', { key });
   }

@@ -16,6 +16,31 @@ export function pictureType(head: Uint8Array): string | null {
   return at(0, 'RIFF') && at(8, 'WEBP') ? 'image/webp' : null;
 }
 
+/** Width and height in pixels, as the file itself says. Null if it does not, or if it is cut off. */
+export function pictureSides(file: Uint8Array): [width: number, height: number] | null {
+  const b = new DataView(file.buffer, file.byteOffset, file.byteLength), word = (n: number) => String.fromCharCode(...file.subarray(n, n + 4));
+  try {
+    switch (pictureType(file)) {
+      case 'image/png': return [b.getUint32(16), b.getUint32(20)];
+      case 'image/gif': return [b.getUint16(6, true), b.getUint16(8, true)];
+      case 'image/webp': {
+        if (word(12) === 'VP8X') return [(b.getUint32(24, true) & 0xffffff) + 1, (b.getUint32(26, true) >>> 8) + 1];
+        if (word(12) === 'VP8L') { const x = b.getUint32(21, true); return [(x & 0x3fff) + 1, ((x >>> 14) & 0x3fff) + 1]; }
+        return word(12) === 'VP8 ' ? [b.getUint16(26, true) & 0x3fff, b.getUint16(28, true) & 0x3fff] : null;
+      }
+      case 'image/jpeg':
+        // One part after the other, each with its length, up to the one about the picture.
+        for (let at = 2; b.getUint8(at) === 0xff;) {
+          const kind = b.getUint8(at + 1);
+          if (kind === 0xff) { at++; continue; }
+          if (kind >= 0xc0 && kind <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(kind)) return [b.getUint16(at + 7), b.getUint16(at + 5)];
+          at += 2 + b.getUint16(at + 2);
+        }
+    }
+  } catch { /* cut off */ }
+  return null;
+}
+
 /** From what a provider keeps, in base64 or as a `data:` address. Null if it is no image. */
 export function toPicture(kept: unknown): Picture | null {
   if (typeof kept !== 'string') return null;

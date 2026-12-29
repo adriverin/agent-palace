@@ -203,7 +203,10 @@ export interface ServerOptions {
   port: number;
   token: string;
   web?: string;
-  /** Asks the person at this Mac whether a browser that shows this number may come in. Fails if it cannot ask. */
+  /**
+   * Asks the person at this Mac whether a browser that shows this number may come in. Fails if it cannot ask. Missing on
+   * Linux, where any program can press the buttons of a window: there only a link from the terminal lets a browser in.
+   */
   ask?: (number: string) => Promise<boolean>;
   /** Lets the person at this Mac choose a folder in a window of the system. Null if they chose none. */
   choose?: (start: string, gone: AbortSignal) => Promise<string | null>;
@@ -219,8 +222,8 @@ const pause = 20_000;
  * port, so three checks: the token, the Host header (DNS rebinding) and the Origin
  * header.
  *
- * A browser gets the token by trading in a code that works once, or after a person
- * at this Mac let it in. An agent can reach this port too, so just being here is not
+ * A browser gets the token by trading in a code that works once, or on macOS after a
+ * person at this Mac let it in. An agent can reach this port too, so just being here is not
  * enough: it could give itself permissions. The token is kept in local storage and
  * not in a cookie, because cookies are sent to every port on this machine, including
  * servers that an agent may have started.
@@ -281,6 +284,7 @@ export async function serve(hub: Hub, o: ServerOptions): Promise<Server> {
   let choosing: AbortController | undefined;
   const api: Record<string, Method> = {
     ...common,
+    snapshot: async (p) => ({ ...((await common.snapshot!(p)) as object), choosesFolders: !!o.choose, choosesFiles: !!o.chooseFiles }),
     // Who comes in from the network is decided at this Mac alone.
     network: async (p) => {
       if (typeof p.on !== 'boolean') throw new BadRequest('"on" must be true or false.');

@@ -12,6 +12,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { NotPossible } from '@acc/core';
 import { channel, secret, type Code } from '@acc/core/channel';
 import type { Hub } from './hub.ts';
+import { addresses, localName } from './system.ts';
 import { reply, sendPage, talk, unknownClient, type Method } from './wire.ts';
 
 /** Addresses that only exist inside a home or an office. */
@@ -27,7 +28,7 @@ const mayMeet = (one?: string, other?: string) => [inside, shared].some((net) =>
 const validFor = 10 * 60_000;
 const patience = 10_000;
 
-/** What this Mac is called at home, and in the network that Tailscale makes. In each, a name that stays comes before the numbers. */
+/** What this computer is called at home, and in the network that Tailscale makes. In each, a name that stays comes before the numbers. */
 export interface Names {
   near: string[];
   tailscale: string[];
@@ -59,9 +60,8 @@ const tailscaleNames = () => (said && Date.now() - said.at < goodFor ? said : (s
 
 let called: Promise<string> | undefined;
 async function ownNames(): Promise<Names> {
-  const name = await (called ??= new Promise<string>((r) => execFile('scutil', ['--get', 'LocalHostName'], (e, out) => r(e ? '' : out.trim()))));
-  const all = Object.entries(os.networkInterfaces()).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).flatMap(([, x]) => (x ?? []).filter((a) => a.family === 'IPv4' && !a.internal).map((a) => a.address));
-  return { near: [...(name ? [`${name.toLowerCase()}.local`] : []), ...all.filter((a) => inside.check(a))], tailscale: all.some((a) => shared.check(a)) ? await tailscaleNames() : [] };
+  const name = await (called ??= localName()), all = addresses(os.networkInterfaces());
+  return { near: [...(name ? [name] : []), ...all.filter((a) => inside.check(a))], tailscale: all.some((a) => shared.check(a)) ? await tailscaleNames() : [] };
 }
 /** Whether a request is for this Mac: a web page elsewhere can make its own name lead here. `at`: the address that it came to. */
 export function isFor(host: string | undefined, at: string | undefined, { near, tailscale }: Names, port: number): boolean {
@@ -69,7 +69,7 @@ export function isFor(host: string | undefined, at: string | undefined, { near, 
   return [...near, ...tailscale].some((n) => host?.toLowerCase() === `${n}:${port}`);
 }
 
-/** Keeps this Mac awake while it is plugged in, because nobody reaches it asleep. On battery it may sleep. Ends with this process, however that ends. */
+/** Only for macOS. Keeps this Mac awake while it is plugged in, because nobody reaches it asleep. On battery it may sleep. Ends with this process, however that ends. */
 export function stayAwake(): () => void {
   const p = spawn('caffeinate', ['-s', '-w', String(process.pid)], { stdio: 'ignore' });
   p.on('error', (e) => console.error(`This Mac may fall asleep: ${e.message}`));
@@ -136,7 +136,7 @@ export class Network {
   async invite(): Promise<{ links: string[]; tailscale: string[]; until: number }> {
     if (!this.server) throw new NotPossible('Access from the network is off.');
     const { near, tailscale } = await this.names();
-    if (!near.length && !tailscale.length) throw new NotPossible('This Mac is connected neither to a home or office network nor to Tailscale.');
+    if (!near.length && !tailscale.length) throw new NotPossible('This computer is connected neither to a home or office network nor to Tailscale.');
     const { id, key, until } = (this.invited = { id: secret(4), key: secret(16), until: Date.now() + validFor });
     const links = (names: string[]) => names.map((n) => `http://${n}:${this.port}/#pair=${id}.${key}`);
     return { links: links(near), tailscale: links(tailscale), until };

@@ -12,7 +12,12 @@ export interface Config {
   acp?: AcpAgent[];
 }
 
-export const appHome = () => process.env.ACC_HOME ?? path.join(os.homedir(), 'Library', 'Application Support', 'AgentControlCentre');
+/** Where everything is kept. On Linux by the XDG convention, in which a relative path does not count. */
+export function appHome(env = process.env, mac = process.platform === 'darwin'): string {
+  if (env.ACC_HOME !== undefined) return env.ACC_HOME;
+  if (mac) return path.join(os.homedir(), 'Library', 'Application Support', 'AgentControlCentre');
+  return path.join(path.isAbsolute(env.XDG_DATA_HOME ?? '') ? env.XDG_DATA_HOME! : path.join(os.homedir(), '.local', 'share'), 'agent-control-centre');
+}
 
 /** Creates a private file once and returns its content. */
 function once(file: string, content: () => string): string {

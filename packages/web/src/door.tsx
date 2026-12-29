@@ -23,20 +23,20 @@ export function Door() {
       {!here ? (
         <>
           <p role="status">{door.said === 'code' ? 'This code was used already or is too old.' : 'This device is not connected yet.'}</p>
-          <p>On your Mac, press the dots at the top of Control Centre, then “Open on phone”. Scan the {door.said === 'code' ? 'new ' : ''}code with this device.</p>
+          <p>On your computer, press the dots at the top of Control Centre, then “Open on phone”. Scan the {door.said === 'code' ? 'new ' : ''}code with this device.</p>
           <Paste />
         </>
       ) : door.number ? (
         <>
-          <p>Your Mac asks about this browser. Allow it if it shows this number:</p>
+          <p>Your computer asks about this browser. Allow it if it shows this number:</p>
           <p className="number" aria-live="polite">{door.number}</p>
           <p className="why">The question may be behind this window.</p>
         </>
       ) : door.said === 'cannot' ? (
-        <><p>This browser is not signed in, and your Mac could not ask you. Run this in the folder of Control Centre, with the name of this browser:</p><pre className="code">npm run acc -- open "Google Chrome"</pre></>
+        <><p>This browser is not signed in. Run this in the folder of Control Centre, and open the link that it shows in this browser:</p><pre className="code">npm run acc -- link</pre></>
       ) : (
         <>
-          <p>{door.said === 'refused' ? 'This browser was not let in.' : door.said === 'busy' ? 'Your Mac is asking already, or was just refused. Try again in half a minute.' : 'This browser is not signed in.'}</p>
+          <p>{door.said === 'refused' ? 'This browser was not let in.' : door.said === 'busy' ? 'Your computer is asking already, or was just refused. Try again in half a minute.' : 'This browser is not signed in.'}</p>
           <button className="primary" onClick={() => void connection.askMac()}>Ask again</button>
         </>
       )}

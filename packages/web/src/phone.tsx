@@ -48,7 +48,7 @@ export function PhoneSheet({ onClose }: { onClose: () => void }) {
         <div className="pairing">
           {late ? <div className="qr late"><button onClick={() => void ask()}>New code</button></div> : <Code text={link} />}
           <ol>
-            <li>{far ? 'Turn on Tailscale on the phone, with the account of this Mac.' : 'Connect the phone to the Wi-Fi of this Mac.'}</li>
+            <li>{far ? 'Turn on Tailscale on the phone, with the account of this computer.' : 'Connect the phone to the Wi-Fi of this computer.'}</li>
             <li>Scan the code and open the link.</li>
             <li>Next time, open <strong className="address">{page}</strong></li>
           </ol>
@@ -56,7 +56,7 @@ export function PhoneSheet({ onClose }: { onClose: () => void }) {
             {!late && <button title="For a computer, or the Home Screen of an iPhone" onClick={() => void run(async () => { await navigator.clipboard.writeText(link); setCopied(link); })}>{copied === link ? 'Copied' : 'Copy link'}</button>}
             {numbers.length > 0 && <button onClick={() => setByName(!byName)}>{byName ? 'It does not open' : 'Use the name'}</button>}
           </div>
-          {!byName && <p className="why">This code uses the number of your Mac{far ? '' : ', which can change: then the phone needs a new code'}. Keep the Mac awake, and allow “node” to accept connections if it asks.</p>}
+          {!byName && <p className="why">This code uses the number of your computer{far ? '' : ', which can change: then the phone needs a new code'}. Keep the computer awake, and allow “node” to accept connections if it asks.</p>}
         </div>
       )}
       {devices.length > 0 && (

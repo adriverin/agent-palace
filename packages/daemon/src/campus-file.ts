@@ -182,7 +182,7 @@ export async function exportCampus(hub: Hub, { level, projects: wanted, keepName
   if (secrets) left.unshift(`${some(secrets, 'key, token or password was', 'keys, tokens or passwords were')} masked. Look through the file for others before you share it.`);
   if (unseen) left.push(`${some(unseen, 'character that does', 'characters that do')} not show. An agent would have read ${unseen === 1 ? 'it' : 'them'} all the same.`);
   if (people) left.push(`${some(people, 'name or address of you or this computer was', 'names and addresses of people and this computer were')} masked.`);
-  if (places) left.push(`${some(places, 'folder')} on this Mac ${places === 1 ? 'was' : 'were'} replaced by a name such as {project:shop}.`);
+  if (places) left.push(`${some(places, 'folder')} on this computer ${places === 1 ? 'was' : 'were'} replaced by a name such as {project:shop}.`);
   return { file: tidy(file), left };
 }
 /** Without the marks that say who sent it, and what others passed on: that is with them. */

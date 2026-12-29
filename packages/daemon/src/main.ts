@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AcpAdapter } from '@acc/adapter-acp';
@@ -11,15 +10,16 @@ import { Hub } from './hub.ts';
 import { stayAwake } from './network.ts';
 import { serve } from './server.ts';
 import { Store } from './store.ts';
+import { hasDesktop, linkText, openPage } from './system.ts';
 
 const { home, token, config } = setUp();
 const info = path.join(home, 'daemon.json');
 
-/** Opens the interface, signed in, in the default browser. */
-async function openPage() {
-  const c = await Client.local(home);
-  execFile('open', [(await c.call('login_link')).url]);
+/** Opens the interface, signed in, in the default browser. Where there is none, a link in the terminal does the same. */
+async function signIn() {
+  const c = await Client.local(home), { url } = await c.call('login_link');
   c.close();
+  if (!hasDesktop() || !(await openPage(url))) console.log(`\n${linkText(url)}`);
 }
 const wantsPage = process.argv.includes('--open');
 
@@ -29,7 +29,7 @@ if (fs.existsSync(info)) {
   const other = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json() as Promise<{ app?: string }>).catch(() => null);
   if (other?.app === 'agent-control-centre') {
     if (wantsPage) {
-      await openPage();
+      await signIn();
       process.exit(0);
     }
     console.error(`Already running on port ${port}.`);
@@ -70,4 +70,4 @@ server.ready();
 console.log(`Listening on 127.0.0.1:${server.port}. Data in ${home}`);
 for (const [id, h] of hub.health) console.log(`  ${id}: ${h.ok ? `ok, version ${h.version}` : 'not available'}${h.note ? ` (${h.note})` : ''}`);
 console.log(`Open it in any browser: http://127.0.0.1:${server.port}`);
-if (wantsPage) await openPage();
+if (wantsPage) await signIn();

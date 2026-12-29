@@ -60,7 +60,7 @@ test('a file comes in pieces, is kept privately, and nothing else can be shown o
 
 test('uploads have limits, and one that is not whole is refused', async () => {
   const files = new Files(folder());
-  await assert.rejects(files.put({ name: 'big.zip', size: limits.one + 1, at: 0, data: '' }), /big\.zip has 50 MB\. A file can have 50 MB\. If it lies on this Mac/);
+  await assert.rejects(files.put({ name: 'big.zip', size: limits.one + 1, at: 0, data: '' }), /big\.zip has 50 MB\. A file can have 50 MB\. If it lies on this computer/);
   await assert.rejects(files.put({ name: 'x', at: 0, data: '' }), /not the beginning/);
   const r = await files.put({ name: 'x', size: 10, at: 0, data: Buffer.alloc(4).toString('base64') }) as { id: string; at: number };
   assert.equal(r.at, 4);
@@ -105,6 +105,14 @@ test('a large image is made smaller for the model, and the agent gets the path o
   assert.equal(fs.statSync(file).size, picture(3000, 600).length, 'the file itself stays as it is');
   fs.writeFileSync(path.join(cwd, 'broken.png'), png.subarray(0, 40));
   assert.equal((await files.give('Look', [path.join(cwd, 'broken.png')], cwd)).images.length, 1, 'what cannot be measured goes as it is');
+});
+
+test('on Linux a large image goes by its path alone', { skip: process.platform === 'darwin' }, async () => {
+  const cwd = folder('large'), files = new Files(folder()), wide = path.join(cwd, 'wide.png'), small = path.join(cwd, 'small.png');
+  fs.writeFileSync(wide, picture(3000, 600));
+  fs.writeFileSync(small, picture(2000, 600));
+  const { text, images } = await files.give('Look', [wide, small], cwd);
+  assert.deepEqual([readFiles(text).files, images], [[{ path: wide }, { path: small, seen: true }], [{ path: small, type: 'image/png' }]]);
 });
 
 test('files are found by a part of their name or path', async () => {

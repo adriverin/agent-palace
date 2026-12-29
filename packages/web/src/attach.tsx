@@ -10,8 +10,6 @@ import { Picture } from './pictures.tsx';
 const piece = 512 * 1024;
 const isImage = (name: string) => /\.(png|jpe?g|gif|webp)$/i.test(name);
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
-/** The window of the system opens on the Mac itself, so it is of no use on a phone. */
-const onMac = () => here && /Mac/.test(navigator.userAgent); // only asked once everything is loaded: connection.ts needs drafts.ts, and that needs this file
 
 interface Attached {
   id: number;
@@ -206,7 +204,7 @@ export function AttachButton({ open, onOpen, disabled, wide }: { open: boolean; 
   return <IconButton className="attach" label="Add files" title={about} aria-expanded={open} disabled={!!disabled} onClick={() => onOpen(!open)}>{icons.clip}</IconButton>;
 }
 export function AttachMore({ files, cwd = '', onClose }: { files: Files; cwd?: string; onClose: () => void }) {
-  const input = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null), id = useId(), { run, busy, error } = useAction();
+  const input = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null), id = useId(), { choosesFiles } = useStore(), { run, busy, error } = useAction();
   const [typed, setTyped] = useState(''), [found, setFound] = useState<string[]>([]), folder = cwd.trim().replace(/(.)\/+$/, '$1');
   useEffect(() => {
     let current = true;
@@ -220,15 +218,15 @@ export function AttachMore({ files, cwd = '', onClose }: { files: Files; cwd?: s
   return (
     <div className="attach-more" ref={box} role="group" aria-label="Add files" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <div className="row">
-        <button type="button" title="The agent gets a copy" onClick={() => input.current!.click()}>{icons.clip}{onMac() ? 'Add a copy…' : 'Photos and files…'}</button>
-        {onMac() && <button type="button" disabled={busy} title="The agent works with the file itself" onClick={choose}>{icons.folder}{busy ? 'Choosing' : 'Link files…'}</button>}
+        <button type="button" title="The agent gets a copy" onClick={() => input.current!.click()}>{icons.clip}{here ? 'Add a copy…' : 'Photos and files…'}</button>
+        {choosesFiles && <button type="button" disabled={busy} title="The agent works with the file itself" onClick={choose}>{icons.folder}{busy ? 'Choosing' : 'Link files…'}</button>}
         <span className="spring" />
         <IconButton label="Close adding files" onClick={onClose}>{icons.close}</IconButton>
       </div>
       <input ref={input} type="file" multiple hidden aria-label="Files to add" onChange={(e) => { const list = [...e.target.files!]; e.target.value = ''; if (list.length) { files.add(list); onClose(); } }} />
       <div className="row">
         <label className="hidden" htmlFor={id}>Path of a file</label>
-        <input id={id} type="text" spellCheck={false} autoComplete="off" autoCapitalize="off" placeholder={folder ? `Or a file in ${nameOf(folder)}` : 'Or its path on the Mac'} value={typed} onChange={(e) => setTyped(e.target.value)}
+        <input id={id} type="text" spellCheck={false} autoComplete="off" autoCapitalize="off" placeholder={folder ? `Or a file in ${nameOf(folder)}` : 'Or its path on the computer'} value={typed} onChange={(e) => setTyped(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (typed.trim()) pick(found.length && !found.includes(typed.trim()) ? found[0]! : typed.trim()); } }} />
       </div>
       {found.length > 0 && <ul className="found" aria-label="Files found">{found.map((f) => <li key={f}><button type="button" title={f} onClick={() => pick(f)}><span>{nameOf(f)}</span><small>{f.slice(0, -nameOf(f).length - 1)}</small></button></li>)}</ul>}

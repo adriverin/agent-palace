@@ -2,8 +2,8 @@
 // It has the same security policy as the real page, invented agents, and nothing of yours in it.
 import http from 'node:http';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import { build } from 'esbuild';
+import { openPage } from '../packages/daemon/src/system.ts';
 
 const page = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Campus lab</title><link rel="stylesheet" href="/lab.css"><div id="campus"></div><pre id="note"></pre>
 <p id="help">Walk: WASD or arrows, Shift to run · open: E · 1 to 4: levels · N: night · drag, wheel, click<br><a href="/?projects=1&amp;tasks=1&amp;agents=3">Hamlet</a> <a href="/?projects=60&amp;tasks=40&amp;agents=500&amp;map">Map</a> <a href="/?projects=6&amp;agents=60&amp;live">60, busy</a> <a href="/?projects=60&amp;tasks=40&amp;agents=500&amp;live">500, busy</a> <a href="/?projects=20&amp;agents=300&amp;case=one">Find the one of 300</a> <a href="/?projects=60&amp;tasks=40&amp;agents=500&amp;case=rest">All at rest</a></p>
@@ -26,5 +26,5 @@ export async function openLab(): Promise<{ url: string; js: number; close(): voi
 if (import.meta.main) {
   const lab = await openLab();
   console.log(`Campus lab: ${lab.url}?projects=6&agents=60&live\nStop it with Control+C.`);
-  if (process.argv.includes('--open')) execFile('open', [`${lab.url}?projects=6&agents=60&live`]);
+  if (process.argv.includes('--open')) void openPage(`${lab.url}?projects=6&agents=60&live`);
 }

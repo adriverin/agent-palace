@@ -2,6 +2,7 @@
 // wall: a password that looks like a word gets through. That is why the user is told to read a file first.
 import { execFile } from 'node:child_process';
 import os from 'node:os';
+import { fullName } from './system.ts';
 import { visible } from './unseen.ts';
 
 /** What was taken out, by kind, to tell the user. */
@@ -127,9 +128,9 @@ export interface Private {
   host?: string;
 }
 const ask = (command: string, args: string[]) => new Promise<string>((res) => void execFile(command, args, { cwd: os.homedir(), timeout: 5000 }, (e, out) => res(e ? '' : out.trim())));
-/** Whose names and folders must not get out: by the account, and the full name in the settings of macOS and of Git. */
+/** Whose names and folders must not get out: by the account, and the full name in the settings of the system and of Git. */
 export async function owner(): Promise<Private> {
-  const names = await Promise.all([process.platform === 'darwin' ? ask('id', ['-F']) : '', ask('git', ['config', 'user.name'])]);
+  const names = await Promise.all([fullName(os.userInfo().username), ask('git', ['config', 'user.name'])]);
   return { home: os.homedir(), names: [os.userInfo().username, ...names], host: os.hostname().replace(/\.(local|lan|home|fritz\.box)$/i, '') };
 }
 

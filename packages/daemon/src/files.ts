@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { NotPossible, pictureType, withFiles, type GivenFile, type Picture, type PromptImage } from '@acc/core';
+import { NotPossible, pictureSides, pictureType, withFiles, type GivenFile, type Picture, type PromptImage } from '@acc/core';
 import { filesIn } from './git.ts';
 
 const run = promisify(execFile);
@@ -72,7 +72,7 @@ export class Files {
     if (!id) {
       const total = o.size;
       if (!Number.isInteger(total) || total! < 0 || o.at !== 0) throw new NotPossible('This is not the beginning of a file.');
-      if (total! > limits.one) throw new NotPossible(`${cleanName(o.name ?? '')} has ${size(total!)}. A file can have ${size(limits.one)}. If it lies on this Mac, give its path instead.`);
+      if (total! > limits.one) throw new NotPossible(`${cleanName(o.name ?? '')} has ${size(total!)}. A file can have ${size(limits.one)}. If it lies on this computer, give its path instead.`);
       if (this.open.size >= limits.atOnce) throw new NotPossible('Too many files at once. Wait until some of them are there.');
       if ((await this.kept()) + total! > limits.all) throw new NotPossible(`The files that were added take ${size(limits.all)}, and that is the limit. Delete what you no longer need in ${this.folder}`);
       id = randomBytes(12).toString('hex');
@@ -150,7 +150,8 @@ export class Files {
     const start = await head(file), type = pictureType(start), heic = isHeic(start), { size: bytes } = await fs.stat(file);
     if (!type && !heic) return null;
     const asIs = type && bytes <= forModels.bytes ? { path: file, type } : null;
-    if (process.platform !== 'darwin') return asIs;
+    // Linux has no program for it that is always there. The agent has the path, and its own tool makes a large one smaller.
+    if (process.platform !== 'darwin') return asIs && Math.max(...(pictureSides(await fs.readFile(file)) ?? [0])) <= forModels.side ? asIs : null;
     const sides = asIs ? [...(await run('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', file], { timeout: 15_000 }).catch(() => ({ stdout: '' }))).stdout.matchAll(/pixel(?:Width|Height): (\d+)/g)].map((m) => Number(m[1])) : [];
     if (asIs && Math.max(0, ...sides) <= forModels.side) return asIs;
     // A screenshot stays sharp as a PNG. If that is still too much, it becomes a JPEG.

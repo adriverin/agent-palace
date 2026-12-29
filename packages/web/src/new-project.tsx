@@ -1,17 +1,15 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from 'react';
 import type { FolderState } from '@acc/daemon/hub';
 import { Problem, useActs, useAction, useStore } from './bits.tsx';
-import { connection, here } from './connection.ts';
+import { connection } from './connection.ts';
 import { Dialog, Switch } from './dialogs.tsx';
 import { usualPlace, projectFolders } from './model.ts';
 
-/** The window of the system opens on the Mac itself, so it is of no use on a phone. */
-const hasFinder = here && /Mac/.test(navigator.userAgent);
 const trimmed = (path: string) => path.trim().replace(/(.)\/+$/, '$1');
 
 /** The path of a folder, with those that are there to pick from, or chosen in the window of the system. */
 export function FolderInput({ id, value, onChange, field, button }: { id: string; value: string; onChange: (folder: string) => void; field?: Ref<HTMLInputElement>; button?: Ref<HTMLButtonElement> }) {
-  const [found, setFound] = useState<string[]>([]), { run, busy, error } = useAction();
+  const { choosesFolders } = useStore(), [found, setFound] = useState<string[]>([]), { run, busy, error } = useAction();
   useEffect(() => {
     let current = true;
     if (/^[/~]/.test(value)) void connection.call('folders', { typed: value }).then((f) => current && setFound(f), () => {});
@@ -22,7 +20,7 @@ export function FolderInput({ id, value, onChange, field, button }: { id: string
     <>
       <div className="row">
         <input ref={field} id={id} type="text" required list={`${id}-found`} spellCheck={false} autoComplete="off" autoCapitalize="off" placeholder="~/Desktop/my-project" value={value} onChange={(e) => onChange(e.target.value)} />
-        {hasFinder && <button ref={button} type="button" disabled={busy} onClick={choose}>{busy ? 'Choosing' : 'Choose…'}</button>}
+        {choosesFolders && <button ref={button} type="button" disabled={busy} onClick={choose}>{busy ? 'Choosing' : 'Choose…'}</button>}
       </div>
       <datalist id={`${id}-found`}>{found.map((f) => <option key={f} value={f} />)}</datalist>
       <Problem>{error}</Problem>

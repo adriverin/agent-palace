@@ -7,7 +7,7 @@ import { visible } from '../../daemon/src/unseen.ts';
 import { useCardFiles } from './attach.tsx';
 import { Code, Editable, IconButton, Problem, StatusLine, useAction, useActs, useCode, useStore } from './bits.tsx';
 import { useCommands } from './commands.tsx';
-import { connection, here } from './connection.ts';
+import { command, connection, here } from './connection.ts';
 import { Part } from './details.tsx';
 import { draftOf, setDraft } from './drafts.ts';
 import { EnginePicker, type Engine } from './engine.tsx';
@@ -153,7 +153,7 @@ function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all o
           long={{ whole: foreign, onBlur: save }}
           choices={<EnginePicker near session={undefined} agents={adapters.filter((a) => a.health.ok || a.id === p.adapterId).map((a) => a.id)} value={{ agent: p.adapterId, model: p.model, effort: p.effort ?? '' }} disabled={busy} onChoose={setEngine} />} />
       </div>
-      <p className="why">Sending it{here && ' (⌘↩)'} starts the agent.</p>
+      <p className="why">Sending it{here && ` (${command}↩)`} starts the agent.</p>
       <Problem>{error || saving.error}</Problem>
     </form>
   );

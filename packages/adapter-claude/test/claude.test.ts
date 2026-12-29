@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Recorder } from '@acc/core/testing';
 import type { LiveAgent } from '../src/cli.ts';
-import { claudeEnv } from '../src/cli.ts';
+import { claudeEnv, inTerminal } from '../src/cli.ts';
 import { pictureOf } from '../src/history.ts';
 import { ClaudeAdapter } from '../src/index.ts';
 import { Plan } from '../src/plan.ts';
@@ -285,4 +285,9 @@ test('images: the prompt brings them, those of its steps can be shown, and the u
   assert.equal((await adapter.image(id, { item: 'toolu_1', n: 0 }))?.type, 'image/png');
   await adapter.stop();
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('which agents have a terminal, as macOS and Linux say it', () => {
+  assert.deepEqual([...inTerminal('  101 ttys003\n  102 ??\n')], [101]);
+  assert.deepEqual([...inTerminal('    101 pts/3\n    102 ?\n    103 tty1\n')], [101, 103]);
 });

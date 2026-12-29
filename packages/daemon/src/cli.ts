@@ -1,5 +1,4 @@
 // A plain command line for the daemon, until there is an interface.
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { knownAgents } from '@acc/adapter-acp';
@@ -9,10 +8,13 @@ import { Client } from './client.ts';
 import { accounts, appHome, hookSocket, setAgent, setUp } from './config.ts';
 import type { Planned } from './hub.ts';
 import type { Link, Task } from './store.ts';
+import { hasDesktop, linkText, openPage } from './system.ts';
 
 const usage = `npm run acc -- <command>
 
-  open [browser]                    the interface, signed in, in your usual browser or in another, such as "Google Chrome"
+  open [browser]                    the interface, signed in, in your usual browser or in another, such as "Google Chrome",
+                                    or on Linux its command, such as firefox
+  link                              a link that signs in any browser on this computer; it works once, within a minute
   list [--all]                      sessions; --all includes stored ones found elsewhere
   inbox                             what needs you
   launch <adapter> <folder> [prompt]   adapters: claude, codex, another Claude account, or an added agent
@@ -109,7 +111,12 @@ const oldest = (s: Session, question: boolean) => s.requests.find((r) => (r.kind
 const commands: Record<string, () => Promise<void> | void> = {
   async open() {
     const { url } = await c.call('login_link'), [browser] = args;
-    await new Promise<void>((done) => execFile('open', browser ? ['-a', browser, url] : [url], (e) => (e ? fail(browser ? `There is no app called "${browser}".` : 'The browser could not be opened.') : done())));
+    if (hasDesktop() && (await openPage(url, browser))) return;
+    if (browser && hasDesktop()) fail(`There is no app called "${browser}".`);
+    console.log(linkText(url));
+  },
+  async link() {
+    console.log(linkText((await c.call('login_link')).url));
   },
   list() {
     for (const a of snap.adapters) if (!a.health.ok) console.log(`! ${a.id}: ${a.health.note}`);
@@ -272,6 +279,7 @@ function hooks(action: string | undefined, only: string | undefined) {
   for (const a of chosen) {
     const p = plan(settingsFile(a.configDir), hookSocket(appHome(), a.id));
     const say = (text: string) => console.log(`${a.id}: ${text}`);
+    if (!fs.existsSync('/usr/bin/curl')) say('these hooks need /usr/bin/curl, which is not on this computer');
     if (p.disabled) say('all hooks are turned off by "disableAllHooks" in these settings, so nothing will be reported');
     if (action) {
       const copy = apply(p, action === 'install' ? p.installed : p.removed, path.join(appHome(), 'backups'));

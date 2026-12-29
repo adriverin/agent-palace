@@ -5,7 +5,7 @@ import { moveFiles, useFiles } from './attach.tsx';
 import { Code, IconButton, Problem, useActs, useCode, useStore } from './bits.tsx';
 import { clearable } from './clear.tsx';
 import { useCommands } from './commands.tsx';
-import { CallError, connection } from './connection.ts';
+import { CallError, command, connection } from './connection.ts';
 import { useAgent } from './dialogs.tsx';
 import { EnginePicker, keepEngine, lastEngine, type Engine } from './engine.tsx';
 import { Avatar, Bubble, Hub, icons } from './icons.tsx';
@@ -215,7 +215,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
         </div>
       )}
       {!picking && commands.items}
-      <Writer files={files} cwd={chosen.length === 1 ? chosen[0]!.session.cwd : ''} onSend={() => void send()} hint={!text && <kbd aria-hidden="true">⌘K</kbd>}
+      <Writer files={files} cwd={chosen.length === 1 ? chosen[0]!.session.cwd : ''} onSend={() => void send()} hint={!text && <kbd aria-hidden="true">{command}K</kbd>}
         send={{ label: 'Send', off: busy || nothing || files.waits || (about === null ? chosen.length > 0 && !ready.length : barred.length > 0) }}
         text={{
           label: 'Message', field, commands, value: text, onChange: (t) => { setText(t); setSent(''); }, onFocus: () => { setNear(true); if (about !== null && !chat) onTalk(true); },
