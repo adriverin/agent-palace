@@ -108,6 +108,8 @@ try {
   });
   await check('chat: writing a file asks there, and nowhere else', async () => {
     await message.fill('edit reports/status.md');
+    // The answer can be there a moment before the bar has heard that its prompt was taken, and until then it sends nothing.
+    await dock.getByRole('button', { name: 'Send the message' }).click({ trial: true });
     await message.press('Enter');
     const allow = talk.getByRole('button', { name: 'Allow once' });
     await seen(allow);
