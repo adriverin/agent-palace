@@ -24,8 +24,9 @@ const options = [{ optionId: 'once', kind: 'allow_once', name: 'Allow once' }, {
 const configOptions = [{ id: 'm', category: 'model', type: 'select', currentValue: 'local/small', options: [{ value: 'local/small', name: 'Small' }, { value: 'local/big', name: 'Big' }] }, { id: 't', category: 'thought_level', type: 'select', currentValue: 'low', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] }];
 const chosen: Record<string, string> = {};
 
-async function turn(id: string, text: string): Promise<{ stopReason?: string; error?: object }> {
-  keep(id, { sessionUpdate: 'user_message_chunk', messageId: `u${++n}`, content: { type: 'text', text } });
+async function turn(id: string, text: string, images: object[] = []): Promise<{ stopReason?: string; error?: object }> {
+  ++n;
+  for (const content of [{ type: 'text', text }, ...images]) keep(id, { sessionUpdate: 'user_message_chunk', messageId: `u${n}`, content });
   const cwd = saved()[id]!.cwd, [word, ...rest] = text.split(' '), arg = rest.join(' '), toolCallId = `call_${Date.now()}_${n}`;
   if (word === 'run' || word === 'edit') {
     const kind = word === 'run' ? 'execute' : 'edit', file = `${cwd}/${arg}`;
@@ -41,6 +42,10 @@ async function turn(id: string, text: string): Promise<{ stopReason?: string; er
     }
     update(id, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: `did it (${chosen.optionId})` } }, ...(content ?? [])] });
     say(id, `a${n}`, 'do', 'ne');
+    return { stopReason: 'end_turn' };
+  }
+  if (word === 'look') {
+    update(id, { sessionUpdate: 'tool_call', toolCallId, title: 'screenshot', kind: 'other', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'Here:' } }, { type: 'content', content: { type: 'image', mimeType: 'image/png', data: arg } }] });
     return { stopReason: 'end_turn' };
   }
   if (word === 'hang' || word === 'deaf') {
@@ -64,7 +69,7 @@ const place = (p: any) => { if (!Array.isArray(p.mcpServers) || !p.cwd) throw { 
 const methods: Record<string, (p: any) => unknown> = {
   initialize: (p) => ({
     protocolVersion: LACKS === 'version' ? 99 : p.protocolVersion, agentInfo: { name: 'scripted', version: '1.2.3' }, authMethods: [{ id: 'old-login', description: "Run 'scripted login' first." }],
-    agentCapabilities: { loadSession: LACKS !== 'load', sessionCapabilities: LACKS === 'load' ? {} : { list: {}, close: {}, fork: {} } },
+    agentCapabilities: { promptCapabilities: { image: LACKS !== 'images' }, loadSession: LACKS !== 'load', sessionCapabilities: LACKS === 'load' ? {} : { list: {}, close: {}, fork: {} } },
   }),
   authenticate: (p) => { if (LOGIN !== p.methodId) throw { code: -32000, message: 'Authentication required' }; signedIn = true; return {}; },
   'session/new': (p) => { place(p); const id = `s${process.pid}`; if (p.mcpServers.length) fs.writeFileSync(`${STORE}.tools`, JSON.stringify(p.mcpServers)); fs.writeFileSync(STORE, JSON.stringify({ ...saved(), [id]: { cwd: p.cwd, updates: [] } })); return { sessionId: id, configOptions }; },
@@ -82,7 +87,7 @@ else readline.createInterface({ input: process.stdin }).on('line', async (line) 
   if (m.method === 'session/cancel') return cancel?.();
   try {
     if (m.method.startsWith('session/') && !signedIn) throw { code: -32000, message: 'Authentication required' };
-    const r: any = m.method === 'session/prompt' ? await turn(m.params.sessionId, m.params.prompt.map((b: any) => b.text).join('\n\n')) : (methods[m.method] ?? (() => { throw { code: -32601, message: 'Method not found' }; }))(m.params);
+    const r: any = m.method === 'session/prompt' ? await turn(m.params.sessionId, m.params.prompt.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n\n'), m.params.prompt.filter((b: any) => b.type === 'image')) : (methods[m.method] ?? (() => { throw { code: -32601, message: 'Method not found' }; }))(m.params);
     write(r.error ? { id: m.id, error: r.error } : { id: m.id, result: r });
     if (m.method === 'session/new') offer(r.sessionId);
   } catch (e) {

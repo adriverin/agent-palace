@@ -199,6 +199,8 @@ export interface Planned {
   /** The name is only how the prompt begins. */
   standIn?: boolean;
   prompt: string;
+  /** Paths of files that go with it. */
+  files?: string[];
   model: string;
   /** Missing or empty: the usual one. */
   effort?: string;

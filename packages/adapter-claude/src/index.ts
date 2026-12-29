@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { query, type EffortLevel, type Options, type PermissionResult, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import {
   NeedsConfirmation, NotPossible,
-  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Usage,
+  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type LaunchOptions, type ModelChoice, type PromptImage, type ProviderAdapter, type Usage,
 } from '@acc/core';
 import { claudeCli, claudeEnv, toExecution, type ClaudeCli, type LiveAgent } from './cli.ts';
 import { applied, Compaction, heardLimits, isAside, toCommands, toModels, toUsage } from './commands.ts';
 import { listen, toAsk, translateHook, type Held, type Hook } from './hooks.ts';
+import { pictureOf } from './history.ts';
 import { copyConversation } from './move.ts';
 import { Plan } from './plan.ts';
 import { toApprovals, toRequest, toResult, translate, type Ask } from './translate.ts';
@@ -49,6 +52,14 @@ interface Pending extends Held {
 }
 
 const yes: Can = { ok: true };
+/** Links are followed, so that none leads out of the folder. */
+const within = (folder: string, file: unknown): boolean => {
+  try {
+    return typeof file === 'string' && path.isAbsolute(file) && realpathSync(file).startsWith(`${realpathSync(folder)}/`);
+  } catch {
+    return false; // not there
+  }
+};
 const inTerminal = 'This session is open in another Claude process. Two processes on one conversation would corrupt it. Answer it there, or continue from a copy.';
 const takeOver = 'This closes Claude in its terminal and continues the conversation here. Text typed there but not sent, commands it left running in the background and options it was started with are lost.';
 /** Older news than this from the session list no longer counts against a hook. */
@@ -299,7 +310,7 @@ export class ClaudeAdapter implements ProviderAdapter {
     return p;
   }
 
-  private async open(id: string, cwd: string, { tools, instructions }: Extras, extra: Partial<Options>) {
+  private async open(id: string, cwd: string, { tools, instructions, reads }: Extras, extra: Partial<Options>) {
     // Later changes to a plan only name the number of a step, so its beginning is needed.
     const [binary, before] = await Promise.all([this.cli.binary(), extra.resume ? this.cli.history(extra.resume, 5000).catch(() => []) : []]);
     this.plans.set(id, new Plan(before.findLast((i) => i.plan)?.plan));
@@ -315,7 +326,8 @@ export class ClaudeAdapter implements ProviderAdapter {
         systemPrompt: { type: 'preset', preset: 'claude_code', ...(instructions ? { append: instructions } : {}) },
         ...(tools ? { mcpServers: { [tools.name]: { command: tools.command, args: tools.args, env: tools.env, alwaysLoad: true } } } : {}),
         // Launching with these tools was the user's consent to them.
-        canUseTool: (tool, input, { signal, ...options }) => (tools && tool.startsWith(`mcp__${tools.name}__`) ? Promise.resolve({ behavior: 'allow' }) : this.ask(id, s, { tool, input, options }, signal)),
+        // Nor is the user asked whether it may look at what they gave it themselves.
+        canUseTool: (tool, input, { signal, ...options }) => ((tools && tool.startsWith(`mcp__${tools.name}__`)) || (reads && tool === 'Read' && within(reads, input.file_path)) ? Promise.resolve({ behavior: 'allow' }) : this.ask(id, s, { tool, input, options }, signal)),
         ...extra,
       },
     });
@@ -428,7 +440,7 @@ export class ClaudeAdapter implements ProviderAdapter {
       ...(o.approvals && o.approvals !== 'native' ? { permissionMode: modes[o.approvals] } : await this.usual(o.cwd)),
       ...(o.native as Partial<Options>),
     });
-    if (o.prompt) await this.send(id, o.prompt);
+    if (o.prompt) await this.send(id, o.prompt, o.images);
     return id;
   }
 
@@ -478,7 +490,9 @@ export class ClaudeAdapter implements ProviderAdapter {
   }
 
   /** Also steers: a prompt sent while Claude works is read at its next step. */
-  async send(id: string, text: string) {
+  async send(id: string, text: string, images: PromptImage[] = []) {
+    this.need(id);
+    const seen = await Promise.all(images.map(async (i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.type as 'image/png', data: await fs.readFile(i.path, 'base64') } })));
     const s = this.need(id);
     // It would continue under a new session id that nothing here knows about.
     if (/^\/(clear|new|reset)\b/.test(text.trim())) throw new NotPossible('To clear the context, send /clear with nothing behind it.');
@@ -486,9 +500,9 @@ export class ClaudeAdapter implements ProviderAdapter {
     // A prompt becomes part of the turn that runs, a command waits for its end.
     if (aside) s.due.push(...(s.busy && !s.due.length ? ['turn' as const] : []), 'aside');
     else if (s.due.at(-1) !== 'turn') s.due.push('turn');
-    s.queue.push({ type: 'user', uuid, message: { role: 'user', content: text }, parent_tool_use_id: null });
+    s.queue.push({ type: 'user', uuid, message: { role: 'user', content: seen.length ? [{ type: 'text', text }, ...seen] : text }, parent_tool_use_id: null });
     s.wake();
-    this.emit(id, { kind: 'message', id: `${uuid}:0`, role: 'user', text, ...(aside ? { aside } : {}) });
+    this.emit(id, { kind: 'message', id: `${uuid}:0`, role: 'user', text, ...(aside ? { aside } : {}), ...(seen.length ? { images: seen.length } : {}) });
   }
 
   /** Runs Claude without giving it a prompt, so this uses nothing of the plan and leaves no conversation behind. */
@@ -601,6 +615,14 @@ export class ClaudeAdapter implements ProviderAdapter {
 
   history(id: string, o: { limit?: number } = {}) {
     return this.cli.history(id, o.limit ?? 100);
+  }
+  async image(id: string, { item, n }: { item: string; n: number }) {
+    // Claude writes a prompt down a moment after it has taken it.
+    for (let i = 0; ; i++) {
+      const found = await pictureOf(this.home, id, item, n);
+      if (found || i === 5 || !this.owned.has(id)) return found;
+      await new Promise((r) => setTimeout(r, 400));
+    }
   }
   listStored(o: { limit?: number } = {}) {
     return this.cli.stored(o.limit ?? 50);

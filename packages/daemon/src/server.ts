@@ -68,9 +68,9 @@ const scope = (p: any) => oneOf<Scope>(p, 'scope', ['uncommitted', 'branch']);
 const list = (p: any, name: string) => (p?.[name] === undefined ? {} : { [name]: texts(p, name) });
 const flag = (p: any, name: string): Record<string, boolean> => (typeof p?.[name] === 'boolean' ? { [name]: p[name] } : {});
 /** What goes with a prompt. */
-const more = (p: any): More => ({ ...optional(p, 'effort') });
+const more = (p: any): More => ({ ...optional(p, 'effort'), ...list(p, 'files') });
 const planned = (p: any): Partial<Plan> => ({
-  ...optional(p, 'adapter'), ...optional(p, 'prompt'), ...optional(p, 'cwd'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'effort'), ...list(p, 'after'), ...flag(p, 'passOn'), ...flag(p, 'now'), ...place(p),
+  ...optional(p, 'adapter'), ...optional(p, 'prompt'), ...optional(p, 'cwd'), ...optional(p, 'project'), ...optional(p, 'task'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'effort'), ...list(p, 'files'), ...list(p, 'after'), ...flag(p, 'passOn'), ...flag(p, 'now'), ...place(p),
   ...(p?.approvals === undefined ? {} : { approvals: oneOf(p, 'approvals', ['native', 'ask', 'automatic']) }), ...(p?.starts === undefined ? {} : { starts: oneOf(p, 'starts', ['itself', 'ok', 'agent']) }),
 });
 
@@ -85,7 +85,7 @@ const methods = (hub: Hub): Record<string, Method> => ({
   models: (p) => hub.models(p.key === undefined ? { adapter: text(p, 'adapter') } : { key: text(p, 'key') }),
   launch: async (p) => ({
     key: await hub.launch(text(p, 'adapter'), {
-      cwd: text(p, 'cwd'), ...optional(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'effort'), ...optional(p, 'task'), ...optional(p, 'project'), ...optional(p, 'boardTask'), ...optional(p, 'forkOf'), ...optional(p, 'directs'),
+      cwd: text(p, 'cwd'), ...optional(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'model'), ...optional(p, 'effort'), ...optional(p, 'task'), ...optional(p, 'project'), ...optional(p, 'boardTask'), ...optional(p, 'forkOf'), ...optional(p, 'directs'), ...list(p, 'files'),
       ...(p.approvals === undefined ? {} : { approvals: oneOf(p, 'approvals', ['native', 'ask', 'automatic']) }),
     }),
   }),
@@ -101,6 +101,15 @@ const methods = (hub: Hub): Record<string, Method> => ({
   interrupt: (p) => hub.interrupt(text(p, 'key')),
   clear: (p) => hub.clear(text(p, 'key'), p.confirmed === true),
   history: (p) => hub.history(text(p, 'key'), limit(p), 'marked'),
+  /** An image that stands in this conversation. */
+  image: (p) => hub.image(text(p, 'key'), text(p, 'item'), number(p, 'n') ?? 0),
+  /** A piece of a file that the user adds, in base64. The first one has its name and size, the others its id. */
+  upload: (p) => hub.files.put({ ...optional(p, 'id'), ...optional(p, 'name'), ...(number(p, 'size') === undefined ? {} : { size: number(p, 'size')! }), at: number(p, 'at') ?? 0, data: text(p, 'data') }),
+  unupload: (p) => hub.files.remove(text(p, 'path')),
+  /** One that was added and is not sent yet. */
+  preview: (p) => hub.files.preview(text(p, 'path')),
+  /** Files in this folder, to pick from while one types. */
+  files: (p) => hub.filesIn(text(p, 'cwd'), text(p, 'typed')),
   folders: (p) => hub.folders(text(p, 'typed')),
   stored: (p) => hub.stored(text(p, 'adapter'), limit(p)),
   board: (p) => hub.board(text(p, 'cwd')),
@@ -122,7 +131,7 @@ const methods = (hub: Hub): Record<string, Method> => ({
   replan: (p) => hub.chain.replan(text(p, 'key'), planned(p)),
   unplan: (p) => hub.chain.unplan(text(p, 'key')),
   /** `prompt`: as the user sees it and sends it, if they had it before them. */
-  start_planned: async (p) => ({ key: await hub.chain.start(text(p, 'key'), optional(p, 'prompt').prompt) }),
+  start_planned: async (p) => ({ key: await hub.chain.start(text(p, 'key'), optional(p, 'prompt').prompt, list(p, 'files').files) }),
   then: (p) => hub.chain.then(text(p, 'from'), text(p, 'to'), { ...optional(p, 'prompt'), ...flag(p, 'passOn'), ...flag(p, 'now') }),
   unlink: (p) => hub.unlink(text(p, 'from'), text(p, 'to')),
   changes: (p) => hub.changes(text(p, 'key'), scope(p)),

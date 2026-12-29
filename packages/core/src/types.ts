@@ -53,6 +53,19 @@ export interface Step {
 
 export type ToolStatus = 'started' | 'completed' | 'failed' | 'declined';
 
+/** An image on this Mac that an agent gets to see together with its prompt. */
+export interface PromptImage {
+  path: string;
+  /** Such as `image/png`. */
+  type: string;
+}
+/** An image to show. */
+export interface Picture {
+  type: string;
+  /** In base64. */
+  data: string;
+}
+
 /** Keeps very long tool input and output out of the interface, and says so. */
 export const clip = (s: string, max = 8000) => (s.length > max ? `${s.slice(0, max)}\n… ${s.length - max} more characters` : s);
 
@@ -65,8 +78,8 @@ export type AgentEventBody =
    * `id` and `toolId` match the ids in `history`, so the two can be merged.
    * `aside`: a command such as /usage, or its answer. It is shown, but says nothing about the work.
    */
-  | { kind: 'message'; id?: string; role: 'user' | 'agent'; text: string; question?: Question; aside?: true }
-  | { kind: 'tool'; toolId: string; name: string; summary: string; status: ToolStatus; files?: string[]; detail?: string; output?: string }
+  | { kind: 'message'; id?: string; role: 'user' | 'agent'; text: string; question?: Question; aside?: true; images?: number }
+  | { kind: 'tool'; toolId: string; name: string; summary: string; status: ToolStatus; files?: string[]; detail?: string; output?: string; images?: number }
   /** The whole plan, each time it changes. */
   | { kind: 'plan'; steps: Step[] }
   | { kind: 'request'; request: AgentRequest }
@@ -120,11 +133,15 @@ export interface Extras {
   /** Launching with these is the user's consent to their use. */
   tools?: ToolServer;
   instructions?: string;
+  /** The folder with what the user gave to agents. Reading there needs no permission. */
+  reads?: string;
 }
 
 export interface LaunchOptions extends Extras {
   cwd: string;
   prompt?: string;
+  /** What it gets to see with its prompt. Their paths stand in the prompt, too. */
+  images?: PromptImage[];
   name?: string;
   model?: string;
   /** One of the levels of the model. Left out, it is what the user's own settings say. */
@@ -151,6 +168,8 @@ export interface HistoryItem {
   files?: string[];
   detail?: string;
   output?: string;
+  /** How many images came with it: those that the user added, or what a tool showed the agent. `image` has them. */
+  images?: number;
   /** For a tool that changed the plan: the plan after it. */
   plan?: Step[];
   /** Nobody said this. The context was cleared here, so the agent does not know what comes before it. */
@@ -241,7 +260,8 @@ export interface ProviderAdapter {
   attach(nativeId: string, o?: Extras & { confirmed?: boolean; cwd?: string; /** Who decided before, if the user chose that here. */ approvals?: 'ask' | 'automatic'; /** How much it reasoned before, for a provider that forgets it. */ effort?: string }): Promise<void>;
   /** Stops following and frees resources. The conversation is kept. */
   release(nativeId: string): Promise<void>;
-  send(nativeId: string, text: string): Promise<void>;
+  /** `images`: an agent that cannot see any leaves them out. Their paths stand in the text. */
+  send(nativeId: string, text: string, images?: PromptImage[]): Promise<void>;
   respond(nativeId: string, requestId: string, answer: Answer): Promise<void>;
   interrupt(nativeId: string): Promise<void>;
   /**
@@ -256,6 +276,11 @@ export interface ProviderAdapter {
    */
   adopt?(nativeId: string, from: ProviderAdapter): Promise<void>;
   history(nativeId: string, o?: { limit?: number; cwd?: string }): Promise<HistoryItem[]>;
+  /**
+   * One of the images that belong to an item of the conversation, by its place among them. Read from the
+   * conversation itself and nowhere else, so that nobody gets to see another file this way. Null if there is none.
+   */
+  image?(nativeId: string, o: { item: string; n: number; cwd?: string }): Promise<Picture | null>;
   /** Past conversations that could be resumed, newest first. */
   listStored(o?: { limit?: number }): Promise<StoredSession[]>;
   capabilities(nativeId: string): Capabilities;

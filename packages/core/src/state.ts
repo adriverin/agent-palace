@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { readPassed, readSigned } from './signature.ts';
+import { readPassed, readSigned, withoutFiles } from './signature.ts';
 import type { AgentEvent, AgentRequest, Approvals, Connection, Evidence, Execution, Question, Step, TaskState } from './types.ts';
 
 /** Who had a conversation before the user gave it to another agent. */
@@ -93,7 +93,7 @@ const oneLine = (s: string, max = 160) => cut(s.trim().split('\n').find((l) => l
 const unmarked = (s: string) =>
   s.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '').replace(/(\*\*|`)/g, '');
 /** The start of a prompt or an answer. */
-export const excerpt = (s: string, max = 400) => cut(unmarked(readPassed(readSigned(s).text).text).replace(/\s+/g, ' ').trim(), max);
+export const excerpt = (s: string, max = 400) => cut(unmarked(withoutFiles(readPassed(readSigned(s).text).text)).replace(/\s+/g, ' ').trim(), max);
 
 /** A question asked in plain text: the message ends with a question mark. */
 export function plainQuestion(text: string): Question | null {
@@ -160,7 +160,7 @@ export function applyEvent(prev: Session, e: AgentEvent): Session {
     case 'message':
       if (e.aside) break;
       if (e.text.trim()) {
-        s.activity = oneLine(unmarked(readSigned(e.text).text)) || oneLine(e.text);
+        s.activity = oneLine(unmarked(withoutFiles(readSigned(e.text).text))) || oneLine(e.text);
         s[e.role === 'user' ? 'prompt' : 'said'] = excerpt(e.text);
       }
       // A plan that was carried out says nothing about the next request.

@@ -1,10 +1,11 @@
 // A scripted provider. Lets the daemon and the interface be built and tested
 // without an agent or any plan usage.
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import { inboxChanges, type InboxItem } from './inbox.ts';
-import { readPassed, readSigned } from './signature.ts';
+import { readFiles, readPassed, readSigned } from './signature.ts';
 import { applyEvent, newSession, type Session } from './state.ts';
-import { NeedsConfirmation, NotPossible, type AdapterHealth, type AdapterSink, type AgentEvent, type AgentEventBody, type Answer, type Capabilities, type Command, type Execution, type HistoryItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Step, type StoredSession, type Usage } from './types.ts';
+import { NeedsConfirmation, NotPossible, type AdapterHealth, type AdapterSink, type AgentEvent, type AgentEventBody, type Answer, type Capabilities, type Command, type Execution, type HistoryItem, type LaunchOptions, type ModelChoice, type Picture, type PromptImage, type ProviderAdapter, type Step, type StoredSession, type Usage } from './types.ts';
 
 interface Fake {
   cwd: string;
@@ -12,6 +13,8 @@ interface Fake {
   /** Survives a restart of the app, as a Codex thread does. */
   running: boolean;
   pending: string | null;
+  /** By the item that they belong to. */
+  pictures?: Map<string, Picture[]>;
 }
 
 const rename = '- export const oldName = 1;\n+ export const newName = 1;';
@@ -34,6 +37,8 @@ export class FakeAdapter implements ProviderAdapter {
   elsewhere = new Set<string>();
   /** What is left of its plan. A text is why it cannot say. */
   plan: Omit<Usage, 'at'> | string | null = null;
+  /** What it sees when it looks at the screen. */
+  screen: Picture = { type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' };
   known: Command[] = [{ name: '/compact', about: 'Shorten the conversation to a summary' }, { name: '/usage', about: 'Show what is left of the plan', also: ['/cost'] }, { name: '/review', about: 'Look for mistakes in what is not committed', hint: '[what to review]' }];
   offers: ModelChoice[] = [{ id: 'big', name: 'Big', about: 'For hard work', reported: 'fake-1', usual: true, efforts: ['low', 'medium', 'high', 'max'], effort: 'medium' }, { id: 'small', name: 'Small', about: 'For quick answers', reported: 'fake-2', efforts: ['low', 'high'], effort: 'low' }, { id: 'old', name: 'Old', earlier: true }];
   private last = new Map<string, Execution>();
@@ -94,7 +99,7 @@ export class FakeAdapter implements ProviderAdapter {
     this.decide(id, o.approvals === 'automatic');
     this.emit(id, { kind: 'connection', connection: 'live', attached: true });
     this.emit(id, { kind: 'execution', execution: 'idle' });
-    if (o.prompt) await this.send(id, o.prompt);
+    if (o.prompt) await this.send(id, o.prompt, o.images);
     return id;
   }
   async attach(id: string, o: Partial<LaunchOptions> & { confirmed?: boolean } = {}) {
@@ -127,8 +132,16 @@ export class FakeAdapter implements ProviderAdapter {
       this.emit(id, { kind: 'request', request: { ...common, kind: 'permission', title: 'Run a command', command, choices: ['allow', 'allow_session', 'deny'], sessionScope: `Bash(${command})` } });
     }
   }
-  private say(id: string, role: 'user' | 'agent', text: string, aside = false) {
-    const message = { id: randomUUID(), role, text };
+  private show(id: string, item: string, all: Picture[]) {
+    const s = this.get(id);
+    (s.pictures ??= new Map()).set(item, all);
+  }
+  async image(id: string, { item, n }: { item: string; n: number }) {
+    return this.get(id).pictures?.get(item)?.[n] ?? null;
+  }
+  private say(id: string, role: 'user' | 'agent', text: string, aside = false, images: PromptImage[] = []) {
+    const message = { id: randomUUID(), role, text, ...(images.length ? { images: images.length } : {}) };
+    this.show(id, message.id, images.map((i) => ({ type: i.type, data: fs.readFileSync(i.path, 'base64') })));
     this.get(id).history.push(message);
     this.emit(id, { kind: 'message', ...message, ...(aside ? { aside } : {}) });
   }
@@ -141,15 +154,15 @@ export class FakeAdapter implements ProviderAdapter {
    * `run <command>` and `edit <file>` ask for approval, `choose` asks a formal
    * question, `ask` asks in plain text, `hang` keeps working, `fail` fails,
    * `plan <a> | <b>` makes a plan and keeps working on its first open step (`*`
-   * marks those that are done), and `say <text>` answers with that text. `/usage`
+   * marks those that are done), `look` takes a screenshot, and `say <text>` answers with that text. `/usage`
    * is no work, as with the real ones.
    */
-  async send(id: string, prompt: string) {
-    const s = this.get(id), { text } = readPassed(readSigned(prompt).text);
+  async send(id: string, prompt: string, images: PromptImage[] = []) {
+    const s = this.get(id), { text } = readFiles(readPassed(readSigned(prompt).text).text);
     if (!this.attached.has(id)) throw new NotPossible('Attach to this session first.');
     if (text.trim() === '/usage') return this.say(id, 'user', text, true), this.say(id, 'agent', '80% left.', true);
     this.emit(id, { kind: 'execution', execution: 'working' });
-    this.say(id, 'user', prompt);
+    this.say(id, 'user', prompt, false, images);
     if (text.startsWith('plan ')) {
       const steps = text.slice(5).split('|').map((t, n): Step => ({ id: String(n), text: t.replace('*', '').trim(), state: t.includes('*') ? 'done' : 'todo' }));
       const next = steps.find((x) => x.state === 'todo');
@@ -160,6 +173,14 @@ export class FakeAdapter implements ProviderAdapter {
       const tool = { id: randomUUID(), role: 'tool', text: 'npm test', status: 'started' } as const;
       s.history.push(tool);
       return this.emit(id, { kind: 'tool', toolId: tool.id, name: 'shell', summary: tool.text, status: 'started' });
+    }
+    if (text === 'look') {
+      const tool = { id: randomUUID(), role: 'tool', text: 'screenshot', status: 'completed', output: '[image]', images: 1 } as const;
+      s.history.push(tool);
+      this.show(id, tool.id, [this.screen]);
+      this.emit(id, { kind: 'tool', toolId: tool.id, name: 'screenshot', summary: tool.text, status: 'started' });
+      this.emit(id, { kind: 'tool', toolId: tool.id, name: '', summary: '', status: tool.status, output: tool.output, images: 1 });
+      return this.end(id, 'I looked at it.');
     }
     if (text === 'fail') {
       this.emit(id, { kind: 'turn_ended', outcome: 'failed', error: 'Usage limit reached. It resets at 18:00.' });

@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { Recorder } from '@acc/core/testing';
 import type { LiveAgent } from '../src/cli.ts';
 import { claudeEnv } from '../src/cli.ts';
+import { pictureOf } from '../src/history.ts';
 import { ClaudeAdapter } from '../src/index.ts';
 import { Plan } from '../src/plan.ts';
 import { sessionPermission, toApprovals, toHistory, translate } from '../src/translate.ts';
@@ -245,4 +249,38 @@ test('a single question leaves no session behind and runs nothing of the project
   await assert.rejects(adapter.oneOff('?', {}), /Usage limit reached/);
   assert.equal(rec.sessions.size, 0);
   await adapter.stop();
+});
+
+test('images: the prompt brings them, those of its steps can be shown, and the user is not asked about their own files', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', home = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-claude-')), given = path.join(home, 'files'), file = path.join(given, 'x', 'a.png');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, Buffer.from(png, 'base64'));
+  fs.writeFileSync(path.join(home, 'other.txt'), '');
+  fs.symlinkSync(path.join(home, 'other.txt'), path.join(given, 'link.txt'));
+  const { query, log } = fakeQuery([{ kind: 'message', message: { type: 'system', subtype: 'status' } }]), rec = new Recorder(), adapter = new ClaudeAdapter({ query, cli: fakeCli(), pollMs: 10, configDir: home });
+  await adapter.start(rec);
+  const id = await adapter.launch({ cwd: '/work/project', prompt: 'look', images: [{ path: file, type: 'image/png' }], reads: given });
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png } };
+  await rec.until('the prompt', () => log.prompts.length);
+  assert.deepEqual(log.prompts[0], [{ type: 'text', text: 'look' }, image]);
+  const said = rec.events.find((e) => e.kind === 'message')!;
+  assert.deepEqual([said.kind === 'message' && said.images, said.kind === 'message' && said.text], [1, 'look']);
+
+  const may = (tool: string, file_path: string) => Promise.race([log.options.canUseTool(tool, { file_path }, { signal: new AbortController().signal }).then((r: any) => r.behavior), new Promise((r) => setTimeout(r, 20, 'asks'))]);
+  assert.deepEqual(await Promise.all([may('Read', file), may('Edit', file), may('Read', path.join(home, 'other.txt')), may('Read', `${given}/../other.txt`), may('Read', path.join(given, 'link.txt'))]), ['allow', 'asks', 'asks', 'asks', 'asks']);
+
+  const m = (type: string, uuid: string, content: object[]) => ({ type, uuid, message: { content }, parent_tool_use_id: null });
+  const all = [
+    m('user', 'one', [{ type: 'text', text: 'look' }, image]), m('assistant', 'two', [{ type: 'tool_use', id: 'toolu_1', name: 'Read', input: { file_path: '/work/shot.png' } }]),
+    m('user', 'three', [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [image, { type: 'text', text: 'and more' }] }]), m('user', 'four', [{ type: 'tool_result', tool_use_id: 'toolu_2', content: 'no image' }]),
+  ];
+  assert.deepEqual(toHistory(all).map((i) => [i.id, i.images, i.output]), [['one:0', 1, undefined], ['toolu_1', 1, 'and more']]);
+  assert.deepEqual(translate(all[2] as never), [{ kind: 'tool', toolId: 'toolu_1', name: '', summary: '', status: 'completed', output: 'and more', images: 1 }]);
+  fs.mkdirSync(path.join(home, 'projects', '-work'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'projects', '-work', `${id}.jsonl`), all.map((l) => JSON.stringify(l)).join('\n'));
+  const shown = async (item: string, n = 0) => (await pictureOf(home, id, item, n))?.data === png;
+  assert.deepEqual([await shown('one:0'), await shown('toolu_1'), await shown('one:1'), await shown('one:0', 1), await shown('toolu_2'), await shown('../x')], [true, true, false, false, false, false]);
+  assert.equal((await adapter.image(id, { item: 'toolu_1', n: 0 }))?.type, 'image/png');
+  await adapter.stop();
+  fs.rmSync(home, { recursive: true, force: true });
 });

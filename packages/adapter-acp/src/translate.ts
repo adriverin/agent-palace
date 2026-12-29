@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { clip, type AgentEventBody, type AgentRequest, type Answer, type Decision, type HistoryItem, type Step, type ToolStatus } from '@acc/core';
+import { clip, toPicture, type AgentEventBody, type AgentRequest, type Answer, type Decision, type HistoryItem, type Picture, type Step, type ToolStatus } from '@acc/core';
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
@@ -59,6 +59,10 @@ function summaryOf(c: Call, cwd: string): string {
   return `${verb.charAt(0).toUpperCase()}${verb.slice(1)} ${named.map(short).join(', ')}`;
 }
 
+/** So many items keep their images. They are only in memory, and can be large. */
+const withImages = 40;
+const imageIn = (c: any): Picture | null => (c?.type === 'image' ? toPicture(c.data) : null);
+
 const final = (s: ToolStatus) => s !== 'started';
 
 /**
@@ -69,6 +73,8 @@ const final = (s: ToolStatus) => s !== 'started';
 export class Transcript {
   items: HistoryItem[] = [];
   plan: Step[] = [];
+  /** By the item that they belong to. */
+  readonly pictures = new Map<string, Picture[]>();
   private calls = new Map<string, Call>();
   private saying: { id: string; named: boolean; role: 'user' | 'agent'; text: string } | null = null;
   /** Tool calls that the user rejected. Agents report those as failed. */
@@ -84,6 +90,14 @@ export class Transcript {
     else this.items[at] = item;
     if (this.items.length > 5000) this.items.shift();
   }
+  /** Notes the images of an item and says how many there are. */
+  private show(id: string, all: Picture[]): { images?: number } {
+    if (!all.length) return {};
+    this.pictures.delete(id);
+    this.pictures.set(id, all);
+    if (this.pictures.size > withImages) this.pictures.delete(this.pictures.keys().next().value!);
+    return { images: all.length };
+  }
   /** Messages arrive in pieces. This one is complete. */
   flush(): AgentEventBody[] {
     const s = this.saying;
@@ -91,13 +105,15 @@ export class Transcript {
     if (!s) return [];
     // Our own words, sent along with the first prompt.
     if (s.role === 'user') s.text = s.text.replace(/^<instructions>[\s\S]*?<\/instructions>\s*/, '');
+    if (!s.text.trim() && this.pictures.has(s.id)) s.text = '[image]';
     if (!s.text.trim()) return [];
     const text = (this.items.find((i) => i.id === s.id)?.text ?? '') + s.text;
-    this.put({ id: s.id, role: s.role, text });
-    return [{ kind: 'message', id: s.id, role: s.role, text }];
+    const seen = this.pictures.get(s.id)?.length, images = seen ? { images: seen } : {};
+    this.put({ id: s.id, role: s.role, text, ...images });
+    return [{ kind: 'message', id: s.id, role: s.role, text, ...images }];
   }
-  typed(text: string): AgentEventBody[] {
-    const item = { id: randomUUID(), role: 'user' as const, text };
+  typed(text: string, images: Picture[] = []): AgentEventBody[] {
+    const id = randomUUID(), item = { id, role: 'user' as const, text, ...this.show(id, images) };
     this.put({ ...item, at: Date.now() });
     return [{ kind: 'message', ...item }];
   }
@@ -115,7 +131,9 @@ export class Transcript {
         const same = this.saying?.role === role && (u.messageId ? this.saying.id === u.messageId : !this.saying.named);
         const out = same ? [] : this.flush();
         this.saying ??= { id: u.messageId ?? randomUUID(), named: !!u.messageId, role, text: '' };
-        this.saying.text += contentText(u.content);
+        const image = imageIn(u.content);
+        if (image) this.show(this.saying.id, [...(this.pictures.get(this.saying.id) ?? []), image]);
+        else this.saying.text += contentText(u.content);
         return out;
       }
       case 'tool_call':
@@ -135,8 +153,8 @@ export class Transcript {
     const c = { ...old, ...given, toolCallId: u.toolCallId } as Call;
     this.calls.set(u.toolCallId, c);
     const status: ToolStatus = c.status === 'completed' ? 'completed' : c.status === 'failed' || c.status === 'cancelled' ? (this.rejected.has(c.toolCallId) ? 'declined' : 'failed') : 'started';
-    const files = filesOf(c), detail = detailOf(c), said = parts(c, 'content').map((x) => contentText(x.content)).join('\n').trim(), output = said || str(c.rawOutput);
-    const item: HistoryItem = { id: c.toolCallId, role: 'tool', text: summaryOf(c, this.cwd), status, ...(files.length ? { files } : {}), ...(detail ? { detail: clip(detail) } : {}), ...(output && final(status) ? { output: clip(output) } : {}) };
+    const files = filesOf(c), detail = detailOf(c), all = parts(c, 'content').map((x) => x.content), images = all.flatMap((x) => imageIn(x) ?? []), said = all.filter((x) => !imageIn(x)).map(contentText).join('\n').trim(), output = said || str(c.rawOutput);
+    const item: HistoryItem = { id: c.toolCallId, role: 'tool', text: summaryOf(c, this.cwd), status, ...(files.length ? { files } : {}), ...(detail ? { detail: clip(detail) } : {}), ...(output && final(status) ? { output: clip(output) } : {}), ...(final(status) ? this.show(c.toolCallId, images) : {}) };
     const before = this.items.find((i) => i.id === item.id);
     this.put({ ...item, at: before?.at ?? Date.now() });
     // Output that only grows is not worth an event each time.

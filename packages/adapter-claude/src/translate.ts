@@ -23,8 +23,19 @@ function summary(tool: string, input: Record<string, unknown>): string {
 }
 const filesOf = (input: Record<string, unknown>) => [input.file_path, input.notebook_path].filter((f): f is string => typeof f === 'string');
 
+/** The images among the parts of a message or of what a tool gave back. */
+const imagesOf = (content: unknown): any[] => (Array.isArray(content) ? content.filter((c) => c?.type === 'image' && c.source?.type === 'base64') : []);
+const counted = (content: unknown) => { const { length } = imagesOf(content); return length ? { images: length } : {}; };
 export const resultText = (content: unknown): string =>
-  typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n') : '';
+  typeof content === 'string' ? content : Array.isArray(content) ? content.filter((c) => !imagesOf([c]).length).map((c) => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n') : '';
+
+/** Whether this entry of a transcript holds the images of an item, and which. An item is what `toHistory` calls so. */
+export function imagesIn(m: any, item: string): string[] | null {
+  const content = m?.message?.content;
+  if (m?.type !== 'user' || !Array.isArray(content)) return null;
+  const result = content.find((b) => b?.type === 'tool_result' && b.tool_use_id === item), from = result ? result.content : item === `${m.uuid}:${content.findIndex((b) => b?.type === 'text')}` ? content : null;
+  return from && imagesOf(from).map((i) => i.source.data);
+}
 
 /** Files that a tool call changes. Reading one is not a change. */
 const changed = (tool: string, input: Record<string, unknown>) => (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) ? filesOf(input) : []);
@@ -74,7 +85,7 @@ export function translate(m: SDKMessage): AgentEventBody[] {
     }
     case 'user': {
       const content = Array.isArray(m.message.content) ? m.message.content : [];
-      const out = content.flatMap((b): AgentEventBody[] => (b.type === 'tool_result' ? [{ kind: 'tool', toolId: b.tool_use_id, name: '', summary: '', status: b.is_error ? 'failed' : 'completed', output: clip(resultText(b.content)) }] : []));
+      const out = content.flatMap((b): AgentEventBody[] => (b.type === 'tool_result' ? [{ kind: 'tool', toolId: b.tool_use_id, name: '', summary: '', status: b.is_error ? 'failed' : 'completed', output: clip(resultText(b.content)), ...counted(b.content) }] : []));
       return out.length ? out : native;
     }
     case 'result': {
@@ -166,14 +177,14 @@ export function toHistory(messages: { type: string; uuid: string; message: unkno
           return command && !isAside(command) ? [{ id, role: 'user', text: command }] : [];
         }
         if (m.type === 'user' && summarised.test(b.text)) return [{ id, role: 'agent', text: `*Claude shortened the conversation and goes on with this summary.*\n\n${b.text.replace(summarised, '')}` }];
-        return [{ id, role: m.type === 'user' ? 'user' : 'agent', text: b.text }];
+        return [{ id, role: m.type === 'user' ? 'user' : 'agent', text: b.text, ...(m.type === 'user' && n === blocks.findIndex((x) => x.type === 'text') ? counted(blocks) : {}) }];
       }
       if (b.type !== 'tool_use') return [];
       const result = results.get(b.id), files = changed(b.name, b.input ?? {});
       const used = result && !result.is_error ? plan.use(b.id, b.name, b.input) : null, steps = (result && plan.result(b.id, resultText(result.content), result.is_error)) ?? used;
       return [{
         id: b.id, role: 'tool', text: summary(b.name, b.input ?? {}), status: !result ? 'started' : result.is_error ? 'failed' : 'completed',
-        detail: clip(detail(b.name, b.input ?? {})), ...(files.length ? { files } : {}), ...(result ? { output: clip(resultText(result.content)) } : {}), ...(steps ? { plan: steps } : {}),
+        detail: clip(detail(b.name, b.input ?? {})), ...(files.length ? { files } : {}), ...(result ? { output: clip(resultText(result.content)), ...counted(result.content) } : {}), ...(steps ? { plan: steps } : {}),
       }];
     });
   });

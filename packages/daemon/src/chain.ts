@@ -28,6 +28,8 @@ export interface Plan {
   name?: string;
   model?: string;
   effort?: string;
+  /** Paths of files that go with the prompt. */
+  files?: string[];
   approvals?: Planned['approvals'];
   starts?: Planned['starts'];
   passOn?: boolean;
@@ -295,15 +297,17 @@ export class Chain {
    * Starts a planned agent, whether or not those before it have finished. `sent`: the prompt as the user saw and
    * sent it. It is theirs then, whoever wrote the card. For one from a campus file this is the only way.
    */
-  async start(key: string, sent?: string): Promise<string> {
+  async start(key: string, sent?: string, files?: string[]): Promise<string> {
     const was = this.get(key), links = this.before(key);
     if (sent !== undefined && !sent.trim()) throw new NotPossible('The prompt is empty.');
     if (sent === undefined && !was.prompt.trim()) throw new NotPossible('This card came without a prompt. Write one first.');
     if (sent === undefined && was.imported) throw new NotPossible('This card came with a campus file, so somebody else may have written its prompt. Open the card, read the prompt, and send it from there.');
-    const p = sent === undefined ? was : { ...was, prompt: sent.trim(), by: '', ...(was.standIn ? { name: firstLine(sent.trim()) } : {}) };
+    const p = sent === undefined ? was : { ...was, prompt: sent.trim(), ...(files ? { files } : {}), by: '', ...(was.standIn ? { name: firstLine(sent.trim()) } : {}) };
     this.set(p, { state: 'starting' });
     let session: string;
     try {
+      // Before it starts: without them it could not do what it is asked.
+      if (p.files?.length) await this.hub.files.check(p.files, p.cwd);
       session = await this.hub.launch(p.adapterId, {
         cwd: p.cwd, name: p.name, project: p.project, approvals: p.approvals, startedBy: p.by, ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(p.task ? { task: p.task } : {}), number: p.number, ...(p.standIn ? { standIn: true } : {}),
         // In other words than those of the file, it is the user's.
@@ -317,7 +321,7 @@ export class Chain {
     this.became(p, session);
     if (by && by.directs !== null && !this.hub.links.has(`${by.key} ${session}`)) this.hub.link(by.key, session, 'lead');
     this.given.set(session, Date.now());
-    await this.hub.send(session, prompt).catch((e: Error) => this.hub.open({ key: `${session}#unsent`, sessionKey: session, kind: 'attention', title: 'Started, but did not get its prompt', detail: `${e.message}\n\n${p.prompt}`, openedAt: Date.now() }));
+    await this.hub.send(session, prompt, false, '', p.files ? { files: p.files } : {}).catch((e: Error) => this.hub.open({ key: `${session}#unsent`, sessionKey: session, kind: 'attention', title: 'Started, but did not get its prompt', detail: `${e.message}\n\n${p.prompt}`, openedAt: Date.now() }));
     return session;
   }
   /** The session takes the place of the plan: on the canvas, and in every line. */
@@ -391,7 +395,7 @@ export class Chain {
     // What an agent plans that began as a card from a campus file is treated like that card, or a file could start agents in two steps.
     const task = this.hub.home(project, this.hub.taskNamed(project, o.task ?? '')), name = o.name?.trim(), foreign = this.hub.imported.has(by);
     const p: Planned = {
-      key, adapterId: o.adapter, cwd, project, task, number: 0, name: name ?? firstLine(prompt), ...(name ? {} : { standIn: true }), prompt, model: o.model?.trim() ?? '', effort: o.effort ?? '', approvals: o.approvals ?? 'native',
+      key, adapterId: o.adapter, cwd, project, task, number: 0, name: name ?? firstLine(prompt), ...(name ? {} : { standIn: true }), prompt, ...(o.files?.length ? { files: o.files } : {}), model: o.model?.trim() ?? '', effort: o.effort ?? '', approvals: o.approvals ?? 'native',
       starts: foreign ? 'ok' : o.starts ?? 'itself', ...(foreign ? { imported: true } : {}), passOn: o.passOn ?? true, createdAt: Date.now(), by, state: 'waiting', error: '',
     };
     const links = after.map((from): Link => ({ from, to: key, kind: 'then', since: o.now ? 0 : Date.now() }));

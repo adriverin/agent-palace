@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import {
-  NeedsConfirmation, NotPossible,
-  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type HistoryItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type StoredSession, type Usage,
+  NeedsConfirmation, NotPossible, toPicture,
+  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type HistoryItem, type LaunchOptions, type ModelChoice, type Picture, type PromptImage, type ProviderAdapter, type StoredSession, type Usage,
 } from '@acc/core';
 import { leftText } from '@acc/core/limits';
 import { Rpc, RpcError, type Msg, type Transport } from '@acc/core/rpc';
 import { connectSocket, readPages } from './client.ts';
 import { commands, findCommand, setEffort, setModel, type Outcome, type Settings, type Thread as Target } from './commands.ts';
 import { testedVersion, type Model, type RateLimits, type Skill, type Thread, type ThreadStatus } from './protocol.ts';
-import { requestKey, toApprovals, toExecution, toHistory, toLimits, toResponse, translate } from './translate.ts';
+import { imagesOf, requestKey, toApprovals, toExecution, toHistory, toLimits, toResponse, translate } from './translate.ts';
 
 interface Followed {
   turnId: string | null;
@@ -46,7 +47,7 @@ const extras = ({ tools, instructions, effort }: Extras & { effort?: string }) =
   ...(instructions ? { developerInstructions: instructions } : {}),
 });
 
-const input = (text: string): object[] => [{ type: 'text', text, text_elements: [] }];
+const input = (text: string, images: PromptImage[] = []): object[] => [{ type: 'text', text, text_elements: [] }, ...images.map((i) => ({ type: 'localImage', path: i.path }))];
 const thousand = (n: number) => `${Math.round(n / 1000)}k`;
 const yes: Can = { ok: true };
 
@@ -337,7 +338,7 @@ export class CodexAdapter implements ProviderAdapter {
     const f = this.track(id);
     if (o.tools) f.tools = this.equipped(id, o.tools.name);
     this.announce(r);
-    if (o.prompt) await this.send(id, o.prompt);
+    if (o.prompt) await this.send(id, o.prompt, o.images);
     return id;
   }
 
@@ -424,17 +425,17 @@ export class CodexAdapter implements ProviderAdapter {
     if ('say' in done) this.answer(id, done.say);
   }
 
-  async send(id: string, text: string) {
+  async send(id: string, text: string, images: PromptImage[] = []) {
     const { f } = this.need(id), run = findCommand(text);
     await f.tools;
     delete f.tools;
-    return run ? this.command(id, text.trim(), run) : this.prompt(id, text);
+    return run ? this.command(id, text.trim(), run) : this.prompt(id, text, images);
   }
-  private async prompt(id: string, text: string) {
+  private async prompt(id: string, text: string, images: PromptImage[] = []) {
     const { rpc, f } = this.need(id), named = [...text.matchAll(/(?:^|\s)\$([\w:-]+)/g)].map((m) => m[1]);
     // Naming a skill is enough for people. Codex wants to know where it is, too.
     const skills = named.length ? (await this.skills(rpc, f.cwd).catch(() => [])).filter((s) => named.includes(s.name)) : [];
-    const said = [...input(text), ...skills.map((s) => ({ type: 'skill', name: s.name, path: s.path }))];
+    const said = [...input(text, images), ...skills.map((s) => ({ type: 'skill', name: s.name, path: s.path }))];
     if (f.turnId) {
       try {
         await rpc.call('turn/steer', { threadId: id, expectedTurnId: f.turnId, input: said });
@@ -467,6 +468,22 @@ export class CodexAdapter implements ProviderAdapter {
   async history(id: string, o: { limit?: number } = {}): Promise<HistoryItem[]> {
     const rpc = await this.open();
     return toHistory((await readPages(rpc, 'thread/items/list', { threadId: id, sortDirection: 'desc' }, o.limit ?? 100)).reverse());
+  }
+
+  async image(id: string, { item, n }: { item: string; n: number }): Promise<Picture | null> {
+    const rpc = await this.open();
+    let cursor: unknown = null;
+    // Most often it is one of the last. Codex has no way to ask for a single one.
+    for (let page = 0; page < 40; page++) {
+      const { data, nextCursor }: any = await rpc.call('thread/items/list', { threadId: id, sortDirection: 'desc', limit: 50, ...(cursor ? { cursor } : {}) });
+      const hit = data.find((e: any) => String(e.item.id) === item);
+      if (hit) {
+        const at = imagesOf(hit.item)[n];
+        return at ? toPicture('kept' in at ? at.kept : await fs.readFile(at.path, 'base64').catch(() => null)) : null;
+      }
+      if (!data.length || !(cursor = nextCursor)) break;
+    }
+    return null;
   }
 
   async listStored(o: { limit?: number } = {}): Promise<StoredSession[]> {

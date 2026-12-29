@@ -1,8 +1,9 @@
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  NeedsConfirmation, NotPossible,
-  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type HistoryItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type SessionInfo, type StoredSession,
+  NeedsConfirmation, NotPossible, unseen,
+  type AdapterSink, type AgentEventBody, type Answer, type Can, type Capabilities, type Command, type Extras, type HistoryItem, type LaunchOptions, type ModelChoice, type Picture, type PromptImage, type ProviderAdapter, type SessionInfo, type StoredSession,
 } from '@acc/core';
 import { Rpc, RpcError, type Msg } from '@acc/core/rpc';
 import type { AcpAgent } from './agents.ts';
@@ -59,7 +60,7 @@ export class AcpAdapter implements ProviderAdapter {
   private running = new Set<AgentProcess>();
   /** Sessions that this app had open last, so nobody else is expected to have them. */
   private ours = new Set<string>();
-  private closed = new Map<string, { items: HistoryItem[]; at: number }>();
+  private closed = new Map<string, { talk: Transcript; at: number }>();
   private known: any = null;
   /** What a session offered last. Without one, the agent does not say. */
   private offered: Command[] = [];
@@ -205,7 +206,7 @@ export class AcpAdapter implements ProviderAdapter {
       return { id, reply };
     });
     if (o.instructions) this.need(id).instructions = o.instructions;
-    if (o.prompt) await this.send(id, o.prompt);
+    if (o.prompt) await this.send(id, o.prompt, o.images);
     return id;
   }
 
@@ -238,7 +239,7 @@ export class AcpAdapter implements ProviderAdapter {
   private leave(id: string, o: Open) {
     clearTimeout(o.stopping);
     this.open.delete(id);
-    this.closed.set(id, { items: o.talk.items, at: Date.now() });
+    this.closed.set(id, { talk: o.talk, at: Date.now() });
     if (this.closed.size > 20) this.closed.delete(this.closed.keys().next().value!);
   }
   /** The process ended without being asked to. */
@@ -284,16 +285,19 @@ export class AcpAdapter implements ProviderAdapter {
     return o;
   }
 
-  async send(id: string, text: string) {
+  async send(id: string, text: string, images: PromptImage[] = []) {
+    const sees = !!this.need(id).agent.capabilities.promptCapabilities?.image;
+    const seen = sees ? await Promise.all(images.map(async (i): Promise<Picture> => ({ type: i.type, data: await fs.readFile(i.path, 'base64') }))) : [];
+    if (images.length && !sees) text = unseen(text);
     const o = this.need(id);
     if (o.busy) throw new NotPossible(oneAtATime);
     o.busy = true;
     this.emit(id, { kind: 'execution', execution: 'working' });
-    for (const body of o.talk.typed(text)) this.emit(id, body);
+    for (const body of o.talk.typed(text, seen)) this.emit(id, body);
     const before = o.instructions ? [{ type: 'text', text: `<instructions>\n${o.instructions}\n</instructions>` }] : [];
     o.instructions = '';
     // The reply comes when the turn is over, however long that takes.
-    void o.agent.rpc.call('session/prompt', { sessionId: id, prompt: [...before, { type: 'text', text }] }, 0).then(
+    void o.agent.rpc.call('session/prompt', { sessionId: id, prompt: [...before, { type: 'text', text }, ...seen.map((i) => ({ type: 'image', mimeType: i.type, data: i.data }))] }, 0).then(
       (r) => this.finish(id, o, outcomeOf(r?.stopReason)),
       (e: Error) => e instanceof RpcError && this.finish(id, o, { outcome: 'failed', error: [e.message, detailOf(e)].filter(Boolean).join(' ') }),
     );
@@ -342,9 +346,9 @@ export class AcpAdapter implements ProviderAdapter {
   async history(id: string, o: { limit?: number; cwd?: string } = {}): Promise<HistoryItem[]> {
     const limit = o.limit ?? 100, open = this.open.get(id), recent = this.closed.get(id);
     if (open) return open.talk.items.slice(-limit);
-    if (recent && Date.now() - recent.at < 60_000) return recent.items.slice(-limit);
+    if (recent && Date.now() - recent.at < 60_000) return recent.talk.items.slice(-limit);
     if (!o.cwd) throw new NotPossible('The folder of this conversation is not known.');
-    const items = await this.briefly(o.cwd, async (a) => {
+    const talk = await this.briefly(o.cwd, async (a) => {
       if (!a.capabilities.loadSession) throw new NotPossible('This agent does not give back earlier conversations.');
       const talk = new Transcript(o.cwd!);
       a.rpc.onServer = (m) => {
@@ -353,10 +357,14 @@ export class AcpAdapter implements ProviderAdapter {
       };
       await this.enter(a, 'session/load', { sessionId: id, cwd: o.cwd, mcpServers: [] });
       talk.end();
-      return talk.items;
+      return talk;
     });
-    this.closed.set(id, { items, at: Date.now() });
-    return items.slice(-limit);
+    this.closed.set(id, { talk, at: Date.now() });
+    return talk.items.slice(-limit);
+  }
+  /** Agents do not give back a single item, so it is only here as long as its conversation is. */
+  async image(id: string, { item, n }: { item: string; n: number }) {
+    return (this.open.get(id)?.talk ?? this.closed.get(id)?.talk)?.pictures.get(item)?.[n] ?? null;
   }
 
   async listStored(o: { limit?: number } = {}): Promise<StoredSession[]> {

@@ -48,6 +48,28 @@ const changesText = (changes: any[] = []) =>
     return `${c.path}\n${mark ? diff.split('\n').map((l) => `${mark} ${l}`).join('\n') : diff}`;
   }).join('\n');
 
+/** Where the images of an item are: in the item itself, or in a file that Codex names there. */
+export function imagesOf(i: any): ({ kept: string } | { path: string })[] {
+  const kept = (all: any[], of: (c: any) => unknown) => all.map(of).filter((x): x is string => typeof x === 'string').map((x) => ({ kept: x }));
+  // An address on the net is not followed.
+  const inside = (url: unknown) => (typeof url === 'string' && url.startsWith('data:') ? url : undefined);
+  switch (i.type) {
+    case 'imageView':
+      return typeof i.path === 'string' ? [{ path: i.path }] : [];
+    case 'imageGeneration':
+      return typeof i.savedPath === 'string' ? [{ path: i.savedPath }] : i.result ? kept([i], () => i.result) : [];
+    case 'mcpToolCall':
+      return kept(i.result?.content ?? [], (c) => (c?.type === 'image' ? c.data : undefined));
+    case 'dynamicToolCall':
+      return kept(i.contentItems ?? [], (c) => inside(c?.imageUrl));
+    case 'userMessage':
+      return (i.content ?? []).flatMap((c: any) => (c.type === 'localImage' && typeof c.path === 'string' ? [{ path: c.path }] : kept([c], () => (c.type === 'image' ? inside(c.url) : undefined))));
+    default:
+      return [];
+  }
+}
+const counted = (i: any) => { const { length } = imagesOf(i); return length ? { images: length } : {}; };
+
 function tool(item: any, phase: 'started' | 'completed'): AgentEventBody | null {
   const status = phase === 'started' ? 'started' : item.status === 'declined' ? 'declined' : item.status === 'failed' ? 'failed' : 'completed';
   const base = { kind: 'tool', toolId: item.id, status } as const;
@@ -59,9 +81,13 @@ function tool(item: any, phase: 'started' | 'completed'): AgentEventBody | null 
       return { ...base, name: 'edit', summary: `Edit ${files.join(', ')}`, files, detail: clip(changesText(item.changes)) };
     }
     case 'mcpToolCall':
-      return { ...base, name: `${item.server}.${item.tool}`, summary: `${item.server}: ${item.tool}`, detail: clip(JSON.stringify(item.arguments ?? {}, null, 2)) };
+      return { ...base, name: `${item.server}.${item.tool}`, summary: `${item.server}: ${item.tool}`, detail: clip(JSON.stringify(item.arguments ?? {}, null, 2)), ...counted(item) };
     case 'dynamicToolCall':
-      return { ...base, name: item.tool, summary: item.tool };
+      return { ...base, name: item.tool, summary: item.tool, ...counted(item) };
+    case 'imageView':
+      return { ...base, name: 'view_image', summary: `View ${item.path ?? 'an image'}`, ...counted(item) };
+    case 'imageGeneration':
+      return { ...base, name: 'image', summary: 'Make an image', ...(item.revisedPrompt ? { detail: clip(item.revisedPrompt) } : {}), ...counted(item) };
     case 'webSearch':
       return { ...base, name: 'web_search', summary: `Search ${item.query ?? ''}`.trim() };
     case 'contextCompaction':
@@ -105,7 +131,7 @@ export function translate(m: Msg, itemOf: (itemId: string) => any = () => undefi
     case 'item/completed': {
       const i = p.item;
       if (i.type === 'agentMessage') return [{ kind: 'message', id: i.id, role: 'agent', text: i.text ?? '', ...(i.questions?.length ? { question: toQuestion(i.questions[0], 0) } : {}) }];
-      if (i.type === 'userMessage') return [{ kind: 'message', id: i.id, role: 'user', text: userText(i) }];
+      if (i.type === 'userMessage') return [{ kind: 'message', id: i.id, role: 'user', text: userText(i), ...counted(i) }];
       // What plan mode ends with.
       if (i.type === 'plan') return [{ kind: 'message', id: i.id, role: 'agent', text: i.text ?? '' }];
       const t = tool(i, 'completed');
@@ -117,8 +143,8 @@ export function translate(m: Msg, itemOf: (itemId: string) => any = () => undefi
   }
 }
 
-/** Skills are named in the text as well. */
-const userText = (i: any) => (i.content ?? []).filter((c: any) => c.type !== 'skill').map((c: any) => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n');
+/** Skills are named in the text as well, and images are shown. */
+const userText = (i: any) => (i.content ?? []).filter((c: any) => c.type !== 'skill' && !imagesOf({ type: 'userMessage', content: [c] }).length).map((c: any) => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n');
 
 const length = (w: { windowDurationMins: number | null }) => (w.windowDurationMins ? span(w.windowDurationMins) : 'Plan');
 /** Each kind of use has a limit for a few hours and one for the week. Some models are counted apart. */
@@ -184,11 +210,11 @@ export function toHistory(entries: any[]): HistoryItem[] {
     const i = e.item;
     const at = e.completedAtMs ?? e.startedAtMs;
     const base = { id: String(i.id), ...(at ? { at } : {}) };
-    if (i.type === 'userMessage') return [{ ...base, role: 'user', text: userText(i) }];
+    if (i.type === 'userMessage') return [{ ...base, role: 'user', text: userText(i), ...counted(i) }];
     if (i.type === 'agentMessage' || i.type === 'plan') return i.text ? [{ ...base, role: 'agent', text: i.text }] : [];
     const t = tool(i, 'completed');
     if (t?.kind !== 'tool') return [];
-    const { files, detail, output } = t;
-    return [{ ...base, role: 'tool', text: t.summary, status: i.status === 'inProgress' ? 'started' : t.status, ...(files ? { files } : {}), ...(detail ? { detail } : {}), ...(output ? { output } : {}) }];
+    const { files, detail, output, images } = t;
+    return [{ ...base, role: 'tool', text: t.summary, status: i.status === 'inProgress' ? 'started' : t.status, ...(files ? { files } : {}), ...(detail ? { detail } : {}), ...(output ? { output } : {}), ...(images ? { images } : {}) }];
   });
 }

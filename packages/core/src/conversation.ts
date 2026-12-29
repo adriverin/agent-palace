@@ -7,12 +7,12 @@ const unnamed = 'live-';
 /** Adds one live event to a conversation. */
 export function addEvent(items: HistoryItem[], e: AgentEvent): HistoryItem[] {
   let next: HistoryItem | null = null;
-  if (e.kind === 'message' && e.text.trim()) next = { id: e.id ?? `${unnamed}${e.at}`, role: e.role, text: e.text, at: e.at };
+  if (e.kind === 'message' && e.text.trim()) next = { id: e.id ?? `${unnamed}${e.at}`, role: e.role, text: e.text, at: e.at, ...(e.images ? { images: e.images } : {}) };
   if (e.kind === 'tool') {
-    const { toolId: id, summary, status, files, detail, output } = e;
+    const { toolId: id, summary, status, files, detail, output, images } = e;
     const old = items.find((i) => i.id === id);
     if (!old && !summary) return items;
-    next = { ...(old ?? { id, role: 'tool', at: e.at }), text: summary || old!.text, role: 'tool', status, ...(files ? { files } : {}), ...(detail ? { detail } : {}), ...(output ? { output } : {}) };
+    next = { ...(old ?? { id, role: 'tool', at: e.at }), text: summary || old!.text, role: 'tool', status, ...(files ? { files } : {}), ...(detail ? { detail } : {}), ...(output ? { output } : {}), ...(images ? { images } : {}) };
   }
   if (!next) return items;
   const at = items.findIndex((i) => i.id === next.id);

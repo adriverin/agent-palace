@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   addEvent, applyEvent, atWork, chosenTask, clearing, clears, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, NeedsConfirmation, newSession, NotPossible, sessionKey, suggestPrefix, survivesRestart, withTold,
-  type AdapterHealth, type AgentEvent, type Answer, type Before, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Session, type TaskState, type Usage,
+  type AdapterHealth, type AgentEvent, type Answer, type Before, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type Picture, type ProviderAdapter, type Session, type TaskState, type Usage,
 } from '@acc/core';
 import { projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
 import type { CampusConfig, CampusExport, CampusExportOptions, CampusMap } from '@acc/campus/world';
@@ -13,6 +13,7 @@ import { Campus } from './campus.ts';
 import { bringIn, check, exportCampus } from './campus-file.ts';
 import { Cards, of, rhythm, type Rhythm } from './cards.ts';
 import { chatInstructions, Control, instructions } from './control.ts';
+import { Files, suggest, type Uploaded } from './files.ts';
 import { changes, fileDiff, log, type ChangedFile, type Changes, type FileDiff, type Scope } from './git.ts';
 import { merge, readme, type Past, type Step } from './past.ts';
 import { Boards, findBoard, readTask, taskAfter, type Board, type BoardTask, type TaskDetail, type TaskRef } from './kanvas.ts';
@@ -97,10 +98,14 @@ const untilde = (p: string) => p.replace(/^~(?=\/|$)/, os.homedir());
 const ownSettings = 'This agent decides by its own settings when to ask. Change them there.';
 const ownModel = 'The model of this agent can only be chosen in its own settings.';
 const ownEffort = 'How much this agent reasons can only be chosen in its own settings.';
+type Prompt = Awaited<ReturnType<Files['give']>>;
+export type { Uploaded };
 /** What else holds for a prompt and what follows it. */
 export interface More {
   /** It reasons this much from here on. */
   effort?: string;
+  /** Paths of files that go with the prompt, from the folder of the agent if they are not full ones. */
+  files?: string[];
 }
 
 export class Hub {
@@ -135,6 +140,8 @@ export class Hub {
   private equipped = new Map<string, string>();
   private controls = new Map<string, Promise<Control | Helper>>();
   readonly chain: Chain;
+  /** What the user has given to agents. */
+  readonly files: Files;
   readonly campus: Campus;
   private cards: Cards;
   private summarising = new Map<string, Promise<void>>();
@@ -169,6 +176,7 @@ export class Hub {
     this.campus = new Campus(this, store);
     this.cards = new Cards(this, o.cards ?? rhythm);
     this.info = o.info;
+    this.files = new Files(o.info ? path.dirname(o.info) : path.join(os.tmpdir(), 'agent-control-centre'));
     this.limits = new Limits(adapters, { tell: (adapterId, usage) => this.tell({ type: 'usage', adapterId, usage }), watched: () => this.clients.size > 0, ...(o.limits ? { ages: o.limits } : {}) });
     this.adapters = new Map(adapters.map((a) => [a.id, a]));
     this.boards = new Boards((b) => this.boardChanged(b));
@@ -225,6 +233,7 @@ export class Hub {
       if (busy.includes(key)) this.open({ key: `${key}#stopped@${Date.now()}`, sessionKey: key, kind: 'attention', title: 'Was working when the app closed', detail: 'Send a prompt to continue.', openedAt: Date.now() });
       this.store.saveSession(s);
     }
+    void this.files.tidy([...this.chain.planned.values()].flatMap((p) => p.files ?? [])).catch(() => {});
     this.campus.begin();
     this.chain.begin();
     this.limits.start();
@@ -731,13 +740,17 @@ export class Hub {
    * there to talk to. It can do without a folder. `startedBy`: the agent that wanted it, if it was not the user.
    * `number` and `standIn` come from the plan that it was. `imported`: its prompt, if that came with a campus file.
    */
-  async launch(adapterId: string, o: LaunchOptions & { task?: string; number?: number; standIn?: boolean; project?: string; boardTask?: string; directs?: string; chat?: boolean; startedBy?: string; imported?: string }): Promise<string> {
+  async launch(adapterId: string, o: LaunchOptions & { files?: string[]; task?: string; number?: number; standIn?: boolean; project?: string; boardTask?: string; directs?: string; chat?: boolean; startedBy?: string; imported?: string }): Promise<string> {
     if (o.directs !== undefined && !this.info) throw new NotPossible('Orchestrators are not available here.');
-    const { task, number, standIn = false, directs = null, chat = false, project = directs === '' ? 'Orchestrator' : directs ?? undefined, name: given, boardTask, startedBy, imported, ...options } = { ...o, cwd: this.folder(o.cwd || (o.directs === undefined ? '' : this.folderFor(o.directs))) };
+    const { task, number, standIn = false, directs = null, chat = false, project = directs === '' ? 'Orchestrator' : directs ?? undefined, name: given, boardTask, startedBy, imported, files, ...options } = { ...o, cwd: this.folder(o.cwd || (o.directs === undefined ? '' : this.folderFor(o.directs))) };
     // Before anything starts.
     if (boardTask) this.findTask(options.cwd, boardTask);
     const name = given ?? (directs === null ? undefined : chat ? directs || 'All projects' : 'Orchestrator');
     this.allowed(adapterId, options.approvals);
+    if (files?.length) {
+      const { text: prompt, images } = await this.files.give(options.prompt ?? '', files, options.cwd);
+      Object.assign(options, { prompt, images });
+    }
     const a = this.adapter(adapterId), helps = !!this.info && (directs !== null || this.settings.handOver || this.settings.planTasks);
     // Its tools can call before the launch is over.
     const ticket = randomBytes(24).toString('base64url'), known = Promise.withResolvers<string>();
@@ -746,7 +759,7 @@ export class Hub {
     const release = this.hold(a);
     let nativeId: string;
     try {
-      nativeId = await a.launch({ ...options, ...(helps ? this.extras(ticket, directs, chat) : {}) });
+      nativeId = await a.launch({ ...options, reads: this.files.folder, ...(helps ? this.extras(ticket, directs, chat) : {}) });
     } catch (e) {
       release();
       this.tickets.delete(ticket);
@@ -777,7 +790,8 @@ export class Hub {
           this.store.setImported(key, foreign);
           this.imported.set(key, foreign);
         }
-        if (!standIn && !s.name && o.prompt) this.keep({ ...s, name: o.prompt.trim().split('\n')[0]!.slice(0, 80), standIn: true });
+        const begins = o.prompt?.trim().split('\n')[0] || (files?.[0] && path.basename(files[0]));
+        if (!standIn && !s.name && begins) this.keep({ ...s, name: begins.slice(0, 80), standIn: true });
       });
     } finally {
       release();
@@ -791,7 +805,7 @@ export class Hub {
   }
   /** Says something in that conversation. It begins with the first message, with this agent. With `model`, it goes on with that one from here. */
   async ask(project: string, text: string, adapterId: string, confirmed = false, model = '', more: More = {}): Promise<string> {
-    if (!text.trim()) throw new NotPossible('The message is empty.');
+    if (!text.trim() && !more.files?.length) throw new NotPossible('The message is empty.');
     // Two messages in a row must not begin two conversations. So from finding that there is none to noting
     // that one begins, nothing else may run: no `await` in between, not even for something that is there already.
     let key: string | undefined;
@@ -838,11 +852,12 @@ export class Hub {
     return { ...(s.cwd ? { cwd: s.cwd } : {}), ...(a.setApprovals && s.approvals !== 'unknown' ? { approvals: s.approvals === 'user' ? 'ask' as const : 'automatic' as const } : {}), ...(s.effort ? { effort: s.effort } : {}), ...this.toolsOf(s) };
   }
   private toolsOf(s: Session): Extras {
-    if (!this.info || (s.directs === null && !this.settings.handOver && !this.settings.planTasks)) return {};
+    const reads = this.files.folder;
+    if (!this.info || (s.directs === null && !this.settings.handOver && !this.settings.planTasks)) return { reads };
     let ticket = this.equipped.get(s.key);
     // It counts as its tools once they have called: a session that runs already does not get them.
     if (!ticket && s.directs === null) this.tickets.set((ticket = randomBytes(24).toString('base64url')), { directs: null, chat: false, key: Promise.resolve(s.key) });
-    return ticket ? this.extras(ticket, s.directs, s.chat) : {};
+    return { reads, ...(ticket ? this.extras(ticket, s.directs, s.chat) : {}) };
   }
   private settled(key: string) {
     if (this.changing.has(key)) throw new NotPossible('Its agent is being changed. Try again in a moment.');
@@ -854,9 +869,11 @@ export class Hub {
 
   /** Sends a prompt, resuming the session first if needed. With `model`, it goes on with that one from here. */
   async send(key: string, text: string, confirmed = false, model = '', more: More = {}) {
-    const { s, a } = this.get(key);
-    if (!text.trim()) throw new NotPossible('The prompt is empty.');
-    if (clears(text)) return this.clear(key, confirmed);
+    const { cwd } = this.get(key).s, files = !!more.files?.length;
+    if (!text.trim() && !files) throw new NotPossible('The prompt is empty.');
+    if (clears(text) && !files) return this.clear(key, confirmed);
+    // Making images smaller takes a moment, and the card can change its agent in it.
+    const given = files ? await this.files.give(text, more.files, cwd) : { text, images: [] }, { s, a } = this.get(key);
     this.settled(key);
     this.settable(a, model, more);
     if (!a.capabilities(s.nativeId).send.ok) await this.attach(key, confirmed);
@@ -866,7 +883,7 @@ export class Hub {
     // An orchestrator that waits for others should hear the user first.
     const ticket = s.directs === null ? undefined : this.equipped.get(key);
     if (ticket) void this.controls.get(ticket)?.then((c) => c instanceof Control && c.nudge());
-    await a.send(nativeId, text);
+    await a.send(nativeId, given.text, given.images);
     this.used(key);
   }
 
@@ -890,8 +907,8 @@ export class Hub {
    * Without `model`, it is the usual one of that agent.
    */
   async continueWith(key: string, adapterId: string, text: string, model = '', more: More = {}) {
-    const { s, a: from } = this.get(key), to = this.adapter(adapterId), prompt = text.trim(), health = this.health.get(to.id);
-    if (!prompt) throw new NotPossible('The prompt is empty.');
+    const { s, a: from } = this.get(key), to = this.adapter(adapterId), health = this.health.get(to.id);
+    if (!text.trim() && !more.files?.length) throw new NotPossible('The prompt is empty.');
     if (to === from) throw new NotPossible('This agent has the conversation already.');
     if (!health?.ok) throw new NotPossible(`This agent is not available${health?.note ? `: ${health.note}` : '.'}`);
     if (!s.cwd) throw new NotPossible('The folder of this conversation is not known.');
@@ -900,6 +917,7 @@ export class Hub {
     this.settled(key);
     this.changing.add(key);
     try {
+      const prompt = await this.files.give(text.trim(), more.files, s.cwd);
       if (atWork(s)) await this.halt(s, from);
       if (to.adopt && to.provider === from.provider && !s.earlier.at(-1)?.unused) await this.moveTo(key, from, to, prompt, model, more);
       else await this.tellTo(key, from, to, prompt, model, more);
@@ -937,7 +955,7 @@ export class Hub {
     });
     return () => show(before);
   }
-  private async moveTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string, model: string, more: More) {
+  private async moveTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: Prompt, model: string, more: More) {
     const { nativeId, attached } = this.sessions.get(key)!, other = this.keyOf(to.id, nativeId);
     if (other !== key && this.sessions.has(other)) throw new NotPossible('This account has a card of its own for this conversation. Go on there, or remove that one from the list first.');
     if (attached) await from.release(nativeId);
@@ -946,14 +964,14 @@ export class Hub {
     try {
       await to.attach(nativeId, this.resuming(this.sessions.get(key)!, to));
       await this.choose(to, nativeId, model, more);
-      await to.send(nativeId, prompt);
+      await to.send(nativeId, prompt.text, prompt.images);
     } catch (e) {
       await to.release(nativeId).catch(() => {});
       undo();
       throw e;
     }
   }
-  private async tellTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: string, model: string, more: More) {
+  private async tellTo(key: string, from: ProviderAdapter, to: ProviderAdapter, prompt: Prompt, model: string, more: More) {
     const items = await this.history(key, 1000, 'known'), s = this.sessions.get(key)!, since = s.earlier.slice(s.earlier.findLastIndex((b) => b.cleared) + 1), was = [...new Set([...since.map((b) => b.adapterId), s.adapterId])].join(', ');
     const release = this.hold(to);
     let nativeId = '', undo = () => {};
@@ -963,7 +981,7 @@ export class Hub {
       if (s.attached) await from.release(s.nativeId);
       undo = this.swap(key, to, nativeId, 'told');
       this.letIn(to, nativeId);
-      await to.send(nativeId, items.length ? withTold(prompt, was, retell(items, s.plan)) : prompt);
+      await to.send(nativeId, items.length ? withTold(prompt.text, was, retell(items, s.plan)) : prompt.text, prompt.images);
     } catch (e) {
       if (nativeId) await to.release(nativeId).catch(() => {});
       undo();
@@ -1070,6 +1088,17 @@ export class Hub {
       all = [...(items ?? []).map((i) => ({ ...i, id: `${b.nativeId}:${i.id}` })), ...all];
     }
     return all;
+  }
+  /** An image that stands in the conversation of an agent, by its item and its place there. */
+  async image(key: string, item: string, n: number): Promise<Picture | null> {
+    const { s, a } = this.get(key);
+    // Those of agents before it have the name of their conversation in front (see `history`).
+    const b = s.earlier.find((x) => item.startsWith(`${x.nativeId}:`)), from = b ? this.adapters.get(b.adapterId) : a;
+    return (await from?.image?.(b?.nativeId ?? s.nativeId, { item: b ? item.slice(b.nativeId.length + 1) : item, n, cwd: s.cwd })) ?? null;
+  }
+  /** Files of a folder that go with what was typed so far. */
+  filesIn(cwd: string, typed: string): Promise<string[]> {
+    return suggest(this.folder(cwd), typed);
   }
   /** Folders that start with what was typed so far. */
   folders(typed: string): string[] {

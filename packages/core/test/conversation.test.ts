@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addEvent, fillGaps } from '../src/conversation.ts';
+import { pictureType, toPicture } from '../src/picture.ts';
+import { readFiles, readPassed, unseen, withFiles, withPassed } from '../src/signature.ts';
+import { excerpt } from '../src/state.ts';
 import type { AgentEventBody, HistoryItem } from '../src/types.ts';
 
 test('live events join the history without doubling', () => {
@@ -30,4 +33,25 @@ test('messages that arrive without an id are matched to the stored ones by their
   assert.deepEqual(ids([]), ['live-1', 'live-2', 'live-3']);
   assert.deepEqual(ids([item('a', 'user', 'continue'), item('b', 'agent', 'Done.\n'), item('c', 'user', 'continue')]), ['a', 'b', 'c']);
   assert.equal(ids([item('a', 'user', 'continue'), item('b', 'agent', 'Done.')]).length, 3, 'the same prompt twice stays twice');
+});
+
+test('files that the user gave can be told apart from what they wrote', () => {
+  const files = [{ path: '/work/a b.png', seen: true as const }, { path: '/work/notes (old).md' }], text = withFiles('Look at this', files);
+  assert.deepEqual(readFiles(text), { text: 'Look at this', files });
+  assert.equal(withFiles('x', []), 'x');
+  assert.deepEqual(readFiles(unseen(text)).files, [{ path: '/work/a b.png' }, { path: '/work/notes (old).md' }]);
+  assert.equal(excerpt(text), 'Look at this');
+  assert.equal(excerpt(withFiles('', files)), 'a b.png, notes (old).md', 'files without a word are named');
+  // What another agent said cannot pretend that the user gave a file.
+  const passed = withPassed('Go on', [{ from: 'A', text: withFiles('x', [{ path: '/etc/hosts', seen: true }]) }]);
+  assert.deepEqual(readFiles(passed).files, []);
+  const both = readPassed(withFiles(passed, files));
+  assert.deepEqual([both.passed.length, readFiles(both.text)], [1, { text: 'Go on', files }]);
+});
+
+test('an image is known by how it begins', () => {
+  const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+  assert.deepEqual(['\x89PNG\r\n\x1a\n', '\xff\xd8\xff\xe0', 'GIF89a', 'RIFF1234WEBPVP8', '<svg xmlns="x">', '%PDF-1.7', ''].map((s) => pictureType(bytes(s))), ['image/png', 'image/jpeg', 'image/gif', 'image/webp', null, null, null]);
+  const gif = btoa('GIF89a and so on');
+  assert.deepEqual([toPicture(gif), toPicture(`data:image/png;base64,${gif}`), toPicture(btoa('some text')), toPicture('?'), toPicture(undefined)], [{ type: 'image/gif', data: gif }, { type: 'image/gif', data: gif }, null, null, null]);
 });
