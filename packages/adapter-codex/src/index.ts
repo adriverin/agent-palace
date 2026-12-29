@@ -48,6 +48,11 @@ const extras = ({ tools, instructions, effort }: Extras & { effort?: string }) =
   ...(instructions ? { developerInstructions: instructions } : {}),
 });
 
+/** Nothing that is too large to show, and nothing that never ends. */
+const contentOf = async (file: string) => {
+  const s = await fs.stat(file).catch(() => null);
+  return s?.isFile() && s.size <= 20 * 1024 * 1024 ? fs.readFile(file, 'base64').catch(() => null) : null;
+};
 const input = (text: string, images: PromptImage[] = []): object[] => [{ type: 'text', text, text_elements: [] }, ...images.map((i) => ({ type: 'localImage', path: i.path }))];
 const thousand = (n: number) => `${Math.round(n / 1000)}k`;
 const yes: Can = { ok: true };
@@ -483,7 +488,7 @@ export class CodexAdapter implements ProviderAdapter {
       const hit = data.find((e: any) => String(e.item.id) === item);
       if (hit) {
         const at = imagesOf(hit.item)[n];
-        return at ? toPicture('kept' in at ? at.kept : await fs.readFile(at.path, 'base64').catch(() => null)) : null;
+        return at ? toPicture('kept' in at ? at.kept : await contentOf(at.path)) : null;
       }
       if (!data.length || !(cursor = nextCursor)) break;
     }

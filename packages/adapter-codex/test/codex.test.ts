@@ -496,12 +496,15 @@ test('images: the prompt brings them, and those of its steps can be shown', asyn
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-codex-')), file = path.join(dir, 'a.png'), notes = path.join(dir, 'notes.png');
   fs.writeFileSync(file, Buffer.from(png, 'base64'));
   fs.writeFileSync(notes, 'secret text');
+  const huge = path.join(dir, 'huge.png');
+  fs.copyFileSync(file, huge);
+  fs.truncateSync(huge, 21 * 1024 * 1024);
   const { server, adapter, rec } = await setup(), id = await adapter.launch({ cwd: '/work/project', prompt: 'look', images: [{ path: file, type: 'image/png' }] });
   assert.deepEqual(server.calls('turn/start')[0]!.params.input, [{ type: 'text', text: 'look', text_elements: [] }, { type: 'localImage', path: file }]);
   const items = [
     { type: 'userMessage', id: 'u', content: [{ type: 'text', text: 'look' }, { type: 'localImage', path: file }, { type: 'image', url: 'https://example.com/x.png' }] },
     { type: 'imageView', id: 'v', path: file },
-    { type: 'imageView', id: 'fake', path: notes },
+    { type: 'imageView', id: 'fake', path: notes }, { type: 'imageView', id: 'huge', path: huge }, { type: 'imageView', id: 'endless', path: '/dev/zero' },
     { type: 'mcpToolCall', id: 'm', server: 'browser', tool: 'screenshot', arguments: {}, status: 'completed', result: { content: [{ type: 'text', text: 'ok' }, { type: 'image', data: png, mimeType: 'image/png' }] } },
     { type: 'dynamicToolCall', id: 'd', tool: 'shot', status: 'completed', contentItems: [{ type: 'inputImage', imageUrl: `data:image/png;base64,${png}` }] },
     { type: 'imageGeneration', id: 'g', status: 'completed', result: png },
@@ -509,10 +512,10 @@ test('images: the prompt brings them, and those of its steps can be shown', asyn
   // Two pages, the latest first.
   server.on['thread/items/list'] = (p) => { const all = items.toReversed().map((item) => ({ item })), at = Number(p.cursor ?? 0); return { data: all.slice(at, at + 4), nextCursor: at + 4 < all.length ? String(at + 4) : null }; };
   const all = await adapter.history(id);
-  assert.deepEqual(all.map((i) => [i.id, i.text, i.images]), [['u', 'look\n[image]', 1], ['v', `View ${file}`, 1], ['fake', `View ${notes}`, 1], ['m', 'browser: screenshot', 1], ['d', 'shot', 1], ['g', 'Make an image', 1]]);
+  assert.deepEqual(all.map((i) => [i.id, i.text, i.images]), [['u', 'look\n[image]', 1], ['v', `View ${file}`, 1], ['fake', `View ${notes}`, 1], ['huge', `View ${huge}`, 1], ['endless', 'View /dev/zero', 1], ['m', 'browser: screenshot', 1], ['d', 'shot', 1], ['g', 'Make an image', 1]]);
   const shown = async (item: string, n = 0) => (await adapter.image(id, { item, n }))?.data === png;
   assert.deepEqual(await Promise.all(['u', 'v', 'm', 'd', 'g'].map((i) => shown(i))), [true, true, true, true, true]);
-  assert.deepEqual(await Promise.all([adapter.image(id, { item: 'fake', n: 0 }), adapter.image(id, { item: 'u', n: 1 }), adapter.image(id, { item: file, n: 0 })]), [null, null, null], 'only images, and only those of an item');
+  assert.deepEqual(await Promise.all([adapter.image(id, { item: 'fake', n: 0 }), adapter.image(id, { item: 'huge', n: 0 }), adapter.image(id, { item: 'endless', n: 0 }), adapter.image(id, { item: 'u', n: 1 }), adapter.image(id, { item: file, n: 0 })]), [null, null, null, null, null], 'only images, and only those of an item');
   server.push({ method: 'item/completed', params: { threadId: id, item: items[1] } });
   await rec.until('the step', () => rec.events.some((e) => e.kind === 'tool' && e.images === 1 && e.name === 'view_image'));
   fs.rmSync(dir, { recursive: true, force: true });

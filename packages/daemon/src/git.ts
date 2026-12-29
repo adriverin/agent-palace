@@ -58,6 +58,8 @@ function git(cwd: string, args: string[], ok = [0]): Promise<string> {
     });
   });
 }
+/** What Git knows below a folder, and what is new there. Null outside of a repository. */
+export const filesIn = (cwd: string): Promise<string[] | null> => git(cwd, ['ls-files', '-co', '--exclude-standard', '-z']).then((s) => s.split('\0').filter(Boolean), () => null);
 const maybe = (cwd: string, args: string[]) => git(cwd, args).then((s) => s.trim(), () => '');
 const show = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--find-renames', '--relative'];
 

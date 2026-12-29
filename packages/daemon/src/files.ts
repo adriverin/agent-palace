@@ -8,11 +8,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { NotPossible, pictureType, withFiles, type GivenFile, type Picture, type PromptImage } from '@acc/core';
+import { filesIn } from './git.ts';
 
 const run = promisify(execFile);
 const MB = 1024 * 1024;
 /** `one`: a file. `all`: everything that is kept. */
-export const limits = { one: 50 * MB, all: 2048 * MB, perPrompt: 20, atOnce: 20 };
+export const limits = { one: 50 * MB, all: 2048 * MB, perPrompt: 20, atOnce: 20, shown: 20 * MB };
 /** What a model takes of an image, in bytes and in pixels along its longer side. Larger ones are made smaller first. */
 const forModels = { bytes: 3.5 * MB, side: 2000 };
 /** A file that was never sent is removed after this long, and an upload that stopped halfway after an hour. */
@@ -171,7 +172,7 @@ export class Files {
 
   /** To show one that was added but not sent yet. Only from the folder of this app. */
   async preview(file: string): Promise<Picture | null> {
-    if (!(await this.mine(file)) || (await fs.stat(file)).size > limits.one) return null;
+    if (!(await this.mine(file)) || (await fs.stat(file)).size > limits.shown) return null;
     const data = await fs.readFile(file), type = pictureType(data);
     return type ? { type, data: data.toString('base64') } : null;
   }
@@ -189,13 +190,10 @@ export class Files {
 
 /** Files and folders below this one that go with what was typed: a part of a path, or of a name. */
 export async function suggest(cwd: string, typed: string, max = 30): Promise<string[]> {
-  const inside = await gitFiles(cwd) ?? await walk(cwd), words = typed.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const inside = await filesIn(cwd) ?? await walk(cwd), words = typed.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const rank = (f: string) => { const low = f.toLowerCase(), name = low.slice(low.lastIndexOf('/') + 1); return !words.every((w) => low.includes(w)) ? -1 : words.length && name.startsWith(words[0]!) ? 0 : words.length && name.includes(words[0]!) ? 1 : 2; };
   return inside.map((f) => ({ f, r: rank(f) })).filter((x) => x.r >= 0).sort((a, b) => a.r - b.r || a.f.length - b.f.length || a.f.localeCompare(b.f)).slice(0, max).map((x) => x.f);
 }
-/** What git knows, and what is new. Null outside of a repository. */
-const gitFiles = (cwd: string): Promise<string[] | null> =>
-  run('git', ['-C', cwd, 'ls-files', '-co', '--exclude-standard', '-z'], { timeout: 5000, maxBuffer: 32 * MB }).then((r) => r.stdout.split('\0').filter(Boolean), () => null);
 async function walk(cwd: string, max = 5000): Promise<string[]> {
   const out: string[] = [], next = [''];
   while (next.length && out.length < max) {

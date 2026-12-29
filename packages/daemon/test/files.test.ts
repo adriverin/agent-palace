@@ -119,6 +119,24 @@ test('files are found by a part of their name or path', async () => {
   assert.deepEqual(await suggest(cwd, 'button'), seen, 'as git sees it');
 });
 
+test('looking for files starts no program that the settings of a repository name', async () => {
+  const shop = folder(), ran = path.join(dir, 'ran'), hook = path.join(dir, 'hook.sh'), git = (...a: string[]) => execFileSync('git', a, { cwd: shop });
+  fs.writeFileSync(hook, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(shop, 'a.txt'), '');
+  git('init', '-q'); git('add', '-A'); git('config', 'core.fsmonitor', hook);
+  assert.deepEqual(await suggest(shop, 'a'), ['a.txt']);
+  assert.equal(fs.existsSync(ran), false);
+  git('status');
+  assert.ok(fs.existsSync(ran), 'it would have been started');
+});
+
+test('a very long name, and an image that is too large to show', async () => {
+  const files = new Files(folder()), r = await add(files, `${'写'.repeat(300)}.png`, png);
+  assert.deepEqual([[...r.name].length, r.image, (await files.preview(r.path))?.type], [120, true, 'image/png']);
+  fs.truncateSync(r.path, limits.shown + 1);
+  assert.equal(await files.preview(r.path), null);
+});
+
 test('files go with every kind of prompt, stay in the conversation, and their images can be shown', async () => {
   const cwd = folder('work'), home = folder(), file = path.join(home, 'm.db'), worlds = [new FakeProvider(), new FakeProvider()];
   fs.writeFileSync(path.join(cwd, 'shot.png'), png);
