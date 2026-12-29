@@ -1,8 +1,10 @@
 # Agent Control Centre
 
-Watch and steer several Claude Code and Codex agents from one page. Others, such as Cursor, Gemini CLI and OpenCode, can be added. It runs on this Mac and uses the logins that the agents already have. Your phone can use it too, if you let it in. See [docs/architecture-proposal.md](docs/architecture-proposal.md) for the design and roadmap.
+Watch and steer several Claude Code and Codex agents from one page. Others, such as Cursor, Gemini CLI and OpenCode, can be added. It runs on your own computer, a Mac or Linux, and uses the logins that the agents already have. Your phone can use it too, if you let it in. See [docs/architecture-proposal.md](docs/architecture-proposal.md) for the design and roadmap.
 
 ## Use
+
+You need [Node](https://nodejs.org) 24 or newer, and the agents you want to use, installed and signed in: `claude`, `codex` or both. It runs on Macs with Apple Silicon or Intel and on Linux (x64 and arm64), where [some things differ](#linux).
 
 ```sh
 npm install      # once
@@ -12,7 +14,7 @@ npm run demo     # the same page with scripted agents: no plan usage, nothing sa
 
 - **Waits for you** lists agents that are held up: permission requests, questions, and what was interrupted. You can answer them there, most with one click. It stands on the left under “Notifications”. Below it are those that have **stopped**, because they failed or their plan is used up, and what has finished. The number there counts the first two.
 - **Projects** are the other list on the left, with a search that also finds those where nothing is open any more. Each has a canvas of its own, and "All projects" shows all of them in short. An orange number says how many agents wait for you there, the grey one how many are open. The button at the top left or ⌘B hides the column with everything in it, and brings it back. On a canvas the column lies on top, so nothing moves when it comes or goes; a list makes room for it. Meanwhile the list drops down from the name of the project, as it always does on a phone, and the button at the top left counts what waits for you. "New agent" starts in the project you are looking at.
-- **A new project** begins with the plus beside that search. Choose its folder: on the Mac, “Choose…” opens the window of macOS, which can also make a new one. Or write the path; if there is no such folder yet, it is made. A new or empty folder gets Git, unless you switch that off, and one with something in it is left as it is. The project is called like its folder and stays on the list without agents, until you take it off. The folder is never deleted. Folders where agents already are need no adding: they are projects by themselves.
+- **A new project** begins with the plus beside that search. Choose its folder: on the Mac, “Choose…” opens the window of macOS, which can also make a new one. Or write the path, as you do on Linux; if there is no such folder yet, it is made. A new or empty folder gets Git, unless you switch that off, and one with something in it is left as it is. The project is called like its folder and stays on the list without agents, until you take it off. The folder is never deleted. Folders where agents already are need no adding: they are projects by themselves.
 - **Tasks** group work toward a shared goal. In a project, choose “New task” and enter a title and optional description. You can add agents later by dragging them into a task on the canvas or choosing them in the task’s edit menu. Removing a task removes its cards that have not started, after a question, and keeps the agents.
 - **General** is the task of every agent that you gave no other one. Each project gets it when it is needed, it stands last, and it goes away when it is empty. You can rename and describe it, but not remove it.
 - **New agent** is the one way to add an agent, at the top or beside a task, and you choose there when it starts: **now**, **after others** or **later**. For the last two it writes a card with the prompt. Nothing runs until that prompt is sent, and then the same card goes on as the agent, at its place and with its code. There are three ways to start such a card:
@@ -37,7 +39,7 @@ npm run demo     # the same page with scripted agents: no plan usage, nothing sa
 - **Permissions**: an agent asks here what it would ask in its own app, and nothing else. For Claude that is the mode in your settings or, if they name none, the auto mode that its terminal starts in: Claude checks each step itself, lets routine ones pass and holds back risky ones. Codex and added agents follow their own settings. To decide about every step, choose "Ask me about every step" when you start an agent, or "Ask me" under Details in its panel; "Automatic" there, or "Stop asking for routine steps" under a request, turns that off. A conversation that you resume here keeps what you chose. An orchestrator cannot change it.
 - **Stopping the app** stops the Claude agents it launched, and those you added. The next prompt resumes them. Codex agents keep running.
 
-“How it works”, under the dots at the top, explains the page in short. Past conversations, Settings and “Open on phone” are there too. Settings, the access token and the database are in `~/Library/Application Support/AgentControlCentre`.
+“How it works”, under the dots at the top, explains the page in short. Past conversations, Settings and “Open on phone” are there too. Settings, the access token and the database are in the data folder: `~/Library/Application Support/AgentControlCentre` on a Mac, `~/.local/share/agent-control-centre` on Linux.
 
 ### Game Visualisation
 
@@ -66,7 +68,7 @@ A building has **2, 6, 12 or 20 desks**. As the last free desk fills, the buildi
 
 **Import** checks the file and shows a preview. Choose a name and folder for each project and which agents and models to use here. Version 1 files with rooms cannot be imported. **Nothing starts on import.** The new cards say “Imported”. No permission comes along. Only you can start these cards, and what they plan in turn waits for you too. Start shows the whole prompt first, with the button to send it below the last line.
 
-**Upgrading and going back.** Before changing an existing database the app saves a copy in `~/Library/Application Support/AgentControlCentre/backups`. Its name says what came next: `before-usage-and-effort.db` is from the version with towns and buildings, `before-campus-v2.db` from the first campus, and `before-campus.db` from an earlier dashboard. A later copy may have a number added. The first campus keeps its signs, colours and landmarks but gets new plots and desks. To go back, stop the app, set aside `metadata.db` together with `metadata.db-wal` and `metadata.db-shm` if present, and copy the matching backup to `metadata.db` before starting the older app. The copy has only the work from before the upgrade.
+**Upgrading and going back.** Before changing an existing database the app saves a copy in `backups` in its data folder. Its name says what came next: `before-usage-and-effort.db` is from the version with towns and buildings, `before-campus-v2.db` from the first campus, and `before-campus.db` from an earlier dashboard. A later copy may have a number added. The first campus keeps its signs, colours and landmarks but gets new plots and desks. To go back, stop the app, set aside `metadata.db` together with `metadata.db-wal` and `metadata.db-shm` if present, and copy the matching backup to `metadata.db` before starting the older app. The copy has only the work from before the upgrade.
 
 Try it with `npm run demo`, or `npm run demo -- --many` for 30 projects with hundreds of scripted agents.
 
@@ -138,8 +140,8 @@ Under "New agent", "What comes next" and "New orchestrator", the list below the 
 
 Wherever you write a prompt, files can go with it: in a conversation, in the message bar, with a new agent, and on the card of one that starts later. Press the paper clip, drop them, or paste a screenshot. They stand above the text until you send it, and in the conversation afterwards.
 
-- **Images** are shown to Claude, Codex and every other agent that takes images. Large ones are made smaller for the model first. An agent always gets the path of the file as well.
-- **Other files** go by their path. A browser does not say where a file lies, so "Add a copy", dropping and pasting give the agent a copy. "Link files on this Mac" and a path in the project folder, which is found while you type, give it the file itself.
+- **Images** are shown to Claude, Codex and every other agent that takes images. Large ones are made smaller for the model first; on Linux the agent gets only the path of an image with more than 2000 pixels on a side, and opens it itself. An agent always gets the path of the file as well.
+- **Other files** go by their path. A browser does not say where a file lies, so "Add a copy", dropping and pasting give the agent a copy. “Link files…”, on a Mac, and a path in the project folder, which is found while you type, give it the file itself.
 - **From your phone** it works the same, over its encrypted connection.
 - **Copies are kept** in the folder `files` of the app's data folder, up to 50 MB each and 2 GB in all. Those that were never sent are removed after a week. Claude may read there without asking you.
 
@@ -182,13 +184,13 @@ Press "Limits" at the bottom of the left column to see, for each account of Clau
 
 ### After a restart
 
-Everything on the dashboard is still there when the app or the Mac was stopped, also by a power cut: projects, tasks, cards and their places, plans, summaries, notifications, settings, and what was left of each plan. The browser keeps what belongs to the page: the open project and agent, the filter, the place on each canvas and in the campus, and prompts that you had begun.
+Everything on the dashboard is still there when the app or the computer was stopped, also by a power cut: projects, tasks, cards and their places, plans, summaries, notifications, settings, and what was left of each plan. The browser keeps what belongs to the page: the open project and agent, the filter, the place on each canvas and in the campus, and prompts that you had begun.
 
 - An agent that was at work is shown as **interrupted**. Press **Go on** on its card or in the notifications, and it carries on where it was. Nothing does that by itself, because it uses the plan.
-- The conversations are kept by the agents' own programs. Claude deletes those that nobody has used for 30 days (`cleanupPeriodDays` in its settings). So the app copies the conversations of its cards when half of that time is over, to `~/Library/Application Support/AgentControlCentre/conversations`. If you write to such an agent later, it goes on in a new conversation that is told what was said. Removing a card removes its copy.
+- The conversations are kept by the agents' own programs. Claude deletes those that nobody has used for 30 days (`cleanupPeriodDays` in its settings). So the app copies the conversations of its cards when half of that time is over, to `conversations` in its data folder. If you write to such an agent later, it goes on in a new conversation that is told what was said. Removing a card removes its copy.
 - Not kept: a permission or a question that was open just then, which the agent asks again once it goes on, and what was typed in other forms.
 
-To start the app when you log in, save this as `Control Centre.command`, run `chmod +x` on it, and add it in System Settings under General > Login Items:
+To start the app when you log in to a Mac, save this as `Control Centre.command`, run `chmod +x` on it, and add it in System Settings under General > Login Items:
 
 ```sh
 #!/bin/zsh -l
@@ -197,15 +199,27 @@ cd ~/Desktop/agent_dashboard && npm start   # your folder of this app
 
 ### Other browsers and your phone
 
-**Any browser on this Mac:** open `http://127.0.0.1:7420`. The first time, macOS asks whether that browser may come in and shows a number, which has to be the one on the page. `npm start` signs in your usual browser without this question, and `npm run acc -- open "Google Chrome"` does the same for another one while the app is running. The question is there because anything on this Mac can open that address, also a program that an agent has started, and whoever is in can give permissions.
+**Any browser on this computer:** run `npm run acc -- link` while the app is running, and open the link that it shows. It works once, within a minute. `npm start` signs in your usual browser by itself, and `npm run acc -- open "Google Chrome"` does the same for another one.
 
-**A phone or another computer:** press the dots at the top, then “Open on phone”, switch on "Let other devices connect" and scan the code with the camera. A code works once and for ten minutes. After that the phone opens the same address without a code. On an iPhone, "Add to Home Screen" gives it an icon. iOS keeps that page apart from Safari, so it has to be let in once more: press "Copy link" on the Mac and paste it there. The same helps on a computer without a camera. If macOS asks whether `node` may accept connections, allow it.
+On a Mac you can also just open `http://127.0.0.1:7420`. The first time, macOS asks whether that browser may come in and shows a number, which has to be the one on the page. The question is there because anything on this computer can open that address, also a program that an agent has started, and whoever is in can give permissions.
+
+**A phone or another computer:** press the dots at the top, then “Open on phone”, switch on "Let other devices connect" and scan the code with the camera. A code works once and for ten minutes. After that the phone opens the same address without a code. On an iPhone, "Add to Home Screen" gives it an icon. iOS keeps that page apart from Safari, so it has to be let in once more: press "Copy link" on the computer and paste it there. The same helps on a computer without a camera. If macOS asks whether `node` may accept connections, allow it.
 
 - A device can do what you can do on the page, also give permissions. It cannot let others in. You can remove a device at any time, and it is out at once.
-- **From anywhere, with [Tailscale](https://tailscale.com):** if this Mac is connected to it, the page offers two codes. “Tailscale” works wherever the phone is, also at home, as long as Tailscale is on there and signed in to the same network. “Same Wi-Fi” needs nothing on the phone. A browser keeps what lets it in for one address, so a phone that came in by Wi-Fi needs one more code for Tailscale. If your network has access rules, they must allow the phone to reach this Mac on port 7420.
-- Others in your Tailscale network can open the page, but without a code from your Mac they only see that they are not connected.
-- Your Mac has to be awake, and the app has to run. While devices may connect, the app keeps a Mac that is plugged in from falling asleep by itself. On battery, or with the lid closed, it sleeps as usual and cannot be reached.
-- What the device and the Mac send each other is encrypted, with a key of its own for each device. The page itself comes without HTTPS, which a home network cannot offer without installing a certificate on the phone. Someone who controls the network could therefore replace the page, so use the Wi-Fi code on networks you trust. Tailscale encrypts the page on the way as well.
+- **From anywhere, with [Tailscale](https://tailscale.com):** if this computer is connected to it, the page offers two codes. “Tailscale” works wherever the phone is, also at home, as long as Tailscale is on there and signed in to the same network. “Same Wi-Fi” needs nothing on the phone. A browser keeps what lets it in for one address, so a phone that came in by Wi-Fi needs one more code for Tailscale. If your network has access rules, they must allow the phone to reach this computer on port 7420, or 7421 on Linux.
+- Others in your Tailscale network can open the page, but without a code from your computer they only see that they are not connected.
+- Your computer has to be awake, and the app has to run. While devices may connect, the app keeps a Mac that is plugged in from falling asleep by itself. On battery, or with the lid closed, it sleeps as usual and cannot be reached. On Linux the app does not change when the computer sleeps.
+- What the device and the computer send each other is encrypted, with a key of its own for each device. The page itself comes without HTTPS, which a home network cannot offer without installing a certificate on the phone. Someone who controls the network could therefore replace the page, so use the Wi-Fi code on networks you trust. Tailscale encrypts the page on the way as well.
+
+### Linux
+
+- **With a desktop**, `npm start` opens the page with `xdg-open`, and `npm run acc -- open firefox` in another browser, by its command.
+- **Without one**, `npm start` shows a link that signs a browser in once, within a minute. `npm run acc -- link` makes a new one. If the browser is on another computer, connect with `ssh -L 7420:127.0.0.1:7420 your-server` first, with the same number on both sides, and open the link there.
+- **No question on the screen.** On a Mac, the system asks whether a new browser may come in. On Linux any program could press the buttons of such a window, also an agent, so only a link from the terminal signs a browser in. While a browser opens, other users of the same computer may be able to see the link in the list of programs. It works only once, but on a computer that you share, prefer `npm run acc -- link`.
+- **No windows to choose files and folders.** Type the path; the page completes it.
+- **Phones and other computers** come in on the next port, 7421, because Linux does not let two doors share one. If you have a firewall, open it. The address ends in `.local` where Avahi runs, and is a number elsewhere.
+- **Data** is in `$XDG_DATA_HOME/agent-control-centre`, usually `~/.local/share/agent-control-centre`.
+- The hooks for Claude terminals need `/usr/bin/curl`.
 
 ### Summaries
 

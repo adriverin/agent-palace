@@ -31,6 +31,8 @@ export async function localName(): Promise<string> {
     : /"(.*)"/.exec(await said('busctl', ['--system', '--auto-start=no', 'call', 'org.freedesktop.Avahi', '/', 'org.freedesktop.Avahi.Server', 'GetHostNameFqdn']))?.[1] ?? '';
   return /^[a-z0-9-]+\.local$/i.test(name) ? name.toLowerCase() : '';
 }
+/** Where other devices come in. macOS keeps a port of this computer alone apart from the same one for the whole network, Linux does not. */
+export const networkPort = (port: number, mac = onMac) => (mac ? port : port + 1);
 /** Linux shows also those that only containers and virtual machines have. */
 const real = (name: string) => onMac || fs.existsSync(`/sys/class/net/${name}/device`);
 /** The addresses of this computer. Those that others can reach come first, because the page offers the first one. */

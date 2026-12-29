@@ -7,7 +7,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { pictureSides } from '@acc/core';
 import { appHome } from '../src/config.ts';
-import { addresses, hasDesktop, linkText, nameIn, opening, openPage } from '../src/system.ts';
+import { addresses, hasDesktop, linkText, nameIn, networkPort, opening, openPage } from '../src/system.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-system-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -35,6 +35,10 @@ test('the addresses that others can reach come before those of containers', () =
   const of = (address: string, internal = false) => [{ address, internal, family: 'IPv4' }, { address: 'fe80::1', internal, family: 'IPv6' }] as never;
   const all = { docker0: of('172.17.0.1'), eth10: of('10.0.0.10'), eth2: of('10.0.0.2'), lo: of('127.0.0.1', true), tailscale0: of('100.64.0.1') };
   assert.deepEqual(addresses(all, (n) => n.startsWith('eth')), ['10.0.0.2', '10.0.0.10', '172.17.0.1', '100.64.0.1']);
+});
+
+test('other devices come in on the same port, or on Linux on the next one', () => {
+  assert.deepEqual([networkPort(7420, true), networkPort(7420, false)], [7420, 7421]);
 });
 
 test('the full name is read from a line of the system', () => {

@@ -12,6 +12,7 @@ import { Control } from './control.ts';
 import type { Helper } from './helper.ts';
 import type { Hub, More, Plan, Position, Scope, Task } from './hub.ts';
 import { Network, type NetworkOptions } from './network.ts';
+import { networkPort } from './system.ts';
 import { BadRequest, reply, sendPage, talk, type Method } from './wire.ts';
 
 export interface Server {
@@ -347,7 +348,7 @@ export async function serve(hub: Hub, o: ServerOptions): Promise<Server> {
   }
 
   await new Promise<void>((res, rej) => server.once('error', rej).listen(o.port, '127.0.0.1', res));
-  const net = new Network(hub, { api: common, ...(o.web ? { web: o.web } : {}), ...o.network, port: o.network?.port ?? port() });
+  const net = new Network(hub, { api: common, ...(o.web ? { web: o.web } : {}), ...o.network, port: o.network?.port ?? networkPort(port()) });
   return {
     port: port(),
     ready: () => {

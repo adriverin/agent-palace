@@ -20,10 +20,12 @@ const forModels = { bytes: 3.5 * MB, side: 2000 };
 const unsent = 7 * 24 * 3_600_000, halfway = 3_600_000;
 const size = (bytes: number) => (bytes < MB ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${Math.round(bytes / MB)} MB`);
 
-/** As a file in a folder of its own, and in a line of a prompt. */
+/** As a file in a folder of its own, and in a line of a prompt. Linux counts the length of a name in bytes, and takes 255. */
 function cleanName(name: string): string {
   const plain = name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/[/\\:]/g, '-').replace(/^[.\s]+/, '').trim() || 'File', ext = path.extname(plain).slice(0, 12);
-  return plain.length > 120 ? plain.slice(0, 120 - ext.length).trimEnd() + ext : plain;
+  let short = '';
+  for (const c of plain.slice(0, -ext.length || undefined)) if (short.length + c.length + ext.length <= 120 && Buffer.byteLength(short + c + ext) <= 240) short += c; else return short.trimEnd() + ext;
+  return plain;
 }
 async function head(file: string): Promise<Buffer> {
   const f = await fs.open(file, 'r');

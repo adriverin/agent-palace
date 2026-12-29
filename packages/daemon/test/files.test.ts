@@ -139,8 +139,9 @@ test('looking for files starts no program that the settings of a repository name
 });
 
 test('a very long name, and an image that is too large to show', async () => {
-  const files = new Files(folder()), r = await add(files, `${'写'.repeat(300)}.png`, png);
-  assert.deepEqual([[...r.name].length, r.image, (await files.preview(r.path))?.type], [120, true, 'image/png']);
+  const files = new Files(folder()), r = await add(files, `${'写'.repeat(300)}.png`, png), long = await add(files, `${'a'.repeat(300)}.png`, png);
+  assert.deepEqual([r.name, long.name], [`${'写'.repeat(78)}.png`, `${'a'.repeat(116)}.png`]);
+  assert.deepEqual([r.image, (await files.preview(r.path))?.type], [true, 'image/png']);
   fs.truncateSync(r.path, limits.shown + 1);
   assert.equal(await files.preview(r.path), null);
 });

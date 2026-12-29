@@ -12,11 +12,12 @@ export interface AgentProcess extends Transport {
 /**
  * Waits until its input closes, which also happens when this app is killed, and
  * then ends the agent with everything it started. Not every agent ends by itself.
+ * `-s` is for the shell of Debian and Ubuntu, which takes no `--` after `-TERM`.
  */
 const undertaker = `read -r _
-kill -TERM -- "-$1" 2>/dev/null || exit 0
-for _ in 1 2 3 4 5 6; do sleep 0.5; kill -0 -- "-$1" 2>/dev/null || exit 0; done
-kill -KILL -- "-$1"`;
+kill -s TERM -- "-$1" 2>/dev/null || exit 0
+for _ in 1 2 3 4 5 6; do sleep 0.5; kill -s 0 -- "-$1" 2>/dev/null || exit 0; done
+kill -s KILL -- "-$1"`;
 
 /** Starts the agent with its messages on standard input and output, one JSON object per line. */
 export async function startAgent(a: AcpAgent, cwd: string): Promise<AgentProcess> {
