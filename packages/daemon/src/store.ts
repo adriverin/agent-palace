@@ -7,7 +7,7 @@ import type { Project } from './projects.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { configFormat, type CampusConfig, type CampusRecord } from '@acc/campus/world';
 import { fromFirstCampus } from './from-campus.ts';
-import { newSession, type Answer, type InboxItem, type Session } from '@acc/core';
+import { newSession, type Answer, type InboxItem, type Session, type Usage } from '@acc/core';
 
 // Metadata only. Conversations stay with the provider; what is kept of them is
 // one line of recent activity and the last open question.
@@ -105,6 +105,8 @@ export const migrations = [
    ALTER TABLE tasks ADD COLUMN imported INTEGER NOT NULL DEFAULT 0;`,
   // Keep the first campus intact. Only the new row will be written from now on.
   `CREATE TABLE campus_v2 (id INTEGER PRIMARY KEY CHECK (id = 1), config TEXT NOT NULL) STRICT;`,
+  // What was left of each plan when somebody last knew.
+  `CREATE TABLE usage (adapter_id TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT;`,
 ];
 
 /** Where the campus is in that list. An app from before it cannot open the database any more, so a copy is made first. */
@@ -252,7 +254,8 @@ export class Store {
     this.db = new DatabaseSync(file);
     try {
       if (file !== ':memory:') fs.chmodSync(file, 0o600);
-      this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+      // What was written is there after a power cut, too. That takes about 4 ms each time, and there are a few a second at most.
+      this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON; PRAGMA foreign_keys = ON;');
       const version = (this.db.prepare('PRAGMA user_version').get() as any).user_version as number;
       if (version > migrations.length) throw new Error(`${file} was written by a newer version of this app.`);
       // Before the first step, so that the copy is what the app before this one can open. A new database has nothing to keep.
@@ -292,6 +295,9 @@ export class Store {
       projects: this.db.prepare('SELECT * FROM projects ORDER BY created_at').all().map((r: any): Project => ({ name: r.name, folder: r.folder, createdAt: r.created_at })),
       devices: this.db.prepare('SELECT * FROM devices ORDER BY added_at').all().map((r: any): Device & { key: string } => ({ id: r.id, key: r.key, name: r.name, addedAt: r.added_at, seenAt: r.seen_at })),
       settings: { ...defaults, ...Object.fromEntries(this.db.prepare('SELECT * FROM settings').all().map((r: any) => [r.name, JSON.parse(r.value)])) } as Settings,
+      usage: this.db.prepare('SELECT * FROM usage').all().map((r: any): [string, Usage] => [r.adapter_id, JSON.parse(r.body)]),
+      /** By session: the question on its board that the user has seen and put away. */
+      askedOnBoard: this.db.prepare("SELECT session_key, detail FROM inbox_items WHERE key LIKE '%#board' AND closed_reason IS 'dismissed'").all().map((r: any): [string, string] => [r.session_key, r.detail]),
       inbox: items.map((r): InboxItem => ({ key: r.key, sessionKey: r.session_key, kind: r.kind, title: r.title, detail: r.detail, openedAt: r.opened_at })),
     };
   }
@@ -321,6 +327,10 @@ export class Store {
       if (this.db.isTransaction) this.db.exec('ROLLBACK');
       throw e;
     }
+  }
+  /** A folder for something that belongs to this database, if that is a file. */
+  beside(name: string): string | null {
+    return this.file === ':memory:' ? null : path.join(path.dirname(this.file), name);
   }
   /** A copy beside the database, as it is now. */
   backUp(name: string) {
@@ -370,12 +380,12 @@ export class Store {
   closeItem(key: string, reason: string) {
     this.db.prepare('UPDATE inbox_items SET closed_at = ?, closed_reason = ? WHERE key = ?').run(Date.now(), reason, key);
   }
-  /** What the agents of a project came to, latest first: for each agent and day the last result. The day is that of this Mac. */
-  results(project: string, limit: number): Result[] {
+  /** What the agents of a project, or of one task in it, came to, latest first: for each agent and day the last result. The day is that of this Mac. */
+  results(project: string, limit: number, task?: string): Result[] {
     // With max(), SQLite takes the other columns from the row that has the maximum.
     return this.db.prepare(`SELECT session_key, max(opened_at) AS at, kind, title, detail, count(*) AS turns FROM inbox_items
-      WHERE kind IN ('finished', 'failed', 'question') AND session_key IN (SELECT key FROM sessions WHERE project = ?) AND session_key NOT IN (SELECT session_key FROM orchestrators)
-      GROUP BY session_key, date(opened_at / 1000, 'unixepoch', 'localtime') ORDER BY at DESC LIMIT ?`).all(project, limit)
+      WHERE kind IN ('finished', 'failed', 'question') AND session_key IN (SELECT key FROM sessions WHERE project = ?1 AND (?3 IS NULL OR task = ?3)) AND session_key NOT IN (SELECT session_key FROM orchestrators)
+      GROUP BY session_key, date(opened_at / 1000, 'unixepoch', 'localtime') ORDER BY at DESC LIMIT ?2`).all(project, limit, task ?? null)
       .map((r: any): Result => ({ key: r.session_key, at: r.at, kind: r.kind, text: r.kind === 'question' ? r.title : r.detail || r.title, turns: r.turns }));
   }
   logDecision(sessionKey: string, requestId: string, title: string, detail: string, answer: Answer, by = '') {
@@ -466,6 +476,12 @@ export class Store {
   }
   dropRecord(key: string) {
     this.db.prepare('DELETE FROM campus_records WHERE key = ?').run(key);
+  }
+  saveUsage(adapterId: string, u: Usage) {
+    this.db.prepare('INSERT INTO usage VALUES (?, ?) ON CONFLICT(adapter_id) DO UPDATE SET body = excluded.body').run(adapterId, JSON.stringify(u));
+  }
+  dropBrief(subject: string) {
+    this.db.prepare('DELETE FROM briefs WHERE subject = ?').run(subject);
   }
   setBrief(subject: string, b: Brief) {
     this.db.prepare('INSERT INTO briefs VALUES (?, ?, ?, ?) ON CONFLICT(subject) DO UPDATE SET body = excluded.body, made_at = excluded.made_at, made_by = excluded.made_by').run(subject, JSON.stringify(b.body), b.madeAt, b.by);

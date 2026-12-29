@@ -4,15 +4,15 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Planned } from '@acc/daemon/hub';
 // The same rule as for an import. Unlike the rest of the daemon, this file needs nothing of Node.
 import { visible } from '../../daemon/src/unseen.ts';
-import { Code, Editable, IconButton, Problem, useAction, useActs, useCode, useNow, useStore } from './bits.tsx';
+import { Code, Editable, IconButton, Problem, StatusLine, useAction, useActs, useCode, useNow, useStore } from './bits.tsx';
 import { useCommands } from './commands.tsx';
 import { connection, here } from './connection.ts';
 import { Part } from './details.tsx';
 import { draftOf, setDraft } from './drafts.ts';
-import { icons, Kind } from './icons.tsx';
+import { Avatar, icons } from './icons.tsx';
 import { shortly } from './limits.tsx';
 import { ModelOptions, useModels } from './models.tsx';
-import { agentName, before, plannedRule, plannedStatus } from './model.ts';
+import { agentName, before, plannedRule, standing } from './model.ts';
 import { WaitsFor } from './next.tsx';
 import { Brought } from './record.tsx';
 import { meant } from './request.tsx';
@@ -21,16 +21,16 @@ import { meant } from './request.tsx';
 export function PlannedCard({ planned: p, selected }: { planned: Planned; selected: boolean }) {
   const state = useStore(), { open } = useActs();
   const { run, busy, error } = useAction();
-  const { tone, label } = plannedStatus(p, state.links, state), line = error || p.error, code = useCode()(p), told = p.prompt.trim() === p.name;
+  const { kind } = standing(p, state, 0), line = error || p.error, code = useCode()(p), told = p.prompt.trim() === p.name;
   const waits = before(p.key, state.links).length > 0, start = p.state === 'failed' ? 'Try again' : waits && p.state === 'waiting' ? 'Start now' : 'Start';
   // Somebody else may have written its prompt, so that comes first. Sending it from its panel is what starts it.
   const go = () => (p.imported ? open(p.key) : void run(() => connection.call('start_planned', { key: p.key })));
   return (
-    <article className={`tile planned ${tone === 'idle' ? '' : tone}`} aria-label={p.name}>
+    <article className={`tile planned ${kind === 'planned' ? '' : kind}`} aria-label={p.name}>
       <button className={`card ${told ? 'brief' : ''}`} aria-pressed={selected} title="Open it to read, change and send its prompt" onClick={() => open(p.key)}>
         <span className="head">
-          <Kind id={p.adapterId} size={36} />
-          <span className="who"><span className="state"><Code>{code}</Code><span className={`status ${tone}`}><span>{label}</span></span></span><span className="name">{p.name}</span></span>
+          <Avatar session={p} />
+          <span className="who"><span className="state"><Code>{code}</Code><StatusLine session={p} /></span><span className="name">{p.name}</span></span>
         </span>
         {!told && <span className="goal">{p.prompt}</span>}
         {line && <span className="news problem">{line}</span>}
@@ -43,7 +43,7 @@ export function PlannedCard({ planned: p, selected }: { planned: Planned; select
 
 /** Like the panel of an agent. There is no conversation yet, so it says when that begins. */
 export function PlannedPanel({ planned: p, onClose, children }: { planned: Planned; onClose: () => void; /** What changes its width. */ children?: ReactNode }) {
-  const state = useStore(), { tasks, links, adapters, sessions } = state, code = useCode()(p), { tone, label } = plannedStatus(p, links, state);
+  const state = useStore(), { tasks, links, adapters, sessions } = state, code = useCode()(p);
   const { run, busy, error } = useAction(), [removing, setRemoving] = useState(false);
   const change = (what: object) => connection.call('replan', { key: p.key, ...what }), set = (what: object) => void run(() => change(what));
   const after = before(p.key, links).map((l) => l.from), canAsk = adapters.find((a) => a.id === p.adapterId)?.canAsk ?? true, by = p.by && (sessions.get(p.by)?.session.name || 'an agent');
@@ -55,10 +55,10 @@ export function PlannedPanel({ planned: p, onClose, children }: { planned: Plann
       <header>
         <div className="row head">
           <IconButton className="back" label="Back" onClick={onClose}>{icons.back}</IconButton>
-          <Kind id={p.adapterId} size={40} />
+          <Avatar session={p} size={40} />
           <span className="who">
             <Editable label="Name" className="title" value={p.name} placeholder="Untitled" onSave={(name) => change({ name })} />
-            <span className="state"><Code>{code}</Code><span className={`status ${tone}`}><span>{label}</span></span></span>
+            <span className="state"><Code>{code}</Code><StatusLine session={p} /></span>
           </span>
           <IconButton className="close" label="Close" title="Close (Esc)" onClick={onClose}>{icons.close}</IconButton>
         </div>

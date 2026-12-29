@@ -80,5 +80,5 @@ test('a click adds somebody at the first desk that is free, as long as there is 
   const full = { ...config, desks: Array.from({ length: sizes[0] }, (_, spot) => ({ building: orders, spot, agent: `x${spot}` })) };
   assert.equal(at(orders, full), undefined);
   assert.ok(at(townHallId('shop')) && at(castle));
-  assert.equal(tally({ need: 1, planned: 2, work: 3 }), '1 needs you · 3 working · 2 not started');
+  assert.equal(tally({ need: 1, planned: 2, work: 3 }), '1 waits for you · 3 working · 2 not started');
 });

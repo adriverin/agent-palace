@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import type { Session } from '@acc/core';
 import { connection, type State } from './connection.ts';
-import { icons } from './icons.tsx';
+import { icons, Sign } from './icons.tsx';
 import type { Planned } from '@acc/daemon/hub';
-import { bucketLabel, bucketTone, shortName, split, status, type Progress, type Target } from './model.ts';
+import { toggle, useShown } from './filter.ts';
+import { compose, countOf, goOn, inWords, shortName, standing, tallyOf, type Item, type Kind, type Progress, type Standing, type Target } from './model.ts';
 
 export const useStore = (): State => useSyncExternalStore(connection.subscribe, connection.getState);
 
@@ -54,28 +55,57 @@ export function useAction() {
   return { run, busy, error, setError };
 }
 
-/** The state in words. The sign for it is in the avatar beside it. */
-export function StatusLine({ session }: { session: Session }) {
-  const s = status(session, useNow());
-  return <span className={`status ${s.tone}`} title={s.why}><span>{s.label}</span>{s.time && <span className="time">{s.time}</span>}</span>;
+/** How an agent stands, or one that has not started. */
+export function useStanding(of: Session | Planned): Standing {
+  return standing(of, useStore(), useNow());
+}
+/** The state in words, the same everywhere. The sign for it is in the avatar beside it. */
+export function StatusLine({ session: of }: { session: Session | Planned }) {
+  const at = useStanding(of), words = inWords(at);
+  // Why it failed is the news of the card, and stands there.
+  return <span className={`status ${at.kind}`} title={[words, at.why].join('\n')}><span>{at.kind === 'fail' ? at.word : words}</span>{at.time && <span className="time">{at.time}</span>}</span>;
+}
+
+/** For one that stopped although it was not through: with one press it goes on where it was. */
+export function GoOn({ item, small = false }: { item: Item; small?: boolean }) {
+  const { run, busy, error } = useAction(), { open } = useActs(), { waits } = useStanding(item.session), name = item.session.name || 'Untitled';
+  if (waits?.for !== 'you' || waits.to !== 'go on') return null;
+  // It was open here when the app stopped, so nobody has to say that it is not open elsewhere. Where something else has to be decided first, its panel asks.
+  const { mode } = compose(item), ours = !!item.session.lastTurn?.stopped && item.session.connection !== 'live' && mode === 'confirm';
+  const go = () => (mode === 'send' || ours ? void run(() => connection.call('send', { key: item.session.key, text: goOn, confirmed: ours })) : open(item.session.key));
+  return small ? <IconButton label={error || `Let ${name} go on`} className="go-on" disabled={busy} onClick={go}>{icons.play}</IconButton>
+    : <><button type="button" className="go-on" disabled={busy} title={`Writes “${goOn}”`} onClick={go}>{icons.play}{busy ? 'Going on' : 'Go on'}</button><Problem>{error}</Problem></>;
 }
 
 /** How a group of agents is split over the states, as a bar and in words. */
-export function Split({ sessions }: { sessions: Session[] }) {
-  const parts = split(sessions).filter((p) => p.bucket !== 'done');
+export function Split({ sessions }: { sessions: (Session | Planned)[] }) {
+  const parts = tallyOf(sessions, useStore(), useNow()).filter((p) => p.kind !== 'done');
   if (!parts.length) return null;
   return (
     <div className="split">
-      <span className="split-bar" aria-hidden="true">{parts.map((p) => <i key={p.bucket} className={bucketTone[p.bucket]} style={{ flexGrow: p.n }} />)}</span>
-      <span className="legend">{parts.map((p) => <span key={p.bucket}><i className={`dot ${bucketTone[p.bucket]}`} />{bucketLabel(p.bucket, p.n)}</span>)}</span>
+      <Bar parts={parts} />
+      <span className="legend">{parts.map((p) => <span key={p.kind}><Sign tone={p.kind} size={15} />{countOf(p.kind, p.n)}</span>)}</span>
     </div>
   );
 }
+const Bar = ({ parts }: { parts: { kind: Kind; n: number }[] }) => <span className="split-bar" aria-hidden="true">{parts.map((p) => <i key={p.kind} className={p.kind} style={{ flexGrow: p.n }} />)}</span>;
 
-/** The same, small: a dot and a number for each state. */
-export function Dots({ sessions }: { sessions: Session[] }) {
-  const parts = split(sessions);
-  return <span className="dots-line">{parts.map((p) => <span key={p.bucket} title={bucketLabel(p.bucket, p.n)}><i className={`dot ${bucketTone[p.bucket]}`} aria-hidden="true" /><span aria-hidden="true">{p.n}</span><span className="hidden">{bucketLabel(p.bucket, p.n)}</span></span>)}</span>;
+/**
+ * How many are in which state, such as `2 working · 1 waits for you`. A click shows only those, and another one all again.
+ * With more than `words` states there is only room for their signs and numbers, and the words are in the tips. `where`: what they are in, for who cannot see it.
+ */
+export function Tally({ of, where, bar = false, words: most = 3, only, onChoose = toggle }: { of: (Session | Planned)[]; where: string; bar?: boolean; words?: number; /** Leave out the other states. */ only?: Kind[]; onChoose?: (kind: Kind) => void }) {
+  const parts = tallyOf(of, useStore(), useNow()).filter((p) => !only || only.includes(p.kind)), { filter } = useShown();
+  if (!parts.length) return null;
+  return (
+    <span className={`tally ${parts.length > most ? 'packed' : ''}`} role="group" aria-label={`How it stands in ${where}`}>
+      {bar && <Bar parts={parts.filter((p) => p.kind !== 'done')} />}
+      {parts.map(({ kind, n }) => {
+        const words = countOf(kind, n);
+        return <button key={kind} type="button" className="nodrag" aria-label={`${words} in ${where}`} aria-pressed={filter === kind} title={filter === kind ? 'Show all again' : `${words}. Show only these`} onClick={() => onChoose(kind)}><Sign tone={kind} size={15} /><span>{n}<span className="in-words">{words.slice(String(n).length)}</span></span></button>;
+      })}
+    </span>
+  );
 }
 
 /** How far an agent is in its own plan. */

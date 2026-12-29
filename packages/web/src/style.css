@@ -1,5 +1,6 @@
-/* Colour says one thing only: the state of an agent. Orange needs you, blue works,
-   green is finished, red failed, grey rests. Violet is the orchestrator. */
+/* Colour says one thing only: the state of an agent. Orange waits for you, blue works,
+   green is finished, red failed, grey rests. Violet is the orchestrator. What waits for
+   others or for its plan is in standing.css. */
 :root {
   color-scheme: light dark;
   --bg: light-dark(#f5f5f7, #0c0c0e);
@@ -128,7 +129,7 @@ i.need { background: var(--need); } i.work { background: var(--work); } i.good {
 .tile.review, .entry.finished { --tone: var(--good); --label: var(--good-text); --tinted: var(--good-card); }
 .tile.fail, .entry.failed, .entry.disconnected { --tone: var(--fail); --label: var(--fail-text); --tinted: var(--fail-card); }
 .lead-card { --tone: var(--lead); --label: var(--lead-text); --tinted: var(--lead-card); }
-.tile:is(.need, .work, .review, .fail), .entry, .lead-card:not(.invitation) {
+.tile:is(.need, .work, .review, .fail, .limit), .entry, .lead-card:not(.invitation) {
   --muted: color-mix(in oklab, var(--text) 78%, var(--tinted));
   --deep: color-mix(in oklab, var(--tone) 55%, var(--text));
   --sunken: light-dark(rgb(255 255 255 / .55), rgb(0 0 0 / .26));
@@ -458,9 +459,9 @@ main > * { min-height: 0; overflow: auto; position: relative; }
 .steps-bar i.at { background: var(--idle); }
 .steps-bar i.blocked { background: var(--need); }
 /* On a coloured card the colour is taken, so progress is dark on light. */
-.tile:is(.need, .work, .review, .fail) .steps-bar i { background: light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .18)); }
-.tile:is(.need, .work, .review, .fail) .steps-bar i.done { background: var(--deep); }
-.tile:is(.need, .work, .review, .fail) .steps-bar i:is(.now, .at, .blocked) { background: color-mix(in srgb, var(--deep) 50%, transparent); }
+.tile:is(.need, .work, .review, .fail, .limit) .steps-bar i { background: light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .18)); }
+.tile:is(.need, .work, .review, .fail, .limit) .steps-bar i.done { background: var(--deep); }
+.tile:is(.need, .work, .review, .fail, .limit) .steps-bar i:is(.now, .at, .blocked) { background: color-mix(in srgb, var(--deep) 50%, transparent); }
 .steps-text { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps-text b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; margin-right: 3px; }
 /* An agent that has not started yet: the same card, but only drawn. */

@@ -26,6 +26,10 @@ export class Limits {
     this.watched = o.watched;
     this.ages = { ...ages, ...o.ages };
   }
+  /** What was known when the app stopped. It has its age with it, and is asked for again as soon as someone looks. */
+  load(all: [string, Usage][]) {
+    for (const [id, u] of all) if (this.adapters.some((a) => a.id === id)) this.usage.set(id, u);
+  }
   start() {
     this.timer = setInterval(() => {
       if (!this.watched()) return;

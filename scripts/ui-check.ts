@@ -63,7 +63,7 @@ try {
   });
   await check('a question asked in plain text is answered with a prompt', async () => {
     const e = entry('Format the landing page');
-    await seen(card('Format the landing page').getByText('Asked a question'));
+    await seen(card('Format the landing page').getByText('Waits for you: an answer'));
     await e.getByLabel('Your answer').fill('say Spaces it is');
     await e.getByRole('button', { name: 'Answer' }).click();
     await seen(card('Spaces it is'));

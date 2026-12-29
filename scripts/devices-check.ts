@@ -199,7 +199,7 @@ try {
     await dialog.getByLabel('Description').fill('say Codes are checked.');
     await fits();
     await dialog.getByRole('button', { name: 'Add subtask' }).tap();
-    await seen(task.getByLabel('0 of 1 done'));
+    await seen(task.getByText('0/1', { exact: true }));
     await task.getByRole('button', { name: 'Start: Validate voucher codes' }).tap();
     await seen(task.getByRole('article', { name: 'Validate voucher codes' }).getByText('Finished'));
     await fits();

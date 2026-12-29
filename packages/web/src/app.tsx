@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePlace } from './address.ts';
+import { rememberPlace, usePlace } from './address.ts';
 import { ActsContext, Clock, IconButton, useMedia, useStore, type Acts, type Where } from './bits.tsx';
 import type { CampusProps, Turn } from './campus.tsx';
 import { connection, here } from './connection.ts';
@@ -12,7 +12,7 @@ import { Hub, icons } from './icons.tsx';
 import { Inbox } from './inbox.tsx';
 import { Launch } from './launch.tsx';
 import { Limits } from './limits.tsx';
-import { chatScope, chatTarget, isLead, isWorker, projectOf, sortInbox, storedProject, type Filter, type Item, type Target } from './model.ts';
+import { chatScope, chatTarget, isLead, isWorker, projectOf, sortInbox, storedProject, type Item, type Target } from './model.ts';
 import { More } from './more.tsx';
 import { NewProject } from './new-project.tsx';
 import { ThenSheet } from './next.tsx';
@@ -50,6 +50,7 @@ type Sheet = { kind: 'launch'; where?: Where } | { kind: 'then'; from: string; t
 export function App() {
   const state = useStore();
   const [place, move] = usePlace(), { project, agent: selected } = place;
+  useEffect(() => rememberPlace(place), [place.project, place.agent, place.campus]);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [tab, setTab] = useState<Tab>('conversation');
   const [view, setView] = useState<View>(() => {
@@ -59,7 +60,9 @@ export function App() {
   const [shut, setShut] = useState(() => localStorage.getItem('acc-side') === 'closed');
   const [part, setPart] = useState<Part>(() => (localStorage.getItem('acc-part') === 'notifications' ? 'notifications' : 'projects'));
   const [bar, setBar] = useState<HTMLElement | null>(null);
-  const [to, setTo] = useState<Target[] | null>(null);
+  /** Kept with the message that was begun, or it would go to somebody else after a reload. */
+  const [to, setTo] = useState<Target[] | null>(() => { try { return draftOf('dock') ? JSON.parse(localStorage.getItem('acc-to') ?? 'null') : null; } catch { return null; } });
+  useEffect(() => localStorage.setItem('acc-to', JSON.stringify(to)), [to]);
   const [focus, setFocus] = useState(0);
   /** The conversation about a project is unfolded above the message bar. */
   const [talk, setTalk] = useState(false);
@@ -71,8 +74,8 @@ export function App() {
   const single = useMedia('(max-width: 999px)') || (!campus && narrow);
   /** The agent that was opened last, wherever that was. The character goes there, too. */
   const [turned, setTurned] = useState<Turn | null>(null), left = useRef<string | null>(null);
-  /** How the cards were filtered and scrolled, for when they come back. */
-  const cards = useRef({ query: '', filter: 'open' as Filter, project, scroll: 0 });
+  /** How the cards were scrolled, for when they come back. */
+  const cards = useRef({ project, scroll: 0 });
   const restored = useRef(false);
   useEffect(() => {
     if (!available) return;

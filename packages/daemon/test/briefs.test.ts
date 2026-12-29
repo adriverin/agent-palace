@@ -124,3 +124,42 @@ test('a database of the version before is upgraded: places move apart, nothing i
   assert.deepEqual([sessions[0]!.name, sessions[0]!.plan, sessions[0]!.prompt], ['Kept', [], '']);
   assert.deepEqual(layout, [{ key: 'fake/a', x: 384, y: -192 }]);
 });
+
+test('a task has a summary and a history of its own', async () => {
+  const { hub, asked } = await boot(), subject = 'task:shop\nFix refunds', at = (task: string) => hub.pastOf('shop', 40, task).then((p) => p.steps.map((s) => s.of === 'agent' && s.name));
+  const a = await hub.launch('fake', { cwd: dir, prompt: 'say Rounding is fixed.', name: 'Fixer', project: 'shop', task: 'Fix refunds' });
+  await hub.launch('fake', { cwd: dir, prompt: 'hello', name: 'Elsewhere', project: 'shop', task: 'Another' });
+  await hub.summarise({ project: 'shop', task: 'Fix refunds' });
+  const [q] = asked(), body = () => hub.briefs.get(subject)?.body as ProjectBrief | undefined;
+  assert.ok(q!.includes('T1 is "Fix refunds", with the codes FR-01') && q!.includes('name="Fixer"') && !q!.includes('Elsewhere') && !q!.includes('For the project as a whole'));
+  assert.deepEqual([body()!.headline, hub.briefs.has('project:shop'), hub.briefs.has(a)], ['Fix refunds is under way', false, true]);
+  assert.deepEqual([await at('Fix refunds'), await at('Another'), (await hub.pastOf('shop')).steps.length], [['Fixer'], ['Elsewhere'], 2]);
+  // It goes with its task: to another name, over a restart, and away.
+  hub.editTask('shop', 'Fix refunds', 'Refunds');
+  assert.deepEqual([body(), (hub.briefs.get('task:shop\nRefunds')!.body as ProjectBrief).headline], [undefined, 'Fix refunds is under way']);
+  assert.equal(new Map(hub.store.load().briefs.map((b) => [b.subject, 1])).has('task:shop\nRefunds'), true);
+  hub.removeTask('shop', 'Refunds');
+  assert.deepEqual([...hub.briefs.keys(), ...hub.store.load().briefs.map((b) => b.subject)].filter((k) => k.startsWith('task:')), []);
+  await assert.rejects(hub.summarise({ project: 'shop', task: 'Gone' }), /There is no task/);
+  await hub.stop();
+});
+
+test('kept up to date, tasks are written along with their project, and only where something happened', async () => {
+  const { hub, asked } = await boot(), told = () => [...asked().at(-1)!.matchAll(/^T\d+ is "([^"]*)"/gm)].map((m) => m[1]);
+  const a = await hub.launch('fake', { cwd: dir, prompt: 'hello', name: 'A', project: 'shop', task: 'One' });
+  await hub.launch('fake', { cwd: dir, prompt: 'hello', name: 'B', project: 'shop', task: 'Two' });
+  await hub.summarise({ project: 'shop' });
+  assert.deepEqual([asked().length, told()], [1, []], 'asked for by hand, it is about the project alone');
+  await hub.summarise({ project: 'shop' }, true);
+  assert.deepEqual([asked().length, told()], [2, ['One', 'Two']], 'one question for all of them');
+  await new Promise((r) => setTimeout(r, 5));
+  await hub.send(a, 'more');
+  await new Promise((r) => setTimeout(r, 5));
+  await hub.summarise({ project: 'shop' }, true);
+  assert.deepEqual(told(), ['One']);
+  await new Promise((r) => setTimeout(r, 5));
+  await hub.summarise({ project: 'shop' }, true);
+  assert.deepEqual(told(), [], 'nothing new, nothing written');
+  assert.match(asked().at(-1)!, /The summaries of the agents stay as they are/);
+  await hub.stop();
+});

@@ -10,7 +10,7 @@ npm start        # starts everything and opens the page; keep it running
 npm run demo     # the same page with scripted agents: no plan usage, nothing saved
 ```
 
-- **Needs you** lists agents that are held up: permission requests, questions and errors. You can answer them there, most with one click. It stands on the left under “Notifications”, together with what has finished; the number there says how many wait for you.
+- **Waits for you** lists agents that are held up: permission requests, questions and errors. You can answer them there, most with one click. It stands on the left under “Notifications”, together with what has finished; the number there says how many wait for you.
 - **Projects** are the other list on the left, with a search that also finds those where nothing is open any more. Each has a canvas of its own, and "All projects" shows all of them in short. An orange number says how many agents wait for you there, the grey one how many are open. The button at the top left or ⌘B hides the column with everything in it, and brings it back. On a canvas the column lies on top, so nothing moves when it comes or goes; a list makes room for it. Meanwhile the list drops down from the name of the project, as it always does on a phone, and the button at the top left counts what waits for you. "New agent" starts in the project you are looking at.
 - **A new project** begins with the plus beside that search. Choose its folder: on the Mac, “Choose…” opens the window of macOS, which can also make a new one. Or write the path; if there is no such folder yet, it is made. A new or empty folder gets Git, unless you switch that off, and one with something in it is left as it is. The project is called like its folder and stays on the list without agents, until you take it off. The folder is never deleted. Folders where agents already are need no adding: they are projects by themselves.
 - **Tasks** group work toward a shared goal. In a project, choose “New task” and enter a title and optional description. You can add agents later by dragging them into a task on the canvas or choosing them in the task’s edit menu. Removing a task removes its cards that have not started, after a question, and keeps the agents.
@@ -21,7 +21,9 @@ npm run demo     # the same page with scripted agents: no plan usage, nothing sa
   - **An orchestrator does**, or an agent that you ask to start one. Both can name it by its code.
 - **Kanban** shows the cards of each task in columns, which follow from the agents: not started is “To do”, started is “In progress”, and finished is “In review”. Only you mark something as done. Dropping a card on “In progress” starts it. External Kanvas boards stay as they are.
 - **Agent prompts** start blank when you start an agent with “New agent” or add one to a task. The launch form shows the description of the task for reference. Write your instructions in “What should it do?”, or leave the field empty and write to the agent later. Agents can look up their task and its description with `list_tasks`.
-- **Cards** are agents. The outline of a badge says which agent it is (Claude is scalloped, Codex a hexagon, others a rounded square, an orchestrator a violet circle). The colour of the whole card and the sign in the badge say its state: orange needs you, blue works, green is finished, red failed, grey rests. A card shows what you asked for, how far the agent is in its own plan, and what has come of it, both in a short sentence (see Summaries below).
+- **Cards** are agents. The outline of a badge says which agent it is (Claude is scalloped, Codex a hexagon, others a rounded square, an orchestrator a violet circle). The colour of the whole card, the sign in the badge and the words say its state (see States below). A card shows what you asked for, how far the agent is in its own plan, and what has come of it, both in a short sentence (see Summaries below).
+- **States** are the same everywhere, each with its own colour, sign and words: *Working* (its dots move), *Waits for you* (a permission, an answer, or a start), *Waits for UTG-02* (another agent, by its code), *Plan used up until 15:00*, *Failed* with the reason, *Finished* (you have not looked at it yet), *Idle*, *Not started*, *Not connected* and *Done*. A plan that is used up is not an error: once it is full again, the agent waits for you, and **Go on** lets it carry on. “How it works” in the menu shows all of them.
+- **Counts** such as “2 working · 1 waits for you · 1 failed” stand at every project and task. Press one to see only those. The filters at the top do the same, and the choice stays after a reload.
 - **Codes** name every piece of work, by the rule that Kanvas uses. A task gets a prefix from its title (“Upload to GitHub” is `UTG`), and everything in it is numbered: `UTG-01`, `UTG-02`. A subtask keeps its code when its agent starts. Those in “General” are `G-01`, `G-02` and so on in each project. One that is linked to a Kanvas board shows the ID from there. A code stays when a task is renamed, and the search finds it. Beside it stands the title: the one you gave, else a short one from the agent’s first summary.
 - **The message bar** at the bottom talks about the project in view (see “Ask about a project” below). Choose someone else at its left to write to one agent, several, everyone on a task or in a project, or the orchestrator. ⌘K puts you there. It says who cannot get the message and why.
 - **Commands** such as `/compact` work as in the agent's own app. Type / at the beginning of a prompt to see them (below).
@@ -31,7 +33,7 @@ npm run demo     # the same page with scripted agents: no plan usage, nothing sa
 - **Changes**, next to the conversation, shows what Git says changed in the agent's folder: what is not committed, or everything since the branch started. Files that the agent edited with its own tools come first. The rest may come from a command it ran, another agent or you. Click a line number to mention that line in your prompt. The app only reads; it never stages, commits or reverts.
 - **Sessions in a Claude terminal** can be read. To also answer their requests here, install the hooks (below). To send prompts, take the session over: when it is idle, "Take over and send" closes it in the terminal and continues here. "Send to a copy" leaves the terminal alone.
 - **Open Codex sessions** can be joined. The page and the terminal then both work.
-- **Another agent for the same conversation**, for example when the 5-hour limit of one account is reached: choose who goes on next to the button under the prompt, or press "Continue with ..." at the error under "Needs you". The card stays the same, with its name, task, place and lines. See below for what the next agent gets to know.
+- **Another agent for the same conversation**, for example when the 5-hour limit of one account is reached: choose who goes on next to the button under the prompt, or press "Continue with ..." at the error under "Waits for you". The card stays the same, with its name, task, place and lines. See below for what the next agent gets to know.
 - **Permissions**: an agent asks here what it would ask in its own app, and nothing else. For Claude that is the mode in your settings or, if they name none, the auto mode that its terminal starts in: Claude checks each step itself, lets routine ones pass and holds back risky ones. Codex and added agents follow their own settings. To decide about every step, choose "Ask me about every step" when you start an agent, or "Ask me" under Details in its panel; "Automatic" there, or "Stop asking for routine steps" under a request, turns that off. A conversation that you resume here keeps what you chose. An orchestrator cannot change it.
 - **Stopping the app** stops the Claude agents it launched, and those you added. The next prompt resumes them. Codex agents keep running.
 
@@ -79,7 +81,7 @@ Press the plus at the right edge of a card or a task, or "What comes next" under
 - **to a planned one**: that one also waits for this. It starts when all that lead to it have finished;
 - **to an agent that runs already**: it gets a prompt when the first one has finished, and not while it is busy itself.
 
-You choose how it starts: **by itself**; when you have said yes under "Needs you" (**Ask me first**); or when **the agent before it decides**. That one is asked when it has finished, and can leave a note or say why nothing should follow. What the agents before it said last is passed on, unless you switch that off. The new agent sees it marked as information, not as an instruction.
+You choose how it starts: **by itself**; when you have said yes under "Waits for you" (**Ask me first**); or when **the agent before it decides**. That one is asked when it has finished, and can leave a note or say why nothing should follow. What the agents before it said last is passed on, unless you switch that off. The new agent sees it marked as information, not as an instruction.
 
 - **Finished** means that the agent completed its turn and waits for nothing. An error, an interruption, an open permission or a question at the end does not count. If you mark an agent as done, that counts too. A task has finished when all of its agents have, also the planned ones.
 - Each line takes effect once. If you cut a line, nothing starts because of that; the planned agent then waits for you. Click a line to change or remove it, and a card that has not started to change its prompt, start it now or remove it. Agents that would wait for each other are refused.
@@ -135,12 +137,27 @@ Type / at the beginning of a prompt, in an agent's panel, in the message bar whe
 
 ### Limits
 
-Press "Limits" at the bottom of the left column to see, for each account of Claude and for Codex, how much is left of every limit and when it is full again. Until then the column shows only the word. On a phone they are under "All projects". Wherever you choose an agent, under "New agent" and beside the button under a prompt, stands the limit that is closest to its end, such as "Week 89% left". When the 5 hours are full again, the week often takes their place. An account that is used up stands last in that list, and "Continue with ..." under "Needs you" leaves it out.
+Press "Limits" at the bottom of the left column to see, for each account of Claude and for Codex, how much is left of every limit and when it is full again. Until then the column shows only the word. On a phone they are under "All projects". Wherever you choose an agent, under "New agent" and beside the button under a prompt, stands the limit that is closest to its end, such as "Week 89% left". When the 5 hours are full again, the week often takes their place. An account that is used up stands last in that list, and "Continue with ..." under "Waits for you" leaves it out.
 
 - The numbers come from Claude and Codex themselves, so they also count what you use in terminals and elsewhere. Asking uses nothing of the plan.
 - The app asks when you open the page, after a turn, and every five minutes while a page is open. The round arrow asks at once. If a provider does not answer, the last numbers stay, with their age and the reason.
 - The other agents say nothing about limits. With an API key instead of a plan there are none to show.
 - The call for Claude's limits is marked as experimental by its maker. If an update takes it away, the page says that it does not know; nothing else depends on it.
+
+### After a restart
+
+Everything on the dashboard is still there when the app or the Mac was stopped, also by a power cut: projects, tasks, cards and their places, plans, summaries, notifications, settings, and what was left of each plan. The browser keeps what belongs to the page: the open project and agent, the filter, the place on each canvas and in the campus, and prompts that you had begun.
+
+- An agent that was at work is shown as **interrupted**. Press **Go on** on its card or in the notifications, and it carries on where it was. Nothing does that by itself, because it uses the plan.
+- The conversations are kept by the agents' own programs. Claude deletes those that nobody has used for 30 days (`cleanupPeriodDays` in its settings). So the app copies the conversations of its cards when half of that time is over, to `~/Library/Application Support/AgentControlCentre/conversations`. If you write to such an agent later, it goes on in a new conversation that is told what was said. Removing a card removes its copy.
+- Not kept: a permission or a question that was open just then, which the agent asks again once it goes on, and what was typed in other forms.
+
+To start the app when you log in, save this as `Control Centre.command`, run `chmod +x` on it, and add it in System Settings under General > Login Items:
+
+```sh
+#!/bin/zsh -l
+cd ~/Desktop/agent_dashboard && npm start   # your folder of this app
+```
 
 ### Other browsers and your phone
 
@@ -212,7 +229,7 @@ Sign in to the agent in a terminal first, and restart the app after adding it. I
 
 ### Kanvas
 
-If a project has a [Kanvas](https://github.com/XMihura/Kanvas) board, an agent that runs `kanvas start TASK-1` is linked to that task. Its card shows the task, Details in its panel show the text and notes, and the canvas draws which agent's task comes before which. These lines only show the board: they start nothing. Questions asked on the board appear under "Needs you". "New agent" offers the tasks that are ready to start. You can correct the task there. The app never changes a board.
+If a project has a [Kanvas](https://github.com/XMihura/Kanvas) board, an agent that runs `kanvas start TASK-1` is linked to that task. Its card shows the task, Details in its panel show the text and notes, and the canvas draws which agent's task comes before which. These lines only show the board: they start nothing. Questions asked on the board appear under "Waits for you". "New agent" offers the tasks that are ready to start. You can correct the task there. The app never changes a board.
 
 Everything also works from a terminal while the app is running: `npm run -s acc -- help`. For example, `npm run -s acc -- then "Fix the login" codex "Review what was changed"`, `npm run -s acc -- limits` or `npm run -s acc -- commands "Fix the login"`.
 
