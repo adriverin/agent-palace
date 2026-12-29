@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { notShown } from '@acc/core/blind';
 import { command, here } from './connection.ts';
 import { Dialog } from './dialogs.tsx';
 import { Bubble, Hub, icons, Kind, Sign } from './icons.tsx';
@@ -52,6 +53,11 @@ export function Guide({ campus, onClose }: { campus: boolean; onClose: () => voi
           <Point icon={icons.sparkle} title="Summaries">say what was asked and what came of it. A small model writes them.</Point>
           {campus && <Point icon={icons.map} title="Game Visualisation">shows the same as a campus: projects are towns, tasks are buildings, agents sit at desks.</Point>}
         </ul>
+        <section>
+          <h3>Not shown</h3>
+          <ul className="blind">{notShown.map((n) => <li key={n.what}><strong>{n.what}</strong> {n.why}</li>)}</ul>
+          <p>Is another agent missing? Run <code>npm run doctor</code> in the folder of the app. It says why.</p>
+        </section>
         <p><button type="button" className="link" onClick={() => setSigns(true)}>Keys and signs</button></p>
       </div>
     </Dialog>

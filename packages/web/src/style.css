@@ -898,6 +898,8 @@ dialog h3 { font-size: 14px; font-weight: 650; margin-bottom: 8px; }
 .points-list li { display: flex; gap: 11px; }
 .points-list li > svg { width: 18px; margin-top: 1px; color: var(--muted); }
 .points-list strong { font-weight: 600; }
+.blind { display: grid; gap: 5px; margin: 6px 0 10px; color: var(--muted); }
+.blind strong { font-weight: 500; color: var(--text); }
 .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 9px 18px; }
 .keys li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; align-items: baseline; }
 .keys li > span { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }

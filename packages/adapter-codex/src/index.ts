@@ -13,6 +13,8 @@ import { commands, findCommand, setEffort, setModel, type Outcome, type Settings
 import { testedVersion, type Model, type RateLimits, type Skill, type Thread, type ThreadStatus } from './protocol.ts';
 import { imagesOf, requestKey, toApprovals, toExecution, toHistory, toLimits, toResponse, translate } from './translate.ts';
 
+export { codexHome, connectSocket } from './client.ts';
+
 interface Followed {
   turnId: string | null;
   /** Unanswered server requests, by our own id. */

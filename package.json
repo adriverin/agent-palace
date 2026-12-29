@@ -14,6 +14,7 @@
     "demo": "npm run -s build && node scripts/demo.ts --open",
     "daemon": "node scripts/needs-node.cjs && node packages/daemon/src/main.ts",
     "acc": "node scripts/needs-node.cjs && node packages/daemon/src/cli.ts",
+    "doctor": "node scripts/needs-node.cjs && node scripts/doctor.ts",
     "typecheck": "node scripts/needs-node.cjs && tsc --noEmit",
     "test": "node scripts/needs-node.cjs && node --test --test-force-exit --test-timeout=20000 'packages/*/test/*.test.ts'",
     "test:live": "node scripts/live-check.ts",

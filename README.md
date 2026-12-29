@@ -10,6 +10,7 @@ You need [Node](https://nodejs.org) 24 or newer, and the agents you want to use,
 npm install      # once
 npm start        # starts everything and opens the page; keep it running
 npm run demo     # the same page with scripted agents: no plan usage, nothing saved
+npm run doctor   # says why an agent is missing or the app does not start; changes nothing
 ```
 
 - **Waits for you** lists agents that are held up: permission requests, questions, and what was interrupted. You can answer them there, most with one click. It stands on the left under “Notifications”. Below it are those that have **stopped**, because they failed or their plan is used up, and what has finished. The number there counts the first two.
@@ -93,7 +94,7 @@ You choose how it starts: **by itself**; when you have said yes under "Waits for
 - **Finished** means that the agent completed its turn and waits for nothing. An error, an interruption, an open permission or a question at the end does not count. If you mark an agent as done, that counts too. A task has finished when all of its agents have, also the planned ones.
 - Each line takes effect once. If you cut a line, nothing starts because of that; the planned agent then waits for you. Click a line to change or remove it, and a card that has not started to change its prompt, start it now or remove it. Agents that would wait for each other are refused.
 - **An agent can start one of its own**, if you ask it to: "when you are done, let another agent review this". It gets a card like any other. The app allows this only in the same folder, with no more rights than the agent has itself, and for at most three at a time. An agent that was started this way can only propose the next one, so a chain cannot grow without you. What waits for your yes, an agent cannot start. Under Settings you can switch all of this off.
-- Agents get this ability when they are started or resumed here. One in a terminal can be followed by others, but cannot decide or start any. Codex also has sub-agents of its own, which are not shown here. Its usual models tell the two apart; the smallest one often does not.
+- Agents get this ability when they are started or resumed here. One in a terminal can be followed by others, but cannot decide or start any. Claude and Codex also have sub-agents of their own, which are not shown here. The usual models of Codex tell the two apart; the smallest one often does not.
 
 If the app is not running when an agent finishes, the next one starts when the app is started again.
 
@@ -258,6 +259,30 @@ If you have started an orchestrator for the project in view, the bar writes to t
 An orchestrator is an agent that directs the others, in one project or in all. Start one from the overview and tell it what you want done. It can read the other agents, give them prompts, answer their questions, interrupt them, start new ones, plan some to follow on others, and write the project summary. Its prompts are marked in the conversations.
 
 It cannot give permissions: those requests always come to you. It also cannot direct another orchestrator, take over a session that needs your decision, start agents in folders where you have none, or have more than five started agents working at once. The app enforces this, not the orchestrator's instructions. It uses your plan like any other agent, and so do the agents it starts.
+
+### An agent is missing
+
+`npm run doctor` looks at this computer and says what is wrong and what to do: Node, the logins of Claude and Codex, the shared Codex server, the port, the Claude accounts, and sessions that run where the app cannot see them. It works while the app is stopped, and changes nothing.
+
+These are not shown:
+
+- **Terminals of other agents**, such as Cursor or Gemini CLI. The app shows only those that you start here.
+- **Agents in the cloud**, on other computers or of other users of this one.
+- **Sub-agents** that Claude or Codex starts by itself.
+- **Codex without its shared server**, for example when started with `--no-daemon`.
+- **Claude accounts in other folders** than `~/.claude` or `~/.claude-…`, until you add them.
+
+A Claude terminal in which you pressed ← shows Claude's own list of agents. Its conversation goes on in the background, with a card of its own here, and the card of the terminal rests.
+
+### Claude accounts
+
+The app finds the account in `~/.claude`, and others in folders like `~/.claude-work`, also when you add one while it runs.
+
+```sh
+npm run -s acc -- accounts                       # which ones are in use
+npm run -s acc -- accounts add ~/somewhere/else  # one in another folder, or one that you took out
+npm run -s acc -- accounts remove claude-work    # it stays out from the next start on; its files stay as they are
+```
 
 ### Claude terminals
 

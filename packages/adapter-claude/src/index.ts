@@ -18,6 +18,7 @@ import { Plan } from './plan.ts';
 import { toApprovals, toRequest, toResult, translate, type Ask } from './translate.ts';
 
 export * from './install.ts';
+export { claudeCli, claudeEnv, type LiveAgent } from './cli.ts';
 
 /** What Claude calls them. In auto mode it checks each step itself and holds back risky ones. */
 const modes = { ask: 'default', automatic: 'auto' } as const;

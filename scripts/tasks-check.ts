@@ -308,6 +308,8 @@ try {
   await check('How it works explains the ideas, and leads to the keys and signs, which are not in it', async () => {
     await more('How it works');
     for (const t of ['Projects', 'Tasks', 'Agents', 'Starting later:', 'An orchestrator']) await seen(dialog.getByText(t, { exact: true }));
+    await seen(dialog.getByText('Terminals of other agents,', { exact: true }));
+    await seen(dialog.getByText('npm run doctor', { exact: true }));
     const signs = ['Waits for you', 'Working', 'Finished', 'Failed', 'Idle'];
     if (await dialog.locator('kbd, .states').count()) throw new Error('keys or signs are in it');
     await shot('tasks-8-guide');

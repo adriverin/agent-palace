@@ -14,6 +14,8 @@ export interface LiveAgent {
   waitingFor?: string;
   /** Runs in a terminal window, not inside another program. */
   terminal?: boolean;
+  /** The job, for a session in the background. */
+  id?: string;
 }
 
 /** Everything the adapter runs outside the SDK. Replaced by a fake in tests. */

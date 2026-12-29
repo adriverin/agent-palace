@@ -7,3 +7,4 @@ export * from './inbox.ts';
 export * from './picture.ts';
 export * from './signature.ts';
 export * from './limits.ts';
+export * from './blind.ts';
