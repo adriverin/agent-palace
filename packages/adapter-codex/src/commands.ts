@@ -140,7 +140,7 @@ export function findCommand(text: string): ((t: Thread) => Promise<Outcome>) | n
   return why ? async () => { throw new NotPossible(why); } : null;
 }
 
-// From codex-rs/tui/assets/prompt_for_init_command.md in github.com/openai/codex (Apache License 2.0).
+// From codex-rs/tui/assets/prompt_for_init_command.md in github.com/openai/codex. Copyright 2025 OpenAI, Apache License 2.0: docs/licences.
 const initPrompt = `Generate a file named AGENTS.md that serves as a contributor guide for this repository.
 Before writing, check whether AGENTS.md already exists in the current working directory. If it does, do not overwrite or modify it.
 Your goal is to produce a clear, concise, and well-structured document with descriptive headings and actionable explanations for each section.

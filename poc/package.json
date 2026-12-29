@@ -1,6 +1,7 @@
 {
   "name": "agent-control-centre-poc",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Phase 0: two-way communication with Claude Code and Codex, no UI",
   "scripts": {

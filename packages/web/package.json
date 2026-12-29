@@ -2,6 +2,7 @@
   "name": "@acc/web",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@acc/core": "0.1.0",
