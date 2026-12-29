@@ -392,6 +392,8 @@ export const createEngine: CreateEngine = async (o) => {
   const hero_ = (z: number): Rect => (z < 0.7 ? { x: me.x * T * z - 13, y: me.y * T * z - 42, w: 26, h: 42 } : { x: (me.x * T - 9) * z, y: (me.y * T - 26) * z, w: 18 * z, h: 28 * z });
   /** The zoom that we are on the way to, in steps, so that the cards do not change twice on the way. */
   const goal_ = () => 2 ** (Math.floor(Math.log2(camera.goal) * 5 + 1e-6) / 5);
+  /** What has a card of the page. */
+  const carded = (t: Target): t is Over['target'] => t.kind === 'agent' || t.kind === 'building' || t.kind === 'town';
   /** The buildings whose cards are laid out: all from afar, and close up, where each agent has its own, those in view and well around it. */
   function around_(z: number): House[] {
     if (z < 0.93) return map.houses;
@@ -645,11 +647,16 @@ export const createEngine: CreateEngine = async (o) => {
     click(x, y, finger) {
       if (waiting) return;
       const t = find(x, y);
-      if (finger && on.onTap && (t.kind === 'agent' || t.kind === 'building' || t.kind === 'town')) { const box = boxOn(t); if (box && on.onTap({ target: t, box })) return; }
+      if (finger && on.onTap && carded(t)) { const box = boxOn(t); if (box && on.onTap({ target: t, box })) return; }
       if (t.kind === 'town') return enter(t, t.id);
       if (goTo(t, 'walk', false) && t.kind !== 'point') on.onOpen?.(t);
     },
-    twice(x, y) { if (waiting) return; stop(); aside = true; camera.zoomTo(camera.goal < indoors ? zooms.building : zooms.desk, x, y); wake(); },
+    twice(x, y, finger) {
+      if (waiting) return;
+      // The second tap opens what the first one showed the card of, however quick it is.
+      if (finger && on.onTap && carded(find(x, y))) return this.click(x, y, finger);
+      stop(); aside = true; camera.zoomTo(camera.goal < indoors ? zooms.building : zooms.desk, x, y); wake();
+    },
     hover(x, y) {
       pointer = { x, y };
       const t = find(x, y), key = t.kind === 'agent' ? t.key : null, house = t.kind === 'building' || t.kind === 'town' ? t.id : null;
