@@ -1,8 +1,9 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { HistoryItem, Session } from '@acc/core';
 import { addEvent } from '@acc/core/conversation';
+import { atWork } from '@acc/core/finished';
 import { readPassed, readSigned } from '@acc/core/signature';
 import { Diff, Problem } from './bits.tsx';
 import { connection } from './connection.ts';
@@ -53,7 +54,7 @@ export function Conversation({ session, online }: { session: Session; online: bo
       {more && <button className="link" onClick={() => { atEnd.current = false; more(); }}>Show earlier messages</button>}
       {!items && !error && <p className="empty">Loading the conversation.</p>}
       {items?.length === 0 && <p className="empty">No messages yet.</p>}
-      {items && inRuns(items).map((r) => (r.length > 4 ? <Run key={r[0]!.id} items={r} /> : r.map((i) => <Entry key={i.id} item={i} />)))}
+      <Over value={!atWork(session)}>{items && inRuns(items).map((r) => (r.length > 4 ? <Run key={r[0]!.id} items={r} /> : r.map((i) => <Entry key={i.id} item={i} />)))}</Over>
     </div>
   );
 }
@@ -99,10 +100,12 @@ const Entry = memo(function Entry({ item: i }: { item: HistoryItem }) {
   );
 });
 
+/** Nothing runs any more, so a step without an end was cut off. */
+const Over = createContext(false);
 const ends = { started: 'running', completed: '', failed: 'failed', declined: 'rejected' } as const;
 
 function Tool({ item: i }: { item: HistoryItem }) {
-  const end = ends[i.status ?? 'completed'];
+  const over = useContext(Over), end = over && i.status === 'started' ? 'not finished' : ends[i.status ?? 'completed'];
   const head = <><span className="summary">{i.text}</span>{end && <span className={`end ${i.status}`}>{end}</span>}</>;
   if (!i.detail && !i.output) return <div className="tool">{head}</div>;
   return (

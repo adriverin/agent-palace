@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePlace } from './address.ts';
+import { rememberPlace, usePlace } from './address.ts';
 import { ActsContext, Clock, IconButton, useMedia, useStore, type Acts, type Where } from './bits.tsx';
 import type { CampusProps, Turn } from './campus.tsx';
 import { connection, here } from './connection.ts';
@@ -50,6 +50,7 @@ type Sheet = { kind: 'launch'; where?: Where } | { kind: 'then'; from: string; t
 export function App() {
   const state = useStore();
   const [place, move] = usePlace(), { project, agent: selected } = place;
+  useEffect(() => rememberPlace(place), [place.project, place.agent, place.campus]);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [tab, setTab] = useState<Tab>('conversation');
   const [view, setView] = useState<View>(() => {
@@ -59,7 +60,9 @@ export function App() {
   const [shut, setShut] = useState(() => localStorage.getItem('acc-side') === 'closed');
   const [part, setPart] = useState<Part>(() => (localStorage.getItem('acc-part') === 'notifications' ? 'notifications' : 'projects'));
   const [bar, setBar] = useState<HTMLElement | null>(null);
-  const [to, setTo] = useState<Target[] | null>(null);
+  /** Kept with the message that was begun, or it would go to somebody else after a reload. */
+  const [to, setTo] = useState<Target[] | null>(() => { try { return draftOf('dock') ? JSON.parse(localStorage.getItem('acc-to') ?? 'null') : null; } catch { return null; } });
+  useEffect(() => localStorage.setItem('acc-to', JSON.stringify(to)), [to]);
   const [focus, setFocus] = useState(0);
   /** The conversation about a project is unfolded above the message bar. */
   const [talk, setTalk] = useState(false);

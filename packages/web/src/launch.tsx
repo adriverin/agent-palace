@@ -5,6 +5,7 @@ import { Problem, useActs, useAction, useStore, type Where } from './bits.tsx';
 import { useCommands } from './commands.tsx';
 import { connection } from './connection.ts';
 import { AgentChoice, Dialog, seat, useAgent } from './dialogs.tsx';
+import { useDraft } from './drafts.ts';
 import { icons } from './icons.tsx';
 import { ModelField } from './models.tsx';
 import { agentName, endOf, projectFolders } from './model.ts';
@@ -60,6 +61,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
     return () => { current = false; clearTimeout(wait); };
   }, [v.cwd]);
   const box = useRef<HTMLTextAreaElement>(null), cwd = v.cwd.trim();
+  const sent = useDraft(`launch ${where?.project ?? ''} ${where?.task ?? ''}`, v.prompt, (prompt) => setV((v) => ({ ...v, prompt })));
   const commands = useCommands({ of: agent && /^[/~]/.test(cwd) ? { adapter: agent, cwd } : null, text: v.prompt, setText: (prompt) => setV({ ...v, prompt }), field: box });
   const ready = board?.tasks.filter((t) => t.state === 'todo') ?? [];
   const promptFor = (id: string) => { const t = ready.find((x) => x.id === id); return t ? `Work on Kanvas task ${t.id}: ${t.title}` : ''; };
@@ -82,6 +84,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
         const given = Object.fromEntries(Object.entries({ ...v, prompt }).filter(([, x]) => x.trim()));
         const { key } = await connection.call('launch', { ...given, ...common, ...(boardTask ? { boardTask } : {}) });
         await seat(key, where?.desk);
+        sent();
         onClose();
         return open(key);
       }
@@ -89,6 +92,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
       // Its place was chosen for the task it was dropped on.
       const { key } = await connection.call('plan', { ...v, prompt, ...common, after: waits ? after : [], starts: waits ? starts : 'itself', passOn, now: count, ...(where?.at && v.task === (where.task ?? '') ? { at: where.at } : {}) });
       await seat(key, where?.desk);
+      sent();
       onClose();
     });
   };

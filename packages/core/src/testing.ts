@@ -197,6 +197,8 @@ export class FakeAdapter implements ProviderAdapter {
     this.emit(id, { kind: 'execution', execution: 'idle' });
     this.emit(id, { kind: 'turn_ended', outcome: 'interrupted' });
   }
+  /** For how many days it keeps a conversation. Set by tests. */
+  keepsFor?: () => Promise<number>;
   async history(id: string, o: { limit?: number } = {}) {
     return this.get(id).history.slice(-(o.limit ?? 100));
   }

@@ -106,6 +106,7 @@ function running(s: Session, w: World, now: number): Standing {
     const quiet = now - s.lastEventAt;
     return say('work', 'Working', '', s.attached && quiet > quietAfter ? `nothing new for ${duration(quiet)}` : long);
   }
+  if (s.lastTurn?.stopped) return you('go on', 'interrupted', 'It was at work when the app or this Mac stopped', since);
   if (s.lastTurn?.outcome === 'failed' || (live && s.execution === 'failed')) {
     const stop = planStop(s.lastTurn, w.adapters.find((a) => a.id === s.adapterId)?.usage, now), error = s.lastTurn?.error ?? why;
     if (!stop) return say('fail', 'Failed', s.lastTurn?.error?.split('\n')[0] ?? '', since, error);
