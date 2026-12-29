@@ -250,6 +250,10 @@ try {
     const box = (await text.boundingBox())!, from = (await about.boundingBox())!;
     if (Math.abs(box.y - from.y) > 120 || box.x > from.x || box.x + box.width < from.x) throw new Error('it is not where it was asked for');
     await text.click();
+    await about.click();
+    await gone(text);
+    await about.press('Enter');
+    await seen(text);
     await page.keyboard.press('Escape');
     await gone(text);
     if (await plan.isChecked() !== was) throw new Error('reading it changed the setting');

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { Session } from '@acc/core';
 import { connection, type State } from './connection.ts';
 import { icons, Sign } from './icons.tsx';
@@ -143,15 +143,19 @@ export const IconButton = ({ label, children, className = '', ...rest }: ButtonH
 /** What is not obvious, in one or two sentences, behind an (i). It closes with a click elsewhere or Escape. */
 export function Info({ id, about, children }: { id: string; /** What it explains, for who cannot see where it stands. */ about: string; children: string }) {
   const box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
-  const place = () => {
+  /** Opened here and not by the button alone, which would tell of it only after the text has shown somewhere else. */
+  const toggle = (e: MouseEvent) => {
+    e.preventDefault();
     const at = button.current!.getBoundingClientRect(), el = box.current!, edge = 10;
+    el.togglePopover();
+    if (!el.matches(':popover-open')) return;
     el.style.left = `${Math.max(edge, Math.min(at.left - 14, innerWidth - el.offsetWidth - edge))}px`;
     el.style.top = `${at.bottom + 6 + el.offsetHeight > innerHeight - edge ? at.top - el.offsetHeight - 6 : at.bottom + 6}px`;
   };
   return (
     <>
-      <button ref={button} type="button" className="icon info" popoverTarget={id} aria-label={`About ${about}`}>{icons.info}</button>
-      <div ref={box} id={id} popover="auto" role="note" className="info-text" onToggle={(e) => e.newState === 'open' && place()} onClick={(e) => e.preventDefault()}>{children}</div>
+      <button ref={button} type="button" className="icon info" popoverTarget={id} aria-label={`About ${about}`} onClick={toggle}>{icons.info}</button>
+      <div ref={box} id={id} popover="auto" role="note" className="info-text" onClick={(e) => e.preventDefault()}>{children}</div>
     </>
   );
 }
