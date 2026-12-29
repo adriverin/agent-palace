@@ -128,8 +128,8 @@ i.need { background: var(--need); } i.work { background: var(--work); } i.good {
 .tile.work { --tone: var(--work); --label: var(--work-text); --tinted: var(--work-card); }
 .tile.review, .entry.finished { --tone: var(--good); --label: var(--good-text); --tinted: var(--good-card); }
 .tile.fail, .entry.failed, .entry.disconnected { --tone: var(--fail); --label: var(--fail-text); --tinted: var(--fail-card); }
-.lead-card { --tone: var(--lead); --label: var(--lead-text); --tinted: var(--lead-card); }
-.tile:is(.need, .work, .review, .fail, .limit), .entry, .lead-card:not(.invitation) {
+:is(.lead-card, .tile.lead) { --tone: var(--lead); --label: var(--lead-text); --tinted: var(--lead-card); }
+.tile:is(.need, .work, .review, .fail, .limit, .lead), .entry, .lead-card:not(.invitation) {
   --muted: color-mix(in oklab, var(--text) 78%, var(--tinted));
   --deep: color-mix(in oklab, var(--tone) 55%, var(--text));
   --sunken: light-dark(rgb(255 255 255 / .55), rgb(0 0 0 / .26));
@@ -244,7 +244,9 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side)
 .with-panel.wide main:has(.changes) { grid-template-columns: minmax(300px, 1fr) minmax(440px, 60%); }
 /* The column lies over a canvas. The right panel is as wide with it as without it, so that nothing moves when it opens or closes. */
 .over main { position: relative; }
-.over .side { position: absolute; inset: 0 auto 0 0; width: var(--side); z-index: 6; background: var(--bg); box-shadow: var(--floating); }
+/* Always a layer of its own. The browser would else make one each time that something under it moves, such as a card
+   under the pointer, and for a moment the canvas would show through where the column is not drawn yet. */
+.over .side { position: absolute; inset: 0 auto 0 0; width: var(--side); z-index: 6; background: var(--bg); box-shadow: var(--floating); will-change: transform; }
 .over .side ~ .middle { --cover: var(--side); }
 .over .side ~ .middle .stage > :not(.board) { margin-left: calc(var(--side) + 20px); }
 .with-panel.over main { grid-template-columns: minmax(596px, 1fr) minmax(440px, 42%); }
@@ -458,9 +460,9 @@ main > * { min-height: 0; overflow: auto; position: relative; }
 .steps-bar i.at { background: var(--idle); }
 .steps-bar i.blocked { background: var(--need); }
 /* On a coloured card the colour is taken, so progress is dark on light. */
-.tile:is(.need, .work, .review, .fail, .limit) .steps-bar i { background: light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .18)); }
-.tile:is(.need, .work, .review, .fail, .limit) .steps-bar i.done { background: var(--deep); }
-.tile:is(.need, .work, .review, .fail, .limit) .steps-bar i:is(.now, .at, .blocked) { background: color-mix(in srgb, var(--deep) 50%, transparent); }
+.tile:is(.need, .work, .review, .fail, .limit, .lead) .steps-bar i { background: light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .18)); }
+.tile:is(.need, .work, .review, .fail, .limit, .lead) .steps-bar i.done { background: var(--deep); }
+.tile:is(.need, .work, .review, .fail, .limit, .lead) .steps-bar i:is(.now, .at, .blocked) { background: color-mix(in srgb, var(--deep) 50%, transparent); }
 .steps-text { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps-text b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; margin-right: 3px; }
 /* An agent that has not started yet: the same card, but only drawn. */

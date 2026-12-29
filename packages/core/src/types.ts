@@ -320,8 +320,8 @@ export interface ProviderAdapter {
   usage?(): Promise<Usage>;
   /** The model behind `oneOff`, in words. */
   readonly oneOffModel?: string;
-  /** One question, with an answer in the given shape (a JSON schema). No tools, and no session is kept. */
-  oneOff?(prompt: string, schema: object): Promise<unknown>;
+  /** One question, with an answer in the given shape (a JSON schema). No tools, and no session is kept. `model`: another one than the small one of `oneOffModel`. */
+  oneOff?(prompt: string, schema: object, model?: string): Promise<unknown>;
 }
 
 /** The action is possible but the user has to accept a risk first. */

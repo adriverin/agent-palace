@@ -604,9 +604,9 @@ export class Hub {
       return { session: named === session.task ? session : { ...session, task: named }, code: this.codeOf(session), items, ...(known || (before && items.length) ? { before: before!.body } : {}), ...(about ? { task: about } : {}), ...(task ? { kanvas: `${task.id} ${this.boards.get(task.board)?.tasks.find((t) => t.id === task.id)?.title ?? ''}` } : {}) };
     }));
     if (material.every((m) => !m.items.length && !m.before) && !past?.steps.length) throw new NotPossible(only ? 'Nothing has happened in this task yet.' : past ? 'Nothing has happened in this project yet.' : 'There is no conversation to summarise yet.');
-    const answer = await a.oneOff!(question(project, material, past, tasks.map(({ t }) => t), whole), schemaFor(whole, tasks.length));
+    const model = this.settings.summaryModels[a.provider], answer = await a.oneOff!(question(project, material, past, tasks.map(({ t }) => t), whole), schemaFor(whole, tasks.length), model?.id);
     if (this.stopped) return;
-    const { project: overall, tasks: told, agents } = readAnswer(answer, material.filter((m) => !isKnown(m)).length && all.length, tasks.length), by = a.oneOffModel ?? a.id;
+    const { project: overall, tasks: told, agents } = readAnswer(answer, material.filter((m) => !isKnown(m)).length && all.length, tasks.length), by = model?.name ?? a.oneOffModel ?? a.id;
     for (const [n, body] of agents) {
       const { key } = all[n]!;
       if (!this.sessions.has(key) || !material[n]!.items.length) continue;
@@ -675,10 +675,11 @@ export class Hub {
   }
   set(change: Partial<Settings>) {
     if (change.summariesBy && !this.adapter(change.summariesBy).oneOff) throw new NotPossible(`${change.summariesBy} cannot write summaries.`);
+    if (change.summaryModels) for (const p of Object.keys(change.summaryModels)) if (![...this.adapters.values()].some((a) => a.oneOff && a.provider === p)) throw new NotPossible(`${p} cannot write summaries.`);
     this.settings = { ...this.settings, ...change };
     this.store.saveSettings(this.settings);
     this.tell({ type: 'settings', settings: this.settings });
-    if (change.cardSummaries !== undefined || change.summariesBy !== undefined) this.cards.lookAtAll();
+    if (change.cardSummaries !== undefined || change.summariesBy !== undefined || change.summaryModels) this.cards.tryAgain();
     if (change.handOver !== undefined) for (const s of this.sessions.values()) this.publish(s);
   }
 

@@ -80,6 +80,17 @@ test('while it works: once for the prompt, then only if something happened, and 
   await hub.stop();
 });
 
+test('with another model it is tried at once, because what was wrong with the last one says nothing about it', async () => {
+  const adapter = new FakeAdapter(), real = adapter.oneOff.bind(adapter);
+  adapter.oneOff = async (q, schema, model) => { if (model !== 'small') throw new Error('Usage limit reached.'); return real(q, schema, model); };
+  const { hub, problems, brief } = await boot({ adapters: [adapter], cards: { pause: 3_600_000 } }), a = await hub.launch('fake', { cwd: dir, prompt: long });
+  await until('the reason', () => problems.length === 1);
+  hub.set({ summaryModels: { fake: { id: 'small', name: 'Small' } } });
+  await until('the text', () => !!brief(a));
+  assert.deepEqual([problems, hub.briefs.get(a)!.by], [['Usage limit reached.', ''], 'Small']);
+  await hub.stop();
+});
+
 test('if it cannot be written, it says why and leaves the provider alone for a while', async () => {
   const adapter = new FakeAdapter(), real = adapter.oneOff.bind(adapter);
   let tries = 0;

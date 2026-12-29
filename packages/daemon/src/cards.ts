@@ -45,6 +45,11 @@ export class Cards {
   stop() {
     for (const key of [...this.due.keys()]) this.drop(key);
   }
+  /** Somebody else writes them now, or with another model, so what went wrong before says nothing any more. */
+  tryAgain() {
+    this.paused.clear();
+    this.lookAtAll();
+  }
   lookAtAll() {
     for (const s of this.hub.sessions.values()) this.look(s);
   }

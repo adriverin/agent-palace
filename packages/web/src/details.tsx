@@ -28,7 +28,7 @@ export function Details({ session: s, onGone }: { session: Session; /** It was r
           {b ? (
             <>
               {b.body.goal && <p className="headline">{b.body.goal}</p>}
-              <p>{b.body.progress}</p>
+              <p>{b.body.text || b.body.progress}</p>
               {b.body.next && <p className="then">{icons.next}{b.body.next}</p>}
               <p className="why">Written by {b.by} {ago(now - b.madeAt)}.{outdated(s, b) && ' It has moved on since.'}</p>
             </>

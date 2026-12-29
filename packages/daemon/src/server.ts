@@ -66,6 +66,12 @@ const number = (p: any, name: string) => (typeof p?.[name] === 'number' && Numbe
 const scope = (p: any) => oneOf<Scope>(p, 'scope', ['uncommitted', 'branch']);
 
 const list = (p: any, name: string) => (p?.[name] === undefined ? {} : { [name]: texts(p, name) });
+/** A model for each provider that writes summaries. One without an id goes back to the usual one. */
+const models = (p: any): { summaryModels?: Record<string, { id: string; name: string }> } => {
+  if (!p?.summaryModels || typeof p.summaryModels !== 'object') return {};
+  const short = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 100) : '');
+  return { summaryModels: Object.fromEntries(Object.entries<any>(p.summaryModels).slice(0, 20).flatMap(([provider, m]) => (short(m?.id) ? [[provider, { id: short(m.id), name: short(m.name) || short(m.id) }]] : []))) };
+};
 const flag = (p: any, name: string): Record<string, boolean> => (typeof p?.[name] === 'boolean' ? { [name]: p[name] } : {});
 /** What goes with a prompt. */
 const more = (p: any): More => ({ ...optional(p, 'effort'), ...list(p, 'files') });
@@ -142,7 +148,7 @@ const methods = (hub: Hub): Record<string, Method> => ({
   summarise: (p) => hub.summarise(subject(p)),
   /** What happened in it: the results of its agents and the commits. With `task`, only the results of those on it. */
   project_history: (p) => hub.pastOf(text(p, 'project'), limit(p), optional(p, 'task').task),
-  settings: (p) => hub.set({ ...optional(p, 'summariesBy'), ...flag(p, 'cardSummaries'), ...flag(p, 'autoSummaries'), ...flag(p, 'handOver'), ...flag(p, 'planTasks') }),
+  settings: (p) => hub.set({ ...optional(p, 'summariesBy'), ...models(p), ...flag(p, 'cardSummaries'), ...flag(p, 'autoSummaries'), ...flag(p, 'handOver'), ...flag(p, 'planTasks') }),
   campus_edit: (p) => hub.campus.edit(readEdits(p.edits)),
   /** What a snapshot said about this agent, to read. */
   campus_record: (p) => hub.campus.record(text(p, 'key')),

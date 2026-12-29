@@ -245,8 +245,10 @@ test('a single question leaves no session behind and runs nothing of the project
   const adapter = new ClaudeAdapter({ cli, pollMs: 5, query: ((q: any) => { options = q.options; cli.list = [{ sessionId: options.sessionId, cwd: '/tmp', status: 'busy' }]; return (async function* () { await new Promise((r) => setTimeout(r, 30)); yield results.shift(); })(); }) as any });
   await adapter.start(rec);
   assert.deepEqual(await adapter.oneOff('?', { type: 'object' }), { ok: 1 });
+  assert.equal(options.model, 'haiku');
   assert.deepEqual([options.persistSession, options.tools, options.settingSources, options.strictMcpConfig], [false, [], [], true]);
-  await assert.rejects(adapter.oneOff('?', {}), /Usage limit reached/);
+  await assert.rejects(adapter.oneOff('?', {}, 'sonnet'), /Usage limit reached/);
+  assert.equal(options.model, 'sonnet');
   assert.equal(rec.sessions.size, 0);
   await adapter.stop();
 });

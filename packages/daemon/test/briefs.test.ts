@@ -59,15 +59,34 @@ test('a project keeps its story when its agents are done, and nothing is invente
   await assert.rejects(hub.summarise({ project: 'nowhere' }), /Nothing has happened/);
 });
 
+test('the user chooses the model that writes, and the summary says which one it was', async () => {
+  const { hub, adapter } = await boot(), a = await hub.launch('fake', { cwd: dir, prompt: 'say The first half is done.', project: 'choice' });
+  await hub.summarise({ key: a });
+  hub.set({ summaryModels: { fake: { id: 'big', name: 'Big' } } });
+  await hub.summarise({ project: 'choice' });
+  hub.set({ summaryModels: {} });
+  await hub.summarise({ project: 'choice' });
+  assert.deepEqual(adapter.wrote, ['', 'big', '']);
+  assert.equal(hub.briefs.get(a)!.by, 'a scripted model');
+  await hub.stop();
+});
+
+test('an agent has a longer text beside the short lines, unless it says no more than they do', () => {
+  const agent = { id: 'A1', title: 'Fix it', goal: 'Fix it', progress: 'It is fixed.', next: '', stage: 'finished' }, text = (told?: string) => readAnswer({ agents: [{ ...agent, ...(told === undefined ? {} : { text: told }) }] }, 1).agents.get(0)!.text;
+  const ten = 'One sentence with what was done. '.repeat(10).trim();
+  assert.deepEqual([text(ten), text('It is fixed.'), text(''), text()], [ten, undefined, undefined, undefined]);
+});
+
 test('summaries and settings survive a restart, and go with their session', async () => {
   const file = path.join(dir, 'a.db'), first = await boot(new Store(file));
   const a = await first.hub.launch('fake', { cwd: dir, prompt: 'plan *Read | Write', project: 'shop' });
   await first.hub.summarise({ key: a });
-  first.hub.set({ autoSummaries: true, planTasks: false });
+  first.hub.set({ autoSummaries: true, planTasks: false, summaryModels: { fake: { id: 'big', name: 'Big' } } });
   assert.throws(() => first.hub.set({ summariesBy: 'nope' }), /no agent provider/);
+  assert.throws(() => first.hub.set({ summaryModels: { nobody: { id: 'big', name: 'Big' } } }), /nobody cannot write summaries/);
   await first.hub.stop();
   const { hub } = await boot(new Store(file));
-  assert.deepEqual(hub.settings, { cardSummaries: true, autoSummaries: true, summariesBy: '', network: false, handOver: true, planTasks: false });
+  assert.deepEqual(hub.settings, { cardSummaries: true, autoSummaries: true, summariesBy: '', summaryModels: { fake: { id: 'big', name: 'Big' } }, network: false, handOver: true, planTasks: false });
   assert.equal((hub.briefs.get(a)!.body as AgentBrief).stage, 'building');
   assert.deepEqual([hub.sessions.get(a)!.plan.map((p) => p.state), hub.sessions.get(a)!.prompt], [['done', 'doing'], 'plan *Read | Write']);
   hub.forget(a);

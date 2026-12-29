@@ -320,6 +320,8 @@ test('a single question goes to the smallest model that Codex offers, the newest
     server.on['turn/start'] = (p) => { setTimeout(() => { server.push({ method: 'item/completed', params: { threadId: p.threadId, turnId: 't', item: { type: 'agentMessage', id: 'm', text: '{}' } } }); server.push({ method: 'turn/completed', params: { threadId: p.threadId, turn: { id: 't', status: 'completed' } } }); }, 5); return { turn: { id: 't', status: 'inProgress' } }; };
     await adapter.oneOff('?', {});
     assert.deepEqual([server.calls('thread/start')[0]!.params.model, adapter.oneOffModel], [name, name?.toUpperCase() ?? 'Codex']);
+    await adapter.oneOff('?', {}, 'gpt-9-astra');
+    assert.deepEqual([server.calls('thread/start')[1]!.params.model, server.calls('turn/start').map((c) => c.params.effort)], ['gpt-9-astra', ['low', 'low']]);
     await adapter.stop();
   }
 });

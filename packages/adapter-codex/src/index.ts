@@ -495,9 +495,11 @@ export class CodexAdapter implements ProviderAdapter {
     return ((await readPages(rpc, 'thread/list', { sortKey: 'updated_at' }, o.limit ?? 50)) as Thread[]).map((t) => ({ nativeId: t.id, ...this.info(t) }));
   }
 
-  async oneOff(prompt: string, schema: object): Promise<unknown> {
+  async oneOff(prompt: string, schema: object, chosen?: string): Promise<unknown> {
     const rpc = await this.open();
-    const model = await this.small;
+    const model = chosen || await this.small;
+    // Little thinking is enough for this, where the model has such a level.
+    const levels = chosen ? (await this.models().catch(() => [])).find((m) => m.id === chosen)?.efforts : undefined;
     const { thread } = await rpc.call('thread/start', { ...(model ? { model } : {}), cwd: os.tmpdir(), ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', developerInstructions: 'Answer from the text you are given. Do not run commands or read files.' });
     let timer: NodeJS.Timeout | undefined;
     const answer = new Promise<string>((res, rej) => {
@@ -506,7 +508,7 @@ export class CodexAdapter implements ProviderAdapter {
       timer = setTimeout(() => asked.end('Codex did not answer within two minutes.'), 120_000);
     });
     try {
-      await Promise.race([rpc.call('turn/start', { threadId: thread.id, input: input(prompt), effort: 'low', outputSchema: schema }), answer]);
+      await Promise.race([rpc.call('turn/start', { threadId: thread.id, input: input(prompt), ...(levels && !levels.includes('low') ? {} : { effort: 'low' }), outputSchema: schema }), answer]);
       return JSON.parse(await answer);
     } finally {
       clearTimeout(timer);

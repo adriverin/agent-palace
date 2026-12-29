@@ -11,7 +11,7 @@ const piece = 512 * 1024;
 const isImage = (name: string) => /\.(png|jpe?g|gif|webp)$/i.test(name);
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 /** The window of the system opens on the Mac itself, so it is of no use on a phone. */
-const onMac = here && /Mac/.test(navigator.userAgent);
+const onMac = () => here && /Mac/.test(navigator.userAgent); // only asked once everything is loaded: connection.ts needs drafts.ts, and that needs this file
 
 interface Attached {
   id: number;
@@ -220,8 +220,8 @@ export function AttachMore({ files, cwd = '', onClose }: { files: Files; cwd?: s
   return (
     <div className="attach-more" ref={box} role="group" aria-label="Add files" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <div className="row">
-        <button type="button" title="The agent gets a copy" onClick={() => input.current!.click()}>{icons.clip}{onMac ? 'Add a copy…' : 'Photos and files…'}</button>
-        {onMac && <button type="button" disabled={busy} title="Opens a window of macOS. The agent gets the path and works with the file itself." onClick={choose}>{icons.folder}{busy ? 'Choosing' : 'Link files on this Mac…'}</button>}
+        <button type="button" title="The agent gets a copy" onClick={() => input.current!.click()}>{icons.clip}{onMac() ? 'Add a copy…' : 'Photos and files…'}</button>
+        {onMac() && <button type="button" disabled={busy} title="Opens a window of macOS. The agent gets the path and works with the file itself." onClick={choose}>{icons.folder}{busy ? 'Choosing' : 'Link files on this Mac…'}</button>}
         <span className="spring" />
         <IconButton label="Close adding files" onClick={onClose}>{icons.close}</IconButton>
       </div>

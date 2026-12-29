@@ -47,6 +47,8 @@ export interface Settings {
   autoSummaries: boolean;
   /** The adapter that writes them. Empty: that of the agent itself, and for a project with several kinds the first one that can. */
   summariesBy: string;
+  /** With which model, by provider, because all accounts of one have the same. Without one it is the small one of that provider. */
+  summaryModels: Record<string, { id: string; name: string }>;
   /** Phones and other computers on the same network can connect, once they were let in. */
   network: boolean;
   /** Agents started here can start the one that comes next. */
@@ -54,7 +56,7 @@ export interface Settings {
   /** Allow dashboard planning independently of starting other agents. */
   planTasks: boolean;
 }
-export const defaults: Settings = { cardSummaries: true, autoSummaries: false, summariesBy: '', network: false, handOver: true, planTasks: true };
+export const defaults: Settings = { cardSummaries: true, autoSummaries: false, summariesBy: '', summaryModels: {}, network: false, handOver: true, planTasks: true };
 
 const text = { type: 'string' }, list = { type: 'array', items: text };
 const part = { headline: { type: 'string' }, status: { type: 'string' }, watch: { type: 'array', items: { type: 'string' } }, next: { type: 'array', items: { type: 'string' } } };
@@ -63,7 +65,7 @@ const shape = (properties: Record<string, object>) => ({ type: 'object', propert
 export const schemaFor = (whole: boolean, tasks = 0) => shape({
   ...(whole ? { project: shape({ ...part, story: list }) } : {}),
   ...(tasks ? { tasks: { type: 'array', items: shape({ id: text, ...part }) } } : {}),
-  agents: { type: 'array', items: shape({ id: text, title: text, goal: text, progress: text, next: text, stage: { type: 'string', enum: stages } }) },
+  agents: { type: 'array', items: shape({ id: text, title: text, goal: text, progress: text, text, next: text, stage: { type: 'string', enum: stages } }) },
 });
 
 export interface Material {
@@ -115,8 +117,8 @@ function about({ session: s, code, items, before, task, kanvas }: Material, id: 
     s.lastTurn?.error && `Its last turn failed: ${clip(s.lastTurn.error, 300)}`,
     files.length > 0 && `Files it edited: ${files.join(', ')}`,
     tools.length > 0 && `Its latest steps: ${tools.slice(-10).map((t) => `${clip(t.text.split('\n')[0]!, 90)}${t.status === 'failed' ? ' (failed)' : ''}`).join('; ')}`,
-    before && !items.length && `Nothing new since this summary: goal "${before.goal}", progress "${before.progress}", next "${before.next}", stage ${before.stage}`,
-    before && items.length > 0 && `Its summary from before what follows: goal "${before.goal}", progress "${before.progress}"`,
+    before && !items.length && `Nothing new since this summary: goal "${before.goal}", progress "${before.progress}", next "${before.next}", stage ${before.stage}${before.text ? `. In full: "${clip(before.text, 1500)}"` : ''}`,
+    before && items.length > 0 && `Its summary from before what follows: goal "${before.goal}", progress "${before.progress}"${before.text ? `. In full: "${before.text}"` : ''}`,
     // It can have scrolled out of what is at hand.
     !prompt && items.length > 0 && s.prompt && `USER: ${s.prompt}\n[…]`,
     ...said.map((m) => `${m.role === 'user' ? (readSigned(m.text).by ? 'ORCHESTRATOR' : 'USER') : 'AGENT'}: ${clip(readSigned(withoutTold(m.text)).text.trim(), m === last ? 2500 : m === prompt ? 1500 : 700)}`),
@@ -148,6 +150,7 @@ For each agent, under its id${fresh < all.length ? ', but not for those with kno
 - title: what its conversation is about as a whole, like the title of a ticket: 2 to 6 words, at most 45 characters, starting with a verb, no full stop. For example "Add dark mode to settings".
 - goal: what the user wants from it now, at most 10 words and 60 characters, starting with a verb. That is the latest request, understood with what came before: "yes" means what was proposed. If it asks for several things, name what they have in common or the two most important.
 - progress: what it has done or found or, while it works, what it is doing, at most 18 words and 100 characters. The result first, with what is concrete: names, numbers. No "the agent". Empty if it has not done anything about the latest request yet.
+- text: the whole of it, for when the person wants to know more than these short lines say: what it was asked, what it did and found and how that was checked, what was decided and why, what did not work, and what is still open. 5 to 10 sentences if there is that much to say, and fewer if not. With what is concrete: names, files, numbers. Empty if there is no more to say than the lines above.
 - next: one short sentence on what happens next or what it needs from the user. Empty if nothing.
 - stage: planning (finding out, deciding), building, checking (testing, reviewing), blocked (needs the user or something else), finished.
 ` : all.length ? '\nThe summaries of the agents stay as they are, so the list of agents stays empty.\n' : ''}${whole ? `
@@ -191,8 +194,8 @@ export function readAnswer(answer: any, count: number, ofTasks = 0): { project: 
   for (const a of Array.isArray(answer?.agents) ? answer.agents : []) {
     const n = Number(/^A(\d+)$/.exec(a?.id)?.[1]) - 1;
     if (!(n >= 0 && n < count) || !line(a.goal, 1)) continue;
-    const title = line(a.title, 60).replace(/\.$/, '');
-    agents.set(n, { ...(title ? { title } : {}), goal: line(a.goal, 140), progress: line(a.progress, 320), next: line(a.next, 240), stage: stages.includes(a.stage) ? a.stage : 'building' });
+    const title = line(a.title, 60).replace(/\.$/, ''), whole = line(a.text, 2400);
+    agents.set(n, { ...(title ? { title } : {}), goal: line(a.goal, 140), progress: line(a.progress, 320), ...(whole && whole !== line(a.progress, 320) ? { text: whole } : {}), next: line(a.next, 240), stage: stages.includes(a.stage) ? a.stage : 'building' });
   }
   const project = answer?.project ? toProjectBrief(answer.project) : null;
   if (count ? !agents.size : !project?.headline && !tasks.size) throw new NotPossible('The summary came back empty. Try again.');

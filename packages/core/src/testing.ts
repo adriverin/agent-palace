@@ -13,8 +13,8 @@ interface Fake {
   /** Survives a restart of the app, as a Codex thread does. */
   running: boolean;
   pending: string | null;
-  /** By the item that they belong to. */
-  pictures?: Map<string, Picture[]>;
+  /** By the item that they belong to. No map, so that a world can be written to a file. */
+  pictures?: Record<string, Picture[]>;
 }
 
 const rename = '- export const oldName = 1;\n+ export const newName = 1;';
@@ -40,6 +40,8 @@ export class FakeAdapter implements ProviderAdapter {
   /** What it sees when it looks at the screen. */
   screen: Picture = { type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' };
   guides?: (folder?: string) => Promise<Guides>;
+  /** The models that were named for a summary, '' for none. */
+  wrote: string[] = [];
   known: Command[] = [{ name: '/compact', about: 'Shorten the conversation to a summary' }, { name: '/usage', about: 'Show what is left of the plan', also: ['/cost'] }, { name: '/review', about: 'Look for mistakes in what is not committed', hint: '[what to review]' }];
   offers: ModelChoice[] = [{ id: 'big', name: 'Big', about: 'For hard work', reported: 'fake-1', usual: true, efforts: ['low', 'medium', 'high', 'max'], effort: 'medium' }, { id: 'small', name: 'Small', about: 'For quick answers', reported: 'fake-2', efforts: ['low', 'high'], effort: 'low' }, { id: 'old', name: 'Old', earlier: true }];
   private last = new Map<string, Execution>();
@@ -134,11 +136,10 @@ export class FakeAdapter implements ProviderAdapter {
     }
   }
   private show(id: string, item: string, all: Picture[]) {
-    const s = this.get(id);
-    (s.pictures ??= new Map()).set(item, all);
+    if (all.length) (this.get(id).pictures ??= {})[item] = all;
   }
   async image(id: string, { item, n }: { item: string; n: number }) {
-    return this.get(id).pictures?.get(item)?.[n] ?? null;
+    return this.get(id).pictures?.[item]?.[n] ?? null;
   }
   private say(id: string, role: 'user' | 'agent', text: string, aside = false, images: PromptImage[] = []) {
     const message = { id: randomUUID(), role, text, ...(images.length ? { images: images.length } : {}) };
@@ -257,9 +258,10 @@ export class FakeAdapter implements ProviderAdapter {
     return [...this.world.sessions].map(([nativeId, s]) => ({ nativeId, cwd: s.cwd }));
   }
   /** One line for each agent in the question. */
-  async oneOff(question: string): Promise<unknown> {
+  async oneOff(question: string, _schema?: object, model = ''): Promise<unknown> {
     this.calls.push(`oneOff ${question}`);
-    const agents = [...question.matchAll(/<agent id="(\w+)" name="([^"]*)"(?![^>]* known="yes")/g)].map((m) => ({ id: m[1], title: `About ${m[2]}`, goal: `Finish ${m[2]}`, progress: `${m[2]} is under way.`, next: 'Go on.', stage: 'building' }));
+    this.wrote.push(model);
+    const agents = [...question.matchAll(/<agent id="(\w+)" name="([^"]*)"(?![^>]* known="yes")/g)].map((m) => ({ id: m[1], title: `About ${m[2]}`, goal: `Finish ${m[2]}`, progress: `${m[2]} is under way.`, text: `${m[2]} was asked for. The first half of ${m[2]} is there, and the second one follows. Nothing is in the way.`, next: 'Go on.', stage: 'building' }));
     const tasks = [...question.matchAll(/^(T\d+) is "([^"]*)"/gm)].map((m) => ({ id: m[1], headline: `${m[2]} is under way`, status: `${agents.length} agents are on ${m[2]}.`, watch: [], next: [] }));
     return { agents, ...(tasks.length ? { tasks } : {}), ...(question.includes('For the project as a whole') ? { project: { headline: 'Under way', status: `${agents.length} agents are at work.`, watch: [], next: ['Look at the results'], ...(question.includes('- story:') ? { story: ['It began with a first commit.', `Then ${(question.match(/^\S+ (?:agent|commit)\b/gm) ?? []).length} steps followed.`] } : {}) } } : {}) };
   }

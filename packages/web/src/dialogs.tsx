@@ -4,11 +4,11 @@ import { atWork } from '@acc/core/finished';
 import type { Settings } from '@acc/daemon/hub';
 import { IconButton, Problem, useActs, useAction, useNow, useStore } from './bits.tsx';
 import { AttachButton, AttachMore, Chips, useSheetFiles } from './attach.tsx';
-import { connection, here } from './connection.ts';
+import { connection, here, type Adapter } from './connection.ts';
 import { LongText } from './field.tsx';
 import { Avatar, Hub, icons, Kind } from './icons.tsx';
 import { least, Meter, shortly } from './limits.tsx';
-import { EffortField, ModelField } from './models.tsx';
+import { EffortField, ModelField, ModelOptions, useModels } from './models.tsx';
 import { agentName, duration, projectFolders, visible } from './model.ts';
 
 export function Dialog({ title, heading = title, onClose, children }: { title: string; /** In place of the title in words. */ heading?: ReactNode; onClose: () => void; children: ReactNode }) {
@@ -216,6 +216,20 @@ export const Switch = ({ label, note, on, busy, onChange }: { label: string; not
   <label className="switch"><span>{label}{note && <small>{note}</small>}</span><input type="checkbox" role="switch" checked={on} disabled={busy} onChange={(e) => onChange(e.target.checked)} /></label>
 );
 
+/** Which model of one provider writes the summaries. */
+function SummaryModel({ of: a, note, alone, value, busy, onChange }: { of: Adapter; /** With what there is to know about the choice. */ note: boolean; /** It is clear whose model it is. */ alone: boolean; value: { id: string; name: string } | undefined; busy: boolean; onChange: (model: { id: string; name: string } | null) => void }) {
+  const all = useModels({ adapter: a.id }), kind = agentName(a.provider);
+  return (
+    <label className="switch"><span>{alone ? 'Model for summaries' : `${kind} writes them with`}{note && <small>The small one is quick and enough for this. A larger one uses more of your plan.</small>}</span>
+      <select aria-label={`Model for summaries by ${kind}`} value={value?.id ?? ''} disabled={busy} onChange={(e) => onChange(e.target.value ? { id: e.target.value, name: all?.find((m) => m.id === e.target.value)?.name ?? e.target.value } : null)}>
+        <option value="">{a.summaries && a.summaries !== kind ? `${a.summaries} (small)` : 'Its small model'}</option>
+        {value && !all?.some((m) => m.id === value.id) && <option value={value.id}>{value.name}</option>}
+        <ModelOptions all={all ?? []} />
+      </select>
+    </label>
+  );
+}
+
 export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const { settings, adapters, cardProblem } = useStore();
   const [notice, setNotice] = useState(wantsNotice);
@@ -224,7 +238,9 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const [wanted, setWanted] = useState<Partial<Settings>>({});
   const now = { ...settings, ...wanted };
   const set = (change: Partial<Settings>) => { setWanted(change); void run(() => connection.call('settings', change)).then(() => setWanted({})); };
-  const writers = adapters.filter((a) => a.summaries);
+  const writers = adapters.filter((a) => a.summaries), chosen = writers.find((a) => a.id === now.summariesBy);
+  /** One of each provider that can come to write one, because its accounts have the same models. */
+  const kinds = (chosen ? [chosen] : writers).filter((a, n, all) => all.findIndex((x) => x.provider === a.provider) === n);
   const toggle = async (on: boolean) => {
     const allowed = on && (await Notification.requestPermission()) === 'granted';
     localStorage.setItem(noticeKey, allowed ? 'on' : 'off');
@@ -240,12 +256,13 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         <Switch label="Keep project summaries up to date" note="Writes the summary and the story of a project again when agents finish, at most every 3 minutes. Each one uses a little of your plan." on={now.autoSummaries} busy={busy} onChange={(autoSummaries) => set({ autoSummaries })} />
         {now.planTasks !== undefined && <Switch label="Agents can plan tasks" note="Agents can read and add tasks in their project, and agents that start later. Orchestrators can do the same in the projects they direct. Planning starts nothing." on={now.planTasks} busy={busy} onChange={(planTasks) => set({ planTasks })} />}
         <Switch label="Agents can start the next one" note="An agent can start the one that you planned after it, and one of its own if you ask it to. It never gets more rights than it has." on={now.handOver} busy={busy} onChange={(handOver) => set({ handOver })} />
-        <label className="switch"><span>Summaries are written by<small>Always a small model, which is sent the latest messages of the agent. With “Its own provider”, Claude writes about Claude and Codex about Codex.</small></span>
+        <label className="switch"><span>Summaries are written by<small>It is sent the latest messages of the agent. With “Its own provider”, Claude writes about Claude and Codex about Codex.</small></span>
           <select value={now.summariesBy} disabled={busy} onChange={(e) => set({ summariesBy: e.target.value })}>
             <option value="">Its own provider</option>
-            {writers.map((a) => <option key={a.id} value={a.id}>{agentName(a.id)}{a.summaries !== agentName(a.id) ? `: ${a.summaries}` : ''}</option>)}
+            {writers.map((a) => <option key={a.id} value={a.id}>{agentName(a.id)}</option>)}
           </select>
         </label>
+        {now.summaryModels && kinds.map((a, n) => <SummaryModel key={a.id} of={a} note={n === 0} alone={kinds.length === 1} value={now.summaryModels[a.provider]} busy={busy} onChange={(m) => { const { [a.provider]: _, ...others } = now.summaryModels; set({ summaryModels: { ...others, ...(m ? { [a.provider]: m } : {}) } }); }} />)}
         {!here && <div className="switch"><span>This device<small>It can come back with a new code from your Mac.</small></span><button type="button" onClick={() => void connection.leave()}>Disconnect</button></div>}
       </div>
       <Problem>{error}</Problem>

@@ -635,7 +635,7 @@ export class ClaudeAdapter implements ProviderAdapter {
     return this.cli.stored(o.limit ?? 50);
   }
 
-  async oneOff(prompt: string, schema: object): Promise<unknown> {
+  async oneOff(prompt: string, schema: object, model = 'haiku'): Promise<unknown> {
     const id = randomUUID(), stop = new AbortController(), timer = setTimeout(() => stop.abort(), 120_000);
     this.asking.add(id);
     try {
@@ -644,7 +644,7 @@ export class ClaudeAdapter implements ProviderAdapter {
         options: {
           sessionId: id, persistSession: false, cwd: os.tmpdir(), env: this.env, pathToClaudeCodeExecutable: await this.cli.binary(), abortController: stop,
           // Nothing but the question: no tools, hooks, project files or servers.
-          model: 'haiku', tools: [], settingSources: [], strictMcpConfig: true, systemPrompt: 'You write short, factual summaries.',
+          model, tools: [], settingSources: [], strictMcpConfig: true, systemPrompt: 'You write short, factual summaries.',
           outputFormat: { type: 'json_schema', schema: schema as Record<string, unknown> },
         },
       });

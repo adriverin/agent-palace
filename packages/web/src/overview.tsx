@@ -4,6 +4,7 @@ import { Code, GoOn, IconButton, Points, StatusLine, Summarise, Tally, useActs, 
 import { Avatar, Hub, icons } from './icons.tsx';
 import { ago, briefOf, bucket, byTask, groups, inOrder, news, outdated, projectBrief, projectOf, storedProject, taskKey, taskTarget, visible, workOn, type Item, type TaskGroup } from './model.ts';
 import { AddAgent, Columns, TaskProgress, WorkCard } from './subtasks.tsx';
+import { TaskName } from './task-name.tsx';
 
 /** Every project: how it stands, and its agents. Orchestrators come first, because they stand above the projects. */
 export function Overview({ items, plans, plain, selected, taskProjects, query }: { taskProjects: string[]; query: string; items: Item[]; plans: Planned[]; /** Nothing is filtered or searched. */ plain: boolean; selected: string | null }) {
@@ -76,7 +77,7 @@ export function TaskHead({ project, group: { name, rest, prefix, about, items, p
   return (
     <header className="task-head">
       <div className="task-summary">
-        <Code>{prefix}</Code><h4 title={about ? `${name}\n\n${about}` : rest ? 'Agents that have no other task' : name}>{name}</h4>
+        <Code>{prefix}</Code><TaskName project={project} name={name} prefix={prefix} about={about} rest={!!rest} all={work.items.map((i) => i.session)} />
         {!rest && work.planned.length + work.done > 0 && <TaskProgress {...work} />}
         <Tally of={[...work.items.map((i) => i.session).filter((s) => bucket(s) !== 'done'), ...work.planned]} where={name} />
       </div>
