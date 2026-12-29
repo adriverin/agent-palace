@@ -118,7 +118,7 @@ try {
     const { sessions } = demo.hub, done = [...sessions.values()].filter((s) => s.taskState === 'done'), mark = (taskState: 'active' | 'done') => { for (const s of done) demo.hub.edit(s.key, { taskState }); };
     const pill = page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Done/ });
     mark('active');
-    await seen(agents.getByText('No agent is marked as done yet.'));
+    await seen(agents.getByText('Nothing done yet.'));
     if ((await pill.getAttribute('aria-pressed')) !== 'true') throw new Error('the filter in view is gone');
     await filter('All');
     await gone(pill);
@@ -149,7 +149,7 @@ try {
   await check('a request from a terminal can be answered here', async () => {
     const e = entry('Remove the old build');
     await seen(e.getByText('rm -rf dist/old', { exact: true }));
-    await seen(e.getByText('Its terminal asks this too'));
+    await seen(e.getByText('Its terminal asks too'));
     await e.getByRole('button', { name: 'Allow once' }).click();
     await gone(e.getByRole('button', { name: 'Allow once' }));
     return demo.second.calls.at(-1) === 'respond req-rm allow';
@@ -192,13 +192,13 @@ try {
     await choose(panel, 'Agent', 'Claude (account2)');
     await seen(panel.getByText('It gets the whole conversation.'));
     await choose(panel, 'Agent', 'Codex');
-    await seen(panel.getByText('It is told what was said and done so far'));
+    await seen(panel.getByText('It gets the conversation as text'));
     await panel.getByLabel('Prompt').fill('say from Codex');
     await shot('4-continue-with');
     await panel.getByRole('button', { name: 'Continue', exact: true }).click();
     await seen(panel.getByText('from Codex', { exact: true }));
     await seen(panel.getByText('echo: Go on where this stopped.'));
-    const told = panel.getByText('What it was told of the conversation with Claude (account2) and Claude');
+    const told = panel.getByText('Conversation passed on from Claude (account2) and Claude');
     await told.click();
     await seen(panel.getByText('USER: Go on where this stopped.'));
     await panel.getByRole('button', { name: 'Details', exact: true }).click();
@@ -230,7 +230,7 @@ try {
     const listed = (name: string) => model.locator('option', { hasText: name }).first().waitFor({ state: 'attached' });
     await d.getByRole('radio', { name: 'Claude', exact: true }).check();
     await listed('Sonnet 5.6');
-    if ((await model.inputValue()) !== '' || (await all()).join() !== 'Default,Opus 5.6,Sonnet 5.6,Haiku 5.5,Opus 5.5,Another one…') throw new Error((await all()).join());
+    if ((await model.inputValue()) !== '' || (await all()).join() !== 'Default,Opus 5.6,Sonnet 5.6,Haiku 5.5,Opus 5.5,Other…') throw new Error((await all()).join());
     if ((await model.locator('optgroup[label="Earlier models"] option').allTextContents()).join() !== 'Opus 5.5') throw new Error('the earlier one stands apart');
     await model.selectOption({ label: 'Haiku 5.5' });
     await seen(d.getByText('Fastest for quick answers'));
@@ -251,7 +251,7 @@ try {
   await check('launching: a model that is not listed can be named', async () => {
     await page.getByRole('button', { name: 'New agent', exact: true }).click();
     const d = page.getByRole('dialog');
-    await d.getByLabel('Model', { exact: true }).selectOption({ label: 'Another one…' });
+    await d.getByLabel('Model', { exact: true }).selectOption({ label: 'Other…' });
     await d.getByLabel('Name of the model').fill('my-own-model');
     await d.getByLabel('Folder').fill(path.join(folder, 'website'));
     await d.getByLabel('What should it do?').fill('say named');

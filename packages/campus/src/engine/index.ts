@@ -469,7 +469,7 @@ export const createEngine: CreateEngine = async (o) => {
     };
     const site = world.vacant;
     if (site && (z >= 0.6 || siteHover || nearby?.kind === 'vacant')) {
-      const a = invitation(world.place === theMap ? 'Add project' : 'Add task', dark, siteHover || nearby?.kind === 'vacant');
+      const a = invitation(world.place === theMap ? 'New project' : 'New task', dark, siteHover || nearby?.kind === 'vacant');
       out.push({ ...a, id: 'vacant', target: { kind: 'vacant' }, rank: 58, most: 6,
         x: (site.sign.x + 0.5) * T, y: site.sign.y * T, spots: [[-a.w/2, -a.h-6, 0, -22]] });
     }
@@ -492,7 +492,7 @@ export const createEngine: CreateEngine = async (o) => {
       const d = free.find(d => d.id === deskHover) ?? free.find(d => d.id === at) ?? free[0], active = !!d && (d.id === deskHover || d.id === at);
       // Several buildings are open at a time, so only the one that one is in or looks at offers it in words. The others have the plus on their desks.
       if (d && (active || contains(p.rect, me) || contains(h.box, camera))) {
-        const a = invitation(p.kind === 'castle' || p.kind === 'hall' && p.project ? 'Add orchestrator' : 'Add agent', dark, active);
+        const a = invitation(p.kind === 'castle' || p.kind === 'hall' && p.project ? 'New orchestrator' : 'New agent', dark, active);
         out.push({ ...a, id: 'add:' + d.id, target: { kind: 'desk', id: d.id }, rank: active ? 75 : 44, most: 5,
           x: (d.at.x + 1) * T, y: Math.min(d.at.y, d.seat.y) * T,
           spots: [[-a.w/2, -a.h-3, 0, -15], [2, -a.h, 18, -3], [-a.w-2, -a.h, -18, -3]] });

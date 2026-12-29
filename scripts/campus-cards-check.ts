@@ -207,7 +207,7 @@ try {
     await page.keyboard.press('Enter');
     await gone(dialog);
     await seen(trail.getByRole('button', { name: 'Paint the van', exact: true }));
-    await trail.getByRole('button', { name: 'Add an agent' }).click();
+    await trail.getByRole('button', { name: 'New agent' }).click();
     await dialog.getByRole('button', { name: 'Later' }).click();
     await dialog.getByLabel('What should it do?').fill('say Painted.');
     await dialog.getByRole('button', { name: 'Plan it' }).click();

@@ -17,7 +17,7 @@ export function Inbox() {
   const { run, busy } = useAction();
   return (
     <section className="inbox" aria-label="Notifications">
-      {!blocking.length && !results.length && <p className="empty">Nothing waits for you. Questions, permissions and results appear here.</p>}
+      {!blocking.length && !results.length && <p className="empty">Nothing waits for you.</p>}
       {waits.length > 0 && <h2>Waits for you <span className="count">{waits.length}</span></h2>}
       <ul aria-live="polite">{waits.map((i) => <Entry key={i.key} item={i} />)}</ul>
       {stopped.length > 0 && <><h2>Stopped <span className="count quiet">{stopped.length}</span></h2><ul aria-live="polite">{stopped.map((i) => <Entry key={i.key} item={i} />)}</ul></>}
@@ -58,7 +58,7 @@ export function Entry({ item: i, bare = false }: { item: InboxItem; bare?: boole
       </div>}
       {!asking && i.kind !== 'finished' && <p className="what">{spent ? inWords(at) : i.title}</p>}
       {i.request ? <Request sessionKey={i.sessionKey} request={i.request} />
-        : question && !answerable ? <><p className="detail">{question.text}</p><p className="why">Answer it in its terminal, or open the conversation to continue here.</p></>
+        : question && !answerable ? <><p className="detail">{question.text}</p><p className="why">Answer in its terminal, or open it to continue here.</p></>
         : question ? <Questions questions={[question]} busy={busy} error={error} onAnswer={(a) => run(() => connection.call('send', { key: i.sessionKey, text: a[question.id]!.join(', ') }))} />
         : i.detail && <p className="detail">{i.detail}</p>}
       {i.kind === 'next' && <NextButtons target={i.key.slice(i.key.indexOf('#next ') + 6)} from={i.sessionKey} />}

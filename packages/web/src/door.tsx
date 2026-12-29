@@ -22,21 +22,21 @@ export function Door() {
       <h1>Control Centre</h1>
       {!here ? (
         <>
-          <p role="status">{door.said === 'code' ? 'This code has been used already or is too old.' : 'This device is not connected yet.'}</p>
-          <p>On your Mac, open the Control Centre, press the dots at the top, then “Open on a phone”, and scan the {door.said === 'code' ? 'new ' : ''}code with the camera of this device.</p>
+          <p role="status">{door.said === 'code' ? 'This code was used already or is too old.' : 'This device is not connected yet.'}</p>
+          <p>On your Mac, press the dots at the top of Control Centre, then “Open on phone”. Scan the {door.said === 'code' ? 'new ' : ''}code with this device.</p>
           <Paste />
         </>
       ) : door.number ? (
         <>
-          <p>Your Mac asks whether this browser may come in. Allow it there if it shows this number:</p>
+          <p>Your Mac asks about this browser. Allow it if it shows this number:</p>
           <p className="number" aria-live="polite">{door.number}</p>
           <p className="why">The question may be behind this window.</p>
         </>
       ) : door.said === 'cannot' ? (
-        <><p>This browser is not signed in, and your Mac could not ask you about it. Run this in the folder of the Control Centre, with the name of this browser. It opens a page that is signed in.</p><pre className="code">npm run acc -- open "Google Chrome"</pre></>
+        <><p>This browser is not signed in, and your Mac could not ask you. Run this in the folder of Control Centre, with the name of this browser:</p><pre className="code">npm run acc -- open "Google Chrome"</pre></>
       ) : (
         <>
-          <p>{door.said === 'refused' ? 'This browser was not let in.' : door.said === 'busy' ? 'Your Mac is asking already, or someone has just refused. Try again in half a minute.' : 'This browser is not signed in.'}</p>
+          <p>{door.said === 'refused' ? 'This browser was not let in.' : door.said === 'busy' ? 'Your Mac is asking already, or was just refused. Try again in half a minute.' : 'This browser is not signed in.'}</p>
           <button className="primary" onClick={() => void connection.askMac()}>Ask again</button>
         </>
       )}

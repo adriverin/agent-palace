@@ -37,7 +37,7 @@ try {
     if ((await names()) !== 'project-30') throw new Error(await names());
     await shot('next-1-search');
     await search.fill('nothing like it');
-    await seen(projects.getByText('No project has this name.'));
+    await seen(projects.getByText('Nothing found.'));
     await search.press('Escape');
     if ((await search.inputValue()) || !(await names()).startsWith('All projects')) throw new Error('Escape did not end the search');
     await search.fill('project-30');
@@ -174,7 +174,7 @@ try {
     await tab('Projects');
     await projects.getByRole('button', { name: /^shop, 1 waiting for you$/ }).waitFor();
     await tab('Notifications');
-    await ask.getByRole('button', { name: 'Start it' }).click();
+    await ask.getByRole('button', { name: 'Start' }).click();
     await gone(ask);
     await seen(node('Announce it'));
     return session('Announce it')!.prompt === 'say announced';
@@ -182,7 +182,7 @@ try {
   await check('next: a card is changed, and removed', async () => {
     await agents.getByRole('button', { name: 'Plan what comes after Refund total is off by a cent' }).click();
     await dialog.getByLabel('What should it do?').fill('say first idea');
-    await dialog.getByLabel('Wait until it has finished something new').check();
+    await dialog.getByLabel('Wait until it has finished again').check();
     await button('Plan it').click();
     await gone(dialog);
     await plan('first idea').locator('.card').click();
@@ -190,8 +190,8 @@ try {
     await seen(plan('second idea').getByText(/^Waits for .+, to do something more$/));
     await panel.getByRole('button', { name: /^Do not wait for/ }).click();
     await seen(plan('second idea').getByText('Not started'));
-    await panel.getByRole('button', { name: 'Remove this card' }).click();
-    await panel.getByRole('button', { name: 'Really remove it' }).click();
+    await panel.getByRole('button', { name: 'Remove card' }).click();
+    await panel.getByRole('button', { name: 'Confirm removal' }).click();
     await gone(plan('second idea'));
     return hub.chain.planned.size === 0;
   });
@@ -250,7 +250,7 @@ try {
     await shot('next-10-from-agent');
     await page.keyboard.press('Escape');
     await more('Settings');
-    await dialog.getByRole('switch', { name: 'Agents can start the next one' }).or(dialog.getByLabel('Agents can start the next one')).first().click();
+    await dialog.getByRole('switch', { name: 'Agents can start others' }).or(dialog.getByLabel('Agents can start others')).first().click();
     await until('the setting', () => !hub.settings.handOver);
     await page.waitForTimeout(150);
     await page.keyboard.press('Escape');
@@ -296,16 +296,16 @@ try {
     const all = hub.snapshot.bind(hub);
     (hub as { snapshot: unknown }).snapshot = () => { const { planned: _, ...rest } = all(); return rest; };
     await page.reload();
-    await seen(page.getByRole('status').filter({ hasText: 'There is a new version.' }));
+    await seen(page.getByRole('status').filter({ hasText: 'New version:' }));
     await seen(node('Find the refund rounding bug'));
     await page.getByRole('button', { name: 'New agent', exact: true }).click();
     await seen(dialog.getByLabel('What should it do?'));
-    if (await dialog.getByText('When does it start?').count()) throw new Error('it offers what the app cannot do');
+    if (await dialog.getByRole('group', { name: 'Start' }).count()) throw new Error('it offers what the app cannot do');
     await page.keyboard.press('Escape');
     hub.snapshot = all;
     await page.reload();
     await seen(node('Find the refund rounding bug'));
-    return (await page.getByText('There is a new version.').count()) === 0;
+    return (await page.getByRole('status').filter({ hasText: 'New version:' }).count()) === 0;
   });
   await quiet();
 } finally {

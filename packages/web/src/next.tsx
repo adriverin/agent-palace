@@ -33,7 +33,7 @@ export function WaitsFor({ self, project, task, after, onAdd, onRemove, starts, 
   const ends = after.flatMap((k) => endOf(k, state) ?? []), near = (p: string) => project === undefined || p === project;
   /** Those that could be told to decide. One that has yet to start gets the tools then. */
   const deciders = settings.handOver ? ends.filter((e) => planned.has(e.key) || e.sessions.some((s) => sessions.get(s.key)?.can.startNext)) : [];
-  const decider = ends.length === 1 ? ends[0]!.name : 'The agent that finishes last';
+  const decider = ends.length === 1 ? ends[0]!.name : 'The last to finish';
   const options: [string, { key: string; name: string }[]][] = [
     ['Tasks', tasks.filter((t) => near(t.project) && !isDefault(t) && !(t.project === project && t.name === task.trim())).map((t) => ({ key: taskKey(t.project, t.name), name: t.name }))],
     ['Agents', [...sessions.values()].filter((i) => near(i.session.project) && visible(i.session, 'open', '')).map((i) => ({ key: i.session.key, name: i.session.name || 'Untitled' }))],
@@ -44,7 +44,7 @@ export function WaitsFor({ self, project, task, after, onAdd, onRemove, starts, 
     <div className="after">
       {ends.length > 0 && <ul aria-label="It waits for">{ends.map((e) => <li key={e.key}>{sign(e)}<span>{e.name}<small>{e.key.startsWith('task:') ? 'Task, ' : ''}{reached[e.state]}</small></span><IconButton label={`Do not wait for ${e.name}`} disabled={disabled} onClick={() => onRemove(e.key)}>{icons.close}</IconButton></li>)}</ul>}
       <select aria-label="Wait for" value="" disabled={disabled} onChange={(e) => onAdd(e.target.value)}>
-        <option value="">{after.length ? 'And also after…' : 'Start it after…'}</option>
+        <option value="">{after.length ? 'Also after…' : 'Start after…'}</option>
         {options.map(([label, all]) => { const left = all.filter((o) => !after.includes(o.key)); return left.length > 0 && <optgroup key={label} label={label}>{left.map((o) => <option key={o.key} value={o.key}>{o.name}</option>)}</optgroup>; })}
       </select>
       {ends.length > 0 && (
@@ -54,7 +54,7 @@ export function WaitsFor({ self, project, task, after, onAdd, onRemove, starts, 
             <legend>{ends.length === 1 ? 'When it has finished' : 'When all have finished'}</legend>
             <label><input type="radio" name={name} disabled={disabled} checked={starts === 'itself'} onChange={() => onStarts('itself')} />Start by itself</label>
             <label><input type="radio" name={name} disabled={disabled} checked={starts === 'ok'} onChange={() => onStarts('ok')} />Ask me first</label>
-            <label className={deciders.length ? '' : 'off'}><input type="radio" name={name} disabled={disabled || !deciders.length} checked={starts === 'agent'} onChange={() => onStarts('agent')} /><span>{decider} decides<small>{deciders.length ? 'It is asked when it has finished, and can leave a note.' : !settings.handOver ? 'Switched off in the settings.' : 'Not possible: it runs in a terminal, or was started before this could be done.'}</small></span></label>
+            <label className={deciders.length ? '' : 'off'}><input type="radio" name={name} disabled={disabled || !deciders.length} checked={starts === 'agent'} onChange={() => onStarts('agent')} /><span>{decider} decides<small>{deciders.length ? 'It is asked when it finishes.' : !settings.handOver ? 'Switched off in the settings.' : 'Not possible: it runs in a terminal, or is too old for this.'}</small></span></label>
           </fieldset>
           <Switch label="Pass on the result" note={`It is told what ${ends.length === 1 ? ends[0]!.name : 'they'} said last.`} on={passOn} onChange={onPassOn} />
         </>
@@ -72,10 +72,10 @@ export function NextButtons({ target, from }: { target: string; from: string }) 
     <>
       <div className="buttons small">
         {/* One from a campus file is read first. Its panel has the button that starts it. */}
-        {p && <button className="primary" disabled={busy} onClick={() => (p.imported ? open(target) : void run(() => connection.call('start_planned', { key: target })))}>{p.state === 'failed' ? 'Try again' : 'Start it'}{p.imported && '…'}</button>}
-        {p && !p.imported && <button onClick={() => open(target)}>Open it</button>}
+        {p && <button className="primary" disabled={busy} onClick={() => (p.imported ? open(target) : void run(() => connection.call('start_planned', { key: target })))}>{p.state === 'failed' ? 'Try again' : 'Start'}{p.imported && '…'}</button>}
+        {p && !p.imported && <button onClick={() => open(target)}>Open</button>}
         {!p && l && <button className="primary" disabled={busy} onClick={() => void run(() => connection.call('then', { from, to: target, now: true }))}>Try again</button>}
-        {!p && l && <button onClick={() => then({ from, to: target })}>Change it</button>}
+        {!p && l && <button onClick={() => then({ from, to: target })}>Change</button>}
       </div>
       <Problem>{error}</Problem>
     </>
@@ -111,7 +111,7 @@ export function Count({ ends, now, onNow }: { ends: End[]; now: boolean; onNow: 
     <fieldset className="choice stack">
       <legend>{done.length === 1 ? `${one} has finished already.` : `${done.map((e) => e.name).join(' and ')} have finished already.`}</legend>
       <label><input type="radio" name="count" checked={now} onChange={() => onNow(true)} />{all ? 'Go on right away' : 'That is enough'}</label>
-      <label><input type="radio" name="count" checked={!now} onChange={() => onNow(false)} />Wait until {done.length === 1 ? 'it has' : 'they have'} finished something new</label>
+      <label><input type="radio" name="count" checked={!now} onChange={() => onNow(false)} />Wait until {done.length === 1 ? 'it has' : 'they have'} finished again</label>
     </fieldset>
   );
 }
@@ -128,7 +128,7 @@ export function ThenSheet({ from, to, onClose }: { from: string; to: string; onC
   // The app does not close a program in a terminal by itself, and some agents cannot be written to at all.
   if (item && !was && !item.can.send.ok && (!item.can.attach.ok || item.can.attach.confirm)) return (
     <Dialog title={`After ${a.name}`} onClose={onClose}>
-      <p>{item.can.attach.ok ? <>{b.name} runs in a terminal, so nothing can be sent to it from here. Open it and continue it here first, or plan a new agent for this.</> : <>{b.name} cannot be given a prompt: {item.can.attach.why === 'Already attached.' ? item.can.send.why : item.can.attach.why}</>}</p>
+      <p>{item.can.attach.ok ? <>{b.name} runs in a terminal and cannot get prompts from here. Continue it here first, or plan a new agent.</> : <>{b.name} cannot be given a prompt: {item.can.attach.why === 'Already attached.' ? item.can.send.why : item.can.attach.why}</>}</p>
       <div className="buttons end"><button onClick={onClose}>Cancel</button><button className="primary" data-focus onClick={() => launch({ project: of!.project, ...(of!.task ? { task: of!.task } : {}), after: [from] })}>Plan a new agent</button></div>
     </Dialog>
   );
@@ -139,10 +139,10 @@ export function ThenSheet({ from, to, onClose }: { from: string; to: string; onC
   return (
     <Dialog title={`After ${a.name}`} onClose={onClose}>
       <form onSubmit={submit}>
-        <div className="big"><label htmlFor={id}>What should {b.name} do then?</label><LongText id={id} field={field} rows={4} data-focus="" required placeholder="For example: review what was changed." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></div>
+        <div className="big"><label htmlFor={id}>What should {b.name} do then?</label><LongText id={id} field={field} rows={4} data-focus="" required placeholder="For example: review the changes" value={prompt} onChange={(e) => setPrompt(e.target.value)} /></div>
         <Count ends={[a]} now={now} onNow={setNow} />
         <div className="settings"><Switch label="Pass on the result" note={`${b.name} is told what ${a.name} said last.`} on={passOn} onChange={setPassOn} /></div>
-        <p className="why">If {b.name} is at work then, the prompt waits until it has finished.</p>
+        <p className="why">If {b.name} is at work then, the prompt waits.</p>
         <Problem>{error || was?.error}</Problem>
         <div className="buttons end">
           {was && <button type="button" disabled={busy} onClick={() => void run(async () => { await connection.call('unlink', { from, to }); onClose(); })}>Remove</button>}

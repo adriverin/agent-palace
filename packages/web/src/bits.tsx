@@ -74,7 +74,7 @@ export function GoOn({ item, small = false }: { item: Item; small?: boolean }) {
   const { mode } = compose(item), ours = !!item.session.lastTurn?.stopped && item.session.connection !== 'live' && mode === 'confirm';
   const go = () => (mode === 'send' || ours ? void run(() => connection.call('send', { key: item.session.key, text: goOn, confirmed: ours })) : open(item.session.key));
   return small ? <IconButton label={error || `Let ${name} go on`} className="go-on" disabled={busy} onClick={go}>{icons.play}</IconButton>
-    : <><button type="button" className="go-on" disabled={busy} title={`Writes “${goOn}”`} onClick={go}>{icons.play}{busy ? 'Going on' : 'Go on'}</button><Problem>{error}</Problem></>;
+    : <><button type="button" className="go-on" disabled={busy} title={`Sends “${goOn}”`} onClick={go}>{icons.play}{busy ? 'Going on' : 'Go on'}</button><Problem>{error}</Problem></>;
 }
 
 /** How a group of agents is split over the states, as a bar and in words. */
@@ -102,7 +102,7 @@ export function Tally({ of, where, bar = false, words: most = 3, only, onChoose 
       {bar && <Bar parts={parts.filter((p) => p.kind !== 'done')} />}
       {parts.map(({ kind, n }) => {
         const words = countOf(kind, n);
-        return <button key={kind} type="button" className="nodrag" aria-label={`${words} in ${where}`} aria-pressed={filter === kind} title={filter === kind ? 'Show all again' : `${words}. Show only these`} onClick={() => onChoose(kind)}><Sign tone={kind} size={15} /><span>{n}<span className="in-words">{words.slice(String(n).length)}</span></span></button>;
+        return <button key={kind} type="button" className="nodrag" aria-label={`${words} in ${where}`} aria-pressed={filter === kind} title={filter === kind ? 'Show all' : `${words}. Show only these`} onClick={() => onChoose(kind)}><Sign tone={kind} size={15} /><span>{n}<span className="in-words">{words.slice(String(n).length)}</span></span></button>;
       })}
     </span>
   );
@@ -129,7 +129,7 @@ const stageNames = { planning: 'Planning', building: 'Building', checking: 'Chec
 export function Stage({ stage, working, now }: { stage: keyof typeof stageNames; working: boolean; /** The step it is at. */ now: string }) {
   const at = track.indexOf(stage as (typeof track)[number]);
   return (
-    <span className="steps" title="Estimated in its summary">
+    <span className="steps" title="Estimated">
       <span className="steps-bar" aria-hidden="true">{track.map((t, i) => <i key={t} className={stage === 'blocked' ? 'blocked' : i < at || stage === 'finished' ? 'done' : i === at ? (working ? 'now' : 'at') : ''} />)}</span>
       <span className="steps-text"><b>{stageNames[stage]}</b>{now && ` ${now}`}</span>
     </span>
@@ -139,6 +139,22 @@ export function Stage({ stage, working, now }: { stage: keyof typeof stageNames;
 export const IconButton = ({ label, children, className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) => (
   <button type="button" className={`icon ${className}`} aria-label={label} title={label} {...rest}>{children}</button>
 );
+
+/** What is not obvious, in one or two sentences, behind an (i). It closes with a click elsewhere or Escape. */
+export function Info({ id, about, children }: { id: string; /** What it explains, for who cannot see where it stands. */ about: string; children: string }) {
+  const box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
+  const place = () => {
+    const at = button.current!.getBoundingClientRect(), el = box.current!, edge = 10;
+    el.style.left = `${Math.max(edge, Math.min(at.left - 14, innerWidth - el.offsetWidth - edge))}px`;
+    el.style.top = `${at.bottom + 6 + el.offsetHeight > innerHeight - edge ? at.top - el.offsetHeight - 6 : at.bottom + 6}px`;
+  };
+  return (
+    <>
+      <button ref={button} type="button" className="icon info" popoverTarget={id} aria-label={`About ${about}`}>{icons.info}</button>
+      <div ref={box} id={id} popover="auto" role="note" className="info-text" onToggle={(e) => e.newState === 'open' && place()} onClick={(e) => e.preventDefault()}>{children}</div>
+    </>
+  );
+}
 
 /** Something that drops down from a button. A press elsewhere or Escape closes it. */
 export function useDrop() {

@@ -50,7 +50,7 @@ export function Guide({ campus, onClose }: { campus: boolean; onClose: () => voi
           <Point icon={<Hub size={18} />} title="An orchestrator">directs other agents for you. It can never give a permission.</Point>
           <Point icon={<Bubble size={18} />} title="The message bar">answers questions about a project, and can also plan tasks, write files, commit and push. Press the name in it to write to agents instead.</Point>
           <Point icon={icons.sparkle} title="Summaries">say what was asked and what came of it. A small model writes them.</Point>
-          {campus && <Point icon={icons.map} title="The campus">shows the same as a map: projects are towns, tasks are buildings, agents sit at desks.</Point>}
+          {campus && <Point icon={icons.map} title="Game Visualisation">shows the same as a campus: projects are towns, tasks are buildings, agents sit at desks.</Point>}
         </ul>
         <p><button type="button" className="link" onClick={() => setSigns(true)}>Keys and signs</button></p>
       </div>

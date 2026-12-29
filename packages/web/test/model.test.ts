@@ -33,7 +33,7 @@ test('what happened is put under the names of its days, with the year only where
 
 test('a state says how it is known', () => {
   const asked = status(make({ execution: 'waiting_input', evidence: 'inferred' }), 1000);
-  assert.deepEqual([asked.label, asked.why], ['Waits for you: an answer', 'Worked out from its last message, not reported']);
+  assert.deepEqual([asked.label, asked.why], ['Waits for you: an answer', 'Guessed from its last message']);
   assert.equal(status(make({ sinceExact: false }), 65_000).time, 'for over 1 min');
   assert.equal(status(make({ connection: 'stored', execution: 'unknown' }), 1000).label, 'Not connected');
 });

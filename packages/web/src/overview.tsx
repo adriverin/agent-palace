@@ -42,7 +42,7 @@ function Project({ name, items, plans, selected, showTasks, query }: { showTasks
         <span className="spring" />
         {all.length > 0 && storedProject(name) && <Summarise of={{ project: name }} again={!!brief || all.some((s) => briefs.has(s.key))} />}
         {all.length > 1 && <WriteToAll name={name} />}
-        <IconButton label={`Add an agent to ${name}`} onClick={() => launch({ project: storedProject(name) })}>{icons.plus}</IconButton>
+        <IconButton label={`New agent in ${name}`} onClick={() => launch({ project: storedProject(name) })}>{icons.plus}</IconButton>
       </header>
       {brief && all.length > 1 && <Digest brief={brief} all={all} />}
       <Tasks project={name} groups={byTask(name, items, tasks, sessions.values(), showTasks, plans, query)} selected={selected} />
@@ -97,7 +97,7 @@ export function Digest({ brief: b, all }: { brief: Brief<ProjectBrief>; all: Ses
       <div>
         <p className="headline">{b.body.headline}</p>
         <p>{b.body.status}</p>
-        <p className="why">Written by {b.by} {ago(now - b.madeAt)}.{moved > 0 && ` ${moved} ${moved === 1 ? 'agent has' : 'agents have'} moved on since.`}</p>
+        <p className="why">By {b.by}, {ago(now - b.madeAt)}{moved > 0 && `, ${moved} moved on since`}</p>
       </div>
       {b.body.watch.length > 0 && <Points title="Watch" icon={icons.warn} kind="watch" points={b.body.watch} />}
       {b.body.next.length > 0 && <Points title="Next" icon={icons.next} kind="next" points={b.body.next} />}
@@ -117,10 +117,10 @@ export function Lead({ session: s, selected }: { session: Session; selected: boo
           <span className="why">Directs {s.directs || 'all projects'}</span>
           <StatusLine session={s} />
         </span>
-        <span className="news">{news(s, briefOf(s, briefs)) || 'Tell it what you want done.'}</span>
+        <span className="news">{news(s, briefOf(s, briefs)) || 'Write to it to begin.'}</span>
       </button>
       {team.length > 0 && <div className="team" role="group" aria-label="Agents it directed">{team.slice(-8).map((t) => <button key={t.key} title={t.name} aria-label={`Open ${t.name}`} onClick={() => open(t.key)}><Avatar session={t} size={26} /></button>)}</div>}
-      <div className="buttons"><GoOn item={sessions.get(s.key)!} /><button className="primary" onClick={() => write([s.key])}>Write to it</button></div>
+      <div className="buttons"><GoOn item={sessions.get(s.key)!} /><button className="primary" onClick={() => write([s.key])}>Write</button></div>
     </section>
   );
 }
@@ -130,8 +130,8 @@ const Invitation = () => {
   return (
     <section className="lead-card invitation" aria-label="Orchestrator">
       <Hub size={40} />
-      <p><strong>Let one agent direct the others</strong><span>An orchestrator follows your agents, gives them work, answers their questions and tells you how it stands. Permissions stay with you.</span></p>
-      <button onClick={() => lead()}>Start an orchestrator</button>
+      <p><strong>Let one agent direct the others</strong><span>It gives them work and answers their questions. Permissions stay with you.</span></p>
+      <button onClick={() => lead()}>New orchestrator</button>
     </section>
   );
 };

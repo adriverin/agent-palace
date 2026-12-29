@@ -65,11 +65,11 @@ export function Settings({ config, agents, first, begin, mover, close }: {
               {towns.map((t) => <optgroup key={t.id} label={shown(t)}>{of(t.id).map((b) => <option key={b.id} value={b.id}>{shown(t)} › {shown(b)}</option>)}</optgroup>)}
             </select>
           </label>
-          {gone && <p className="campus-gone" role="alert">{gone} What you change here will show when it comes back.</p>}
+          {gone && <p className="campus-gone" role="alert">{gone} Changes show when it is back.</p>}
           <Customise key={place.id} place={place} gone={!!gone} config={config} agents={agents} mover={moving} edit={edit} busy={busy}>
-            {last && <button type="button" disabled={busy} onClick={() => takeBack(last)}>Undo the change to {last.name}</button>}
+            {last && <button type="button" disabled={busy} onClick={() => takeBack(last)}>Undo change to {last.name}</button>}
           </Customise>
-        </> : <p className="why">No town is on the campus.</p>}
+        </> : <p className="why">No towns yet.</p>}
       </>}
       <Problem>{error}</Problem>
     </Dialog>
@@ -77,8 +77,8 @@ export function Settings({ config, agents, first, begin, mover, close }: {
 }
 
 /** Why one cannot see a place on the campus at the moment. */
-const whyGone = (p: Place) => p.closed ? `The ${isTown(p) ? 'town' : 'building'} of “${isTown(p) ? projectOf(p) : p.name}” has closed, because nothing is open there any more.`
-  : p.hidden ? `“${shown(p)}” is hidden from the campus.` : `The town with “${shown(p)}” is hidden from the campus.`;
+const whyGone = (p: Place) => p.closed ? `The ${isTown(p) ? 'town' : 'building'} of “${isTown(p) ? projectOf(p) : p.name}” has closed: nothing is open there.`
+  : p.hidden ? `“${shown(p)}” is hidden from the campus.` : `The town of “${shown(p)}” is hidden.`;
 
 /** Somewhere else for it to be. */
 interface Move { key: string; label: string; /** Who is there now. */ who?: string; free: boolean; rects: Rect[]; to: CampusEdit; back: CampusEdit }
@@ -104,7 +104,7 @@ function movesOf(config: CampusConfig, world: World, place: Place): Move[] {
 function desksOf({ desks }: Building, agent: string, now: Desk): Move[] {
   const rows = [...new Set(desks.map((d) => d.at.y))].sort((a, b) => a - b);
   return rows.flatMap((y, i) => desks.filter((d) => d.at.y === y).sort((a, b) => a.at.x - b.at.x).flatMap((d, n): Move[] =>
-    d.agent ? [] : [{ key: d.id, label: `Row ${i + 1}, desk ${n + 1} from the left`, free: true, rects: [table(d)], to: { type: 'seat', agent, desk: d.id }, back: { type: 'seat', agent, desk: now.id } }]));
+    d.agent ? [] : [{ key: d.id, label: `Row ${i + 1}, desk ${n + 1}`, free: true, rects: [table(d)], to: { type: 'seat', agent, desk: d.id }, back: { type: 'seat', agent, desk: now.id } }]));
 }
 const table = (d: Desk): Rect => ({ ...d.at, w: 2, h: 1 });
 
@@ -164,8 +164,8 @@ function Customise({ config, place, gone, agents, mover, edit, busy, children }:
   const pick = (label: string, all: readonly string[], what: 'style' | 'landmark' | 'scenery' | 'motif', value: string) => <label>{label}<select value={value} onChange={(e) => change({ [what]: e.target.value })}>{all.map((s) => <option key={s} value={s}>{say(s)}</option>)}</select></label>;
   return (
     <form className="campus-change" onSubmit={(e) => { e.preventDefault(); if (edits.length && !busy) void edit(edits, back, more ? undefined : agents.get(who)?.name).then((done) => { if (done) setDraft({}); }); }}>
-      {!mover && <><label>Name on the sign<input type="text" maxLength={maxName} placeholder={town ? projectOf(town) : b!.name} value={name} onChange={(e) => change({ name: e.target.value })} />
-        <small>Only on the campus.{town ? ' The project keeps its own name.' : b!.prefix ? ' The task keeps its own name.' : ''}</small>
+      {!mover && <><label>Name on sign<input type="text" maxLength={maxName} placeholder={town ? projectOf(town) : b!.name} value={name} onChange={(e) => change({ name: e.target.value })} />
+        <small>Only on the campus.</small>
       </label>
       <fieldset className="chips colours"><legend>Colour</legend>
         {hues.map((c, i) => <button key={i} type="button" aria-label={`Colour ${i + 1}`} aria-pressed={i === hue} onClick={() => change({ hue: i })}><svg width="22" height="22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill={`#${c.toString(16).padStart(6, '0')}`} /></svg></button>)}
@@ -176,26 +176,26 @@ function Customise({ config, place, gone, agents, mover, edit, busy, children }:
       </div>
       {moves.length > 0 && <>
         <label>Place<select value={to ? move : ''} onChange={(e) => choose(e.target.value)}>
-          <option value="">Where it is now</option>
+          <option value="">Where it is</option>
           {free.length > 0 && <optgroup label="Free">{free.map(option)}</optgroup>}
-          {others.length > 0 && <optgroup label="Change places">{others.map(option)}</optgroup>}
+          {others.length > 0 && <optgroup label="Swap">{others.map(option)}</optgroup>}
         </select></label>
         <Plan here={land} fixed={main ? [{ kind: 'main', label: main.name, rects: main.roofs.length ? main.roofs : [main.rect] }] : []} moves={moves} chosen={move} onChoose={choose} />
-        {move && !to && <p className="why" role="status">The place that you chose is not free any more.</p>}
+        {move && !to && <p className="why" role="status">That place is taken now.</p>}
       </>}</>}
-      {mover && !now && <p className="why" role="status">This agent has no desk here any more.</p>}
+      {mover && !now && <p className="why" role="status">This agent has no desk here now.</p>}
       {house && seated.length > 0 && house.desks.some((d) => !d.agent) && <>
         <div className="row">
-          <label>Another desk for<select value={who} onChange={(e) => { seat(e.target.value); give(''); }}>
+          <label>Move agent<select value={who} onChange={(e) => { seat(e.target.value); give(''); }}>
             <option value="">Nobody</option>
             {seated.map((d) => <option key={d.id} value={d.agent!}>{title(d.agent!)}</option>)}
           </select></label>
           {now && <label>Desk<select value={next ? desk : ''} onChange={(e) => give(e.target.value)}>
-            <option value="">Where it is now</option>
+            <option value="">Where it is</option>
             {desks.map(option)}
           </select></label>}
         </div>
-        {now && desk && !next && <p className="why" role="status">The desk that you chose is not free any more.</p>}
+        {now && desk && !next && <p className="why" role="status">That desk is taken now.</p>}
         {now && <Plan here={[table(now)]} moves={desks} chosen={desk} onChoose={give}
           fixed={[{ kind: 'floor', label: house.name, rects: house.floors }, ...house.desks.flatMap((d): Fixed[] => (d.agent && d !== now ? [{ kind: 'taken', label: title(d.agent), rects: [table(d)] }] : []))]} />}
       </>}

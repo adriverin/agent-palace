@@ -18,11 +18,11 @@ export function Brought({ of }: { of: string }) {
   if (!record) return null;
   const { summary, progress = [], conversation = [], state } = record;
   return (
-    <Part title="Where it came from">
-      <p className="why">It was “{record.id}” in an imported campus{state && state !== 'planned' ? ` and ${{ working: 'was working', waiting: 'was waiting for an answer', finished: 'had finished', failed: 'had failed', idle: 'was idle', done: 'was done' }[state]}` : ''}. This is only to read: the agent here knows nothing of it.</p>
+    <Part title="Origin">
+      <p className="why">It was “{record.id}” in an imported campus{state && state !== 'planned' ? ` and ${{ working: 'was working', waiting: 'was waiting for an answer', finished: 'had finished', failed: 'had failed', idle: 'was idle', done: 'was done' }[state]}` : ''}. The agent here knows nothing of it.</p>
       {summary && <><p className="headline">{summary.goal}</p><p>{summary.progress}</p>{summary.next && <p className="then">{icons.next}{summary.next}</p>}</>}
       {progress.length > 0 && <ol className="plan">{progress.map((x, i) => <li key={i} className={x.state === 'open' ? 'todo' : x.state}><i>{x.state === 'done' && icons.check}</i>{x.text}</li>)}</ol>}
-      {conversation.length > 0 && <details><summary>What was said there</summary><div className="brought">{conversation.map((m, i) => <p key={i} className={m.role}><b>{{ user: 'User', agent: 'Agent', tool: 'Step' }[m.role]}</b> {m.text}</p>)}</div></details>}
+      {conversation.length > 0 && <details><summary>Conversation</summary><div className="brought">{conversation.map((m, i) => <p key={i} className={m.role}><b>{{ user: 'User', agent: 'Agent', tool: 'Step' }[m.role]}</b> {m.text}</p>)}</div></details>}
     </Part>
   );
 }

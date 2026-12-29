@@ -97,7 +97,7 @@ function running(s: Session, w: World, now: number): Standing {
   if (s.taskState === 'done' && !atWork(s)) return say('done', 'Done', '', '', 'You marked it as done');
   if (s.connection === 'disconnected') return say('off', 'Not connected', 'connection lost', '', s.connectionNote);
   if (live && s.execution === 'waiting_permission') return you('permission', 'permission');
-  const guessed = 'Worked out from its last message, not reported';
+  const guessed = 'Guessed from its last message';
   if (live && s.execution === 'waiting_input') return you('answer', 'an answer', s.evidence === 'inferred' ? guessed : why);
   if (live && s.execution === 'working') {
     // An orchestrator that has nothing to do until one of its agents is through.
@@ -116,9 +116,9 @@ function running(s: Session, w: World, now: number): Standing {
   if (s.question && s.lastTurn?.outcome === 'completed') return you('answer', 'an answer', guessed);
   const after = open(before(s.key, w.links), w), next = after.length ? `Waits for ${list(after.map((e) => called(e, w)))}` : '', waits: Waits | null = after.length ? { for: 'agent', keys: after.map((e) => e.key) } : null;
   // Its result is worth a look now, whatever comes after.
-  if (s.taskState === 'needs_review') return say('good', s.chat ? 'Answered' : 'Finished', next && next.replace('Waits for', 'goes on after'), since, s.chat ? why : 'You have not marked its result as done', waits);
+  if (s.taskState === 'needs_review') return say('good', s.chat ? 'Answered' : 'Finished', next && next.replace('Waits for', 'goes on after'), since, s.chat ? why : 'Not marked as done yet', waits);
   if (waits) return say('wait', next, held(after, w), '', 'It gets its next prompt then', waits);
-  if (!live) return say('off', 'Not connected', '', `last active ${ago(now - s.lastEventAt)}`, 'No program has this conversation open. It opens again with your next prompt');
+  if (!live) return say('off', 'Not connected', '', `last active ${ago(now - s.lastEventAt)}`, 'It opens again with your next prompt');
   return s.execution === 'unknown' ? say('off', 'Not connected', 'state unknown', '', `${name} did not report a state`) : say('idle', 'Idle', '', long);
 }
 

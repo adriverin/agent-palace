@@ -28,7 +28,7 @@ export function PlannedCard({ planned: p, selected }: { planned: Planned; select
   const go = () => (p.imported ? open(p.key) : void run(() => connection.call('start_planned', { key: p.key })));
   return (
     <article className={`tile planned ${kind === 'planned' ? '' : kind}`} aria-label={p.name}>
-      <button className={`card ${told ? 'brief' : ''}`} aria-pressed={selected} title="Open it to read, change and send its prompt" onClick={() => open(p.key)}>
+      <button className={`card ${told ? 'brief' : ''}`} aria-pressed={selected} title="Open" onClick={() => open(p.key)}>
         <span className="head">
           <Avatar session={p} />
           <span className="who"><span className="state"><Code>{code}</Code><StatusLine session={p} /></span><span className="name">{p.name}</span></span>
@@ -37,7 +37,7 @@ export function PlannedCard({ planned: p, selected }: { planned: Planned; select
         {line && <span className="news problem">{line}</span>}
         <span className="meta"><span>{agentName(p.adapterId)}</span>{p.imported && <span title="It came with a campus file. Only you can start it.">Imported</span>}{p.state !== 'starting' && waits && <span>{plannedRule(p, state.links, state)}</span>}</span>
       </button>
-      {p.state !== 'starting' && <span className="acts" {...meant}><button className="start" aria-label={`${start}: ${p.name}`} title={p.imported ? 'Opens it, so that you can read its prompt before you send it' : waits && p.state === 'waiting' ? 'Sends its prompt now, without waiting' : 'Sends its prompt'} disabled={busy} onClick={go}>{icons.play}{start}{p.imported && '…'}</button></span>}
+      {p.state !== 'starting' && <span className="acts" {...meant}><button className="start" aria-label={`${start}: ${p.name}`} title={p.imported ? 'Read its prompt first' : waits && p.state === 'waiting' ? 'Sends its prompt now, without waiting' : 'Sends its prompt'} disabled={busy} onClick={go}>{icons.play}{start}{p.imported && '…'}</button></span>}
     </article>
   );
 }
@@ -68,8 +68,8 @@ export function PlannedPanel({ planned: p, onClose, children }: { planned: Plann
       <div className="details" tabIndex={0} role="group" aria-label="Before it starts">
         <Problem>{error || p.error}</Problem>
         <Part title="When it starts">
-          {!after.length && <p>{p.imported ? 'When you send its prompt.' : 'When you send its prompt below, or press Start on its card. An orchestrator can start it, too.'}</p>}
-          {p.imported && <p className="why">It came with a campus file, so only you can start it. Once you change the prompt or when it starts, this is a card like any other.</p>}
+          {!after.length && !p.imported && <p>When you or an orchestrator start it.</p>}
+          {p.imported && <p className="why">It came with a campus file: only you can start it, until you change its prompt.</p>}
           <WaitsFor self={p.key} project={p.project} task={p.task} after={after} starts={p.starts} passOn={p.passOn} disabled={busy}
             onAdd={(from) => void run(() => connection.call('then', { from, to: p.key, now: true }))} onRemove={(from) => void run(() => connection.call('unlink', { from, to: p.key }))}
             onStarts={(starts) => set({ starts })} onPassOn={(passOn) => set({ passOn })} />
@@ -87,8 +87,8 @@ export function PlannedPanel({ planned: p, onClose, children }: { planned: Plann
             {by && <><dt>Written by</dt><dd>{by}</dd></>}
           </dl>
           <div className="buttons small">
-            <button disabled={busy} onClick={() => { if (!removing) return setRemoving(true); void run(async () => { await connection.call('unplan', { key: p.key }); onClose(); }); }}>{removing ? 'Really remove it' : 'Remove this card'}</button>
-            {removing && <button onClick={() => setRemoving(false)}>Keep it</button>}
+            <button disabled={busy} onClick={() => { if (!removing) return setRemoving(true); void run(async () => { await connection.call('unplan', { key: p.key }); onClose(); }); }}>{removing ? 'Confirm removal' : 'Remove card'}</button>
+            {removing && <button onClick={() => setRemoving(false)}>Cancel</button>}
           </div>
         </Part>
         <Brought of={p.key} />
@@ -146,7 +146,7 @@ function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all o
   return (
     <form className="composer first" ref={form} {...files.props} onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {commands.items}
-      {foreign && <p className="origin" role="note">This prompt came with a campus file, so somebody else may have written it. Read it to the end before you start the agent.{hidden > 0 && <strong> It has {hidden} {hidden === 1 ? 'character' : 'characters'} in it that you cannot see, but the agent can.</strong>}</p>}
+      {foreign && <p className="origin" role="note">Someone else may have written this prompt. Read it to the end before you start the agent.{hidden > 0 && <strong> It has {hidden} {hidden === 1 ? 'character' : 'characters'} that you cannot see, but the agent can.</strong>}</p>}
       <div className="writer">
         <Writer files={files} cwd={p.cwd} shut={p.state === 'starting'} onSend={() => void send()} send={{ label: p.state === 'starting' || busy ? 'Starting' : 'Send and start', off }}
           text={{ label: 'Prompt', placeholder: 'What should it do?', field, commands, value: text, onChange: setText }}

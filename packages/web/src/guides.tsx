@@ -47,10 +47,10 @@ export function GuidesSheet({ project: first, onClose }: { project: string; onCl
         <div className="which">
           {all.length > 0 && <label><span className="hidden">Project</span><select aria-label="Project" value={project} onChange={(e) => { setData(null); setProject(e.target.value); }}>{!first && <option value="">No project</option>}{all.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>}
           {group('project', 'In this project')}
-          {data && project && !data.folder && <p className="why">Its folder is not known yet. Start an agent in it first.</p>}
-          {group('own', 'Yours, for all projects')}
+          {data && project && !data.folder && <p className="why">No folder known yet. Start an agent in it first.</p>}
+          {group('own', 'For all projects')}
         </div>
-        {file ? <Editor key={file.path} project={project} folder={data!.folder} file={file} same={files.filter((f) => (f.target ?? f.path) === (file.target ?? file.path))} onSaved={setData} onDraft={() => redraw((n) => n + 1)} /> : !error && <p className="empty">{data ? 'No agent that is available here says which files it reads.' : 'Looking for the files.'}</p>}
+        {file ? <Editor key={file.path} project={project} folder={data!.folder} file={file} same={files.filter((f) => (f.target ?? f.path) === (file.target ?? file.path))} onSaved={setData} onDraft={() => redraw((n) => n + 1)} /> : !error && <p className="empty">{data ? 'No available agent has such files.' : 'Loading.'}</p>}
       </div>
       <Problem>{error}</Problem>
     </Dialog>
@@ -59,7 +59,7 @@ export function GuidesSheet({ project: first, onClose }: { project: string; onCl
 
 const readersOf = (f: GuideFile) => f.readers.filter((r) => r.read).map((r) => r.id);
 function Row({ file: f, current, onChoose }: { file: GuideFile; current: boolean; onChoose: () => void }) {
-  const by = readersOf(f), draft = begun.has(f.path), state = draft ? 'Not saved' : !f.exists ? (f.target ? 'Broken link' : 'Not there yet') : f.target ? `Link to ${f.target.slice(f.target.lastIndexOf('/') + 1)}` : '';
+  const by = readersOf(f), draft = begun.has(f.path), state = draft ? 'Not saved' : !f.exists ? (f.target ? 'Broken link' : 'Not created') : f.target ? `Link to ${f.target.slice(f.target.lastIndexOf('/') + 1)}` : '';
   return (
     <button type="button" aria-current={current} onClick={onChoose}>
       <span><strong>{f.name}</strong>{f.of === 'own' && <span>{agentName(f.readers[0]!.id)}</span>}{state && <small className={draft ? 'draft' : ''}>{state}</small>}</span>
@@ -102,31 +102,31 @@ function Editor({ project, folder, file: f, same, onSaved, onDraft }: { project:
       <div className="about">
         <p className="path" title={f.path}>{f.path}</p>
         {f.target && <p className="path" title={f.target}>{icons.next}{f.target}</p>}
-        <p>{by.length ? `Read by ${list(by.map(agentName))}` : 'No agent reads it at the moment'}{not.length > 0 && `, not by ${list(not.map((a) => agentName(a.id)), 'or')}`}.{f.name === 'AGENTS.md' && f.of === 'project' && ' Many other agents read it, too.'}</p>
+        <p>{by.length ? `Read by ${list(by.map(agentName))}` : 'No agent reads it'}{not.length > 0 && `, not by ${list(not.map((a) => agentName(a.id)), 'or')}`}.</p>
         {notes.map((n) => <p key={n} className="why">{n}</p>)}
       </div>
       {f.locked ? <p className="why careful">{f.locked}</p> : !open ? (
-        <div className="none"><p>There is no such file yet.</p><button type="button" onClick={() => { keep({ text: f.begin ?? '', was: '' }); setTimeout(() => field.current?.focus()); }}>{icons.plus}Create {f.name}</button></div>
+        <div className="none"><p>Not created yet.</p><button type="button" onClick={() => { keep({ text: f.begin ?? '', was: '' }); setTimeout(() => field.current?.focus()); }}>{icons.plus}Create {f.name}</button></div>
       ) : (
         <>
           <label className="hidden" htmlFor={id}>Text of {f.name}</label>
-          <LongText id={id} field={field} rows={14} spellCheck={false} data-focus="" placeholder="What every agent should know: how to build and test, and what to leave alone." value={text} onChange={(e) => type(e.target.value)}
+          <LongText id={id} field={field} rows={14} spellCheck={false} data-focus="" placeholder="How to build and test, and what to leave alone" value={text} onChange={(e) => type(e.target.value)}
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); void save(); } }} />
           {other && (
             <div className="confirm" role="alert">
-              <p><strong>{f.version ? 'This file was changed elsewhere while you were writing.' : 'This file was removed elsewhere while you were writing.'}</strong> Nothing has been overwritten. Below, lines with − are only in the file, and lines with + only in your text.</p>
+              <p><strong>{f.version ? 'This file was changed elsewhere meanwhile.' : 'This file was removed elsewhere meanwhile.'}</strong> Nothing was overwritten. Lines with − are only in the file, with + only in your text.</p>
               <Diff text={lineDiff(f.text, text) || 'Both are the same.'} />
               <div className="buttons">
                 <button type="button" onClick={() => keep(undefined)}>Use the file, drop mine</button>
-                <button type="button" onClick={() => keep({ text, was: f.version })}>Go on with my text</button>
+                <button type="button" onClick={() => keep({ text, was: f.version })}>Keep my text</button>
               </div>
             </div>
           )}
-          <p className="why">Agents read it when their conversation begins.{told.length > 0 && ` ${some(told.map((s) => s.name || 'Untitled'))} ${told.length === 1 ? 'has' : 'have'} begun already, so a change reaches ${told.length === 1 ? 'it' : 'them'} only in a new conversation, for example after “Clear context”.`}</p>
+          <p className="why">Read when a conversation begins.{told.length > 0 && ` ${some(told.map((s) => s.name || 'Untitled'))} ${told.length === 1 ? 'has' : 'have'} begun already: a change reaches ${told.length === 1 ? 'it' : 'them'} only after “Clear context”.`}</p>
           <Problem>{error}</Problem>
           <div className="buttons end">
             {saved && !draft && <span className="sent" role="status">{icons.check}Saved</span>}
-            {draft && !other && <button type="button" disabled={busy} onClick={() => keep(undefined)}>{f.exists ? 'Discard changes' : 'Do not create it'}</button>}
+            {draft && !other && <button type="button" disabled={busy} onClick={() => keep(undefined)}>{f.exists ? 'Discard changes' : 'Discard'}</button>}
             <button className="primary" disabled={!draft || busy || other}>{busy ? 'Saving' : f.exists ? 'Save' : 'Create'}</button>
           </div>
         </>

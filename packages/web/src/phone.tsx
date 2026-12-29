@@ -34,29 +34,29 @@ export function PhoneSheet({ onClose }: { onClose: () => void }) {
   const [name, ...numbers] = far ? away : home, link = byName || !numbers[0] ? name : numbers[0], late = !!invite && now > invite.until;
   const page = link?.replace(/#.*/, '');
   return (
-    <Dialog title="Open on a phone" onClose={onClose}>
+    <Dialog title="Open on phone" onClose={onClose}>
       <div className="settings">
-        <Switch label="Let other devices connect" note="Phones, tablets and other computers: on your Wi-Fi, and from anywhere with Tailscale. Each one needs a code from this page. While this is on, your Mac does not fall asleep by itself as long as it is plugged in." on={on} busy={busy} onChange={(x) => void run(() => connection.call('network', { on: x }))} />
+        <Switch label="Let other devices connect" note="Each one needs a code from this page." info="On your Wi-Fi, or anywhere with Tailscale. While this is on, a Mac that is plugged in stays awake." on={on} busy={busy} onChange={(x) => void run(() => connection.call('network', { on: x }))} />
       </div>
       {on && home.length > 0 && away.length > 0 && (
         <div className="segments" role="group" aria-label="Where the phone is">
-          <button aria-pressed={far} onClick={() => setNear(false)}>Anywhere, with Tailscale</button>
-          <button aria-pressed={!far} onClick={() => setNear(true)}>On the same Wi-Fi</button>
+          <button aria-pressed={far} onClick={() => setNear(false)}>Tailscale</button>
+          <button aria-pressed={!far} onClick={() => setNear(true)}>Same Wi-Fi</button>
         </div>
       )}
       {on && link && (
         <div className="pairing">
           {late ? <div className="qr late"><button onClick={() => void ask()}>New code</button></div> : <Code text={link} />}
           <ol>
-            <li>{far ? 'Switch on Tailscale on the phone, signed in to the same network as on this Mac.' : 'Connect the phone to the same Wi-Fi as this Mac.'}</li>
-            <li>Point its camera at the code and open the link.</li>
-            <li>That is all. Next time, just open <strong className="address">{page}</strong></li>
+            <li>{far ? 'Turn on Tailscale on the phone, with the account of this Mac.' : 'Connect the phone to the Wi-Fi of this Mac.'}</li>
+            <li>Scan the code and open the link.</li>
+            <li>Next time, open <strong className="address">{page}</strong></li>
           </ol>
           <div className="buttons small">
-            {!late && <button title="For a computer, or for an icon on the Home Screen of an iPhone" onClick={() => void run(async () => { await navigator.clipboard.writeText(link); setCopied(link); })}>{copied === link ? 'Copied' : 'Copy link'}</button>}
-            {numbers.length > 0 && <button onClick={() => setByName(!byName)}>{byName ? 'It does not open' : 'Use the name again'}</button>}
+            {!late && <button title="For a computer, or the Home Screen of an iPhone" onClick={() => void run(async () => { await navigator.clipboard.writeText(link); setCopied(link); })}>{copied === link ? 'Copied' : 'Copy link'}</button>}
+            {numbers.length > 0 && <button onClick={() => setByName(!byName)}>{byName ? 'It does not open' : 'Use the name'}</button>}
           </div>
-          {!byName && <p className="why">This code uses the number of your Mac instead of its name. {far ? 'Tailscale keeps it the same.' : 'It can change, and then the phone needs a new code.'} The Mac has to be awake, and if it asks whether “node” may accept connections, allow that.</p>}
+          {!byName && <p className="why">This code uses the number of your Mac{far ? '' : ', which can change: then the phone needs a new code'}. Keep the Mac awake, and allow “node” to accept connections if it asks.</p>}
         </div>
       )}
       {devices.length > 0 && (
@@ -66,7 +66,7 @@ export function PhoneSheet({ onClose }: { onClose: () => void }) {
         </section>
       )}
       <Problem>{error}</Problem>
-      <p className="why">A device can do what you can do here, also give permissions. What it sends and receives is encrypted with a key of its own. The page itself comes without HTTPS. Tailscale encrypts it on the way, a Wi-Fi may not, so use that only where you trust the network.</p>
+      <p className="why">A device can do all that you can here, also give permissions. Messages are encrypted, but the page itself has no HTTPS: without Tailscale, use only a network you trust.</p>
     </Dialog>
   );
 }

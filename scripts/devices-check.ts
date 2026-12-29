@@ -58,11 +58,11 @@ try {
   // --- letting a phone in ---
   await signIn();
   await seen(d.card('Release the shop'));
-  const sheet = page.getByRole('dialog', { name: 'Open on a phone' });
+  const sheet = page.getByRole('dialog', { name: 'Open on phone' });
   let link = '';
   await check('phone: nothing listens on the network until it is switched on; then there is a code', async () => {
     if (await fetch(`http://127.0.0.1:${demo.server.network.port}/health`).then(() => true, () => false)) throw new Error('it is open already');
-    await d.more('Open on a phone');
+    await d.more('Open on phone');
     await shot(page, 'devices-2-off');
     await sheet.getByRole('switch').click();
     await seen(sheet.getByRole('img', { name: 'Code to scan' }));
@@ -76,10 +76,10 @@ try {
       return code?.rawValue ?? '';
     }, picture);
     if (!/^http:\/\/my-mac\.tailnet\.example:\d+\/#pair=[\w-]+\.[\w-]+$/.test(link)) throw new Error(`the code says “${link}”`);
-    await sheet.getByRole('button', { name: 'On the same Wi-Fi' }).click();
+    await sheet.getByRole('button', { name: 'Same Wi-Fi' }).click();
     await seen(sheet.getByText(/^http:\/\/my-mac\.local:\d+\/$/));
     await shot(page, 'devices-3-wifi');
-    await sheet.getByRole('button', { name: 'Anywhere, with Tailscale' }).click();
+    await sheet.getByRole('button', { name: 'Tailscale' }).click();
     await seen(sheet.getByText(/^http:\/\/my-mac\.tailnet\.example:\d+\/$/));
   });
   await check('phone: through Tailscale it gets in from elsewhere', async () => {
@@ -101,7 +101,7 @@ try {
     const q = await (await browser.newContext()).newPage();
     await q.goto(link);
     // The phone above came in with a newer code, which ended this one.
-    await seen(q.getByText('This code has been used already or is too old.'));
+    await seen(q.getByText('This code was used already or is too old.'));
     await shot(q, 'devices-4-old-code');
     if (p.url().includes('pair')) throw new Error(p.url());
     await seen(sheet.getByText('iPhone', { exact: false }));
@@ -234,7 +234,7 @@ try {
     await seen(p.getByRole('button', { name: 'Settings' }));
     await fits();
     await shot(p, 'devices-10-more');
-    const invites = await p.getByRole('button', { name: 'Open on a phone' }).count();
+    const invites = await p.getByRole('button', { name: 'Open on phone' }).count();
     await p.getByRole('button', { name: 'More', exact: true }).tap();
     return invites === 0;
   });
@@ -272,7 +272,7 @@ try {
     await p.getByText('Not connected to your Mac.', { exact: false }).waitFor({ state: 'hidden', timeout: 12_000 });
   });
   await check('phone: removed on the Mac, it is out at once and stays out', async () => {
-    await d.more('Open on a phone');
+    await d.more('Open on phone');
     await sheet.getByRole('button', { name: /^Remove / }).click();
     await seen(p.getByText('This device is not connected yet.'));
     await p.reload();
@@ -287,7 +287,7 @@ try {
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     await p.getByLabel('Link').fill('http://my-mac.local/#pair=wrong.0000');
     await p.getByRole('button', { name: 'Connect' }).tap();
-    await seen(p.getByText('This code has been used already or is too old.'));
+    await seen(p.getByText('This code was used already or is too old.'));
     await fits();
     await p.getByLabel('Link').fill(copied);
     await p.getByRole('button', { name: 'Connect' }).tap();

@@ -106,13 +106,13 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
   const folder = <label className="folder">Folder<input type="text" list="folders" required={!inherits} spellCheck={false} autoComplete="off" placeholder="~/Desktop/my-project" {...field('cwd')} /></label>;
   const what = (
     <>
-      <div className="big"><label htmlFor={id}>What should it do?</label><LongText id={id} field={box} {...commands.props} onKeyDown={commands.onKeyDown} rows={when === 'after' ? 3 : 4} data-focus="" required={when !== 'now'} placeholder={when === 'now' ? 'Write a prompt for this agent, or leave it blank and write to it later.' : 'Write a prompt for this agent. It does not see the conversations of the others.'} {...field('prompt')} /></div>
+      <div className="big"><label htmlFor={id}>What should it do?</label><LongText id={id} field={box} {...commands.props} onKeyDown={commands.onKeyDown} rows={when === 'after' ? 3 : 4} data-focus="" required={when !== 'now'} placeholder={when === 'now' ? 'Prompt, or blank to write later' : 'Prompt. It does not see other conversations'} {...field('prompt')} /></div>
       {commands.items}
       <Chips files={files} />
       {adding ? <AttachMore files={files} cwd={v.cwd} onClose={() => { setAdding(false); box.current?.focus(); }} /> : <AttachButton wide open={false} onOpen={setAdding} />}
     </>
   );
-  const name = <label className="name"><span>Name <small>optional</small></span><input type="text" placeholder={when === 'now' ? undefined : 'What its card says. Otherwise how the prompt begins'} {...field('name')} /></label>;
+  const name = <label className="name"><span>Name <small>optional</small></span><input type="text" placeholder={when === 'now' ? undefined : 'Else the beginning of the prompt'} {...field('name')} /></label>;
   return (
     <Dialog title={where?.after ? 'What comes next' : 'New agent'} onClose={onClose}>
       <form ref={form} onSubmit={submit} {...files.props}>
@@ -130,9 +130,9 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
         )}
         {what}
         {!state.older && <fieldset className="when">
-          <legend>When does it start?</legend>
+          <legend>Start</legend>
           <div className="segments">{whens.map(([w, label]) => <button key={w} type="button" aria-pressed={when === w} onClick={() => setWhen(w)}>{label}</button>)}</div>
-          {when === 'later' && <p className="why">Its card stands ready until you press Start on it, or an orchestrator starts it.</p>}
+          {when === 'later' && <p className="why">It waits until you or an orchestrator start it.</p>}
           {when === 'after' && (
             <WaitsFor project={project ?? where?.project} task={v.task} after={after} onAdd={(key) => setAfter([...after, key])} onRemove={(key) => setAfter(after.filter((k) => k !== key))} starts={starts} onStarts={setStarts} passOn={passOn} onPassOn={setPassOn}>
               <Count ends={ends} now={count} onNow={setCount} />
@@ -151,10 +151,10 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
           {!inherits && folder}
         </div>
         <datalist id="folders">{[...new Set([...known, ...found])].map((f) => <option key={f} value={f} />)}</datalist>
-        {!settled && <label><span>Task <small>optional, a new or an existing one</small></span><input type="text" list="tasks" autoComplete="off" placeholder={rest} {...field('task')} /></label>}
+        {!settled && <label><span>Task <small>optional</small></span><input type="text" list="tasks" autoComplete="off" placeholder={rest} {...field('task')} /></label>}
         <datalist id="tasks">{own.map((t) => <option key={t.name} value={t.name} />)}</datalist>
         {board && when === 'now' && (
-          <label><span>Kanvas task <small>{ready.length ? 'optional, from this folder’s board' : 'none on this board is ready to start'}</small></span>
+          <label><span>Kanvas task <small>{ready.length ? 'optional' : 'none ready'}</small></span>
             <select value={boardTask} disabled={!ready.length} onChange={(e) => chooseTask(e.target.value)}>
               <option value="">None</option>
               {ready.map((t) => <option key={t.id} value={t.id}>{t.id} {t.title}</option>)}
@@ -164,7 +164,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
         <details>
           <summary>{upperFirst([inherits && 'folder', settled && 'task', when === 'now' && 'name', 'permissions'].filter(Boolean).join(', ').replace(/, (?=\w+$)/, ' and '))}</summary>
           {inherits && folder}
-          {settled && <label><span>Task <small>another one has other desks</small></span><input type="text" list="tasks" autoComplete="off" placeholder={rest} {...field('task')} /></label>}
+          {settled && <label>Task<input type="text" list="tasks" autoComplete="off" placeholder={rest} {...field('task')} /></label>}
           {when === 'now' && name}
           <fieldset className="choice">
             <legend>Permissions</legend>
@@ -172,7 +172,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
             {canAsk && <label><input type="radio" name="ask" checked={ask} onChange={() => setAsk(true)} />Ask me about every step</label>}
           </fieldset>
         </details>
-        {ask && canAsk && <p className="why">Steps that need permission go to your notifications instead of being approved automatically.</p>}
+        {ask && canAsk && <p className="why">Steps that need permission wait for you in Notifications.</p>}
         <Problem>{error}</Problem>
         <div className="buttons end">
           <button type="button" onClick={onClose}>Cancel</button>

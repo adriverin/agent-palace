@@ -21,9 +21,9 @@ try {
     await seen(dialog.getByLabel('Text of AGENTS.md'));
     is(await dialog.getByLabel('Project').inputValue(), 'shop');
     is(await dialog.locator('.which strong').allTextContents(), ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'CLAUDE.md', 'AGENTS.md', 'CLAUDE.md']);
-    await seen(dialog.getByText(/^Read by Claude and Codex, not by Claude \(account2\)\. Many other agents/));
+    await seen(dialog.getByText(/^Read by Claude and Codex, not by Claude \(account2\)\.$/));
     await seen(dialog.getByText('Claude: Read as long as there is no CLAUDE.md.'));
-    await seen(dialog.getByText(/have begun already, so a change reaches them only in a new conversation/));
+    await seen(dialog.getByText(/have begun already: a change reaches them only after “Clear context”/));
   });
   await shot('guides-1');
   await check('a change is saved', async () => {
@@ -35,7 +35,7 @@ try {
     is(read('AGENTS.md').split('\n').length, 6);
   });
   await check('a new CLAUDE.md brings AGENTS.md in', async () => {
-    await row(/^CLAUDE\.md\s*Not there yet/).first().click();
+    await row(/^CLAUDE\.md\s*Not created/).first().click();
     await dialog.getByRole('button', { name: 'Create CLAUDE.md' }).click();
     is(await dialog.getByLabel('Text of CLAUDE.md').inputValue(), '@AGENTS.md\n');
     await shot('guides-2-new');
@@ -49,11 +49,11 @@ try {
     await field.fill(before.replace('Never change prices.', 'Never change prices or taxes.'));
     fs.writeFileSync(at('AGENTS.md'), before.replace('# Shop', '# The shop'));
     await save.click();
-    await seen(dialog.getByText('This file was changed elsewhere while you were writing.'));
+    await seen(dialog.getByText('This file was changed elsewhere meanwhile.'));
     is(read('AGENTS.md').split('\n')[0], '# The shop');
     is(await save.isDisabled(), true);
     await shot('guides-3-changed');
-    await dialog.getByRole('button', { name: 'Go on with my text' }).click();
+    await dialog.getByRole('button', { name: 'Keep my text' }).click();
     await field.fill(read('AGENTS.md').replace('Never change prices.', 'Never change prices or taxes.'));
     await save.click();
     await seen(dialog.getByRole('status').getByText('Saved'));

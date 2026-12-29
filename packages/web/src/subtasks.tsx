@@ -21,7 +21,7 @@ export function TaskProgress({ done, total }: { done: number; total: number }) {
 /** The one way to give a task an agent. That it starts now, after others or later is chosen there. */
 export function AddAgent({ project, name }: { project: string; name: string }) {
   const { launch } = useActs();
-  return <button className="add-agent nodrag" aria-label={`New agent on ${name}`} title={`New agent on ${name}: now, after others or later`} onClick={() => launch({ project: storedProject(project), task: name })}>{icons.plus}<span>New agent</span></button>;
+  return <button className="add-agent nodrag" aria-label={`New agent on ${name}`} title={`New agent on ${name}`} onClick={() => launch({ project: storedProject(project), task: name })}>{icons.plus}<span>New agent</span></button>;
 }
 
 /** Of what is done, only the latest. The rest is under the filter "Done". */
@@ -54,13 +54,13 @@ export function Columns({ project, group, selected, query }: { project: string; 
               onDragOver={(e) => { if (can) { e.preventDefault(); setOver(stage); } }}
               onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}
               onDrop={(e) => { e.preventDefault(); drop(stage); }}>
-              <h5><i />{can === 'start' && over === stage ? (planned.get(drag!.key)?.imported ? 'Read it first' : 'Start it') : labels[stage]}<span>{stage === 'done' ? done.length : here.length}</span></h5>
+              <h5><i />{can === 'start' && over === stage ? (planned.get(drag!.key)?.imported ? 'Read it first' : 'Start') : labels[stage]}<span>{stage === 'done' ? done.length : here.length}</span></h5>
               {here.map(({ x, key }) => (
                 <div key={key} draggable onDragStart={(e) => { e.dataTransfer.setData('text/plain', key); setDrag({ key, from: stage, plan: !('session' in x) }); }} onDragEnd={() => { setOver(null); setDrag(null); }}>
                   <WorkCard of={x} selected={selected} />
                 </div>
               ))}
-              {stage === 'done' && done.length > most && <p className="why">And {done.length - most} more, in the list under “Done”.</p>}
+              {stage === 'done' && done.length > most && <p className="why">And {done.length - most} more under “Done”.</p>}
             </section>
           );
         })}

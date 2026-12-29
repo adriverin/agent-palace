@@ -132,7 +132,7 @@ try {
     await to.click();
     await dock.locator('.picker').getByRole('button', { name: 'Write the migration' }).click();
     await message.fill('say later');
-    await dock.getByRole('button', { name: 'Open it' }).click();
+    await dock.getByRole('button', { name: 'Open', exact: true }).click();
     await seen(panel.getByRole('button', { name: 'Resume and send' }));
     const moved = (await panel.getByLabel('Prompt').inputValue()) === 'say later' && (await message.inputValue()) === '';
     await panel.getByLabel('Prompt').fill('');
@@ -146,12 +146,12 @@ try {
     await seen(project('shop').getByText('Under way', { exact: true }));
     await seen(project('shop').getByText('4 agents are at work.'));
     await seen(project('shop').getByText('Look at the results'));
-    await seen(project('shop').getByText(/^Written by a scripted model/));
+    await seen(project('shop').getByText(/^By a scripted model/));
     await seen(card('Run the full test suite').getByText('Run the full test suite is under way.'));
     await seen(card('Find the refund rounding bug').getByText('Find the refund rounding bug is under way.'));
     await shot('control-3-summary');
     await demo.hub.send(keys.working, 'say More');
-    await seen(project('shop').getByText('1 agent has moved on since.'));
+    await seen(project('shop').getByText('1 moved on since', { exact: false }));
   });
   await check('on a canvas, the first line of the summary stands in the bar, and a failed one can be closed', async () => {
     await show('shop');
@@ -211,7 +211,7 @@ try {
   });
   await check('cards: short summaries take the place of long texts, and can be switched off', async () => {
     const prompt = `say ${'The nightly export writes to both queues now, and two tests that expected one call were adapted. '.repeat(3)}`, key = await demo.hub.launch('claude', { cwd: shop, prompt, name: 'Move the export' });
-    const c = card('Move the export'), summaries = page.getByRole('dialog').getByRole('switch', { name: 'Short summaries on cards' });
+    const c = card('Move the export'), summaries = page.getByRole('dialog').getByRole('switch', { name: 'Card summaries' });
     await seen(c.getByText('The nightly export writes', { exact: false }));
     if (await c.locator('.short').count()) throw new Error('a summary that nobody asked for');
     await shot('control-11-texts');
@@ -239,11 +239,35 @@ try {
     await demo.claude.release(key.split('/')[1]!); // the checks after this one count agents
     await demo.hub.forget(key);
   });
+  await check('settings: an (i) says more without changing the setting, and the name of a setting still switches it', async () => {
+    await more('Settings');
+    const d = page.getByRole('dialog'), plan = d.getByRole('switch', { name: 'Agents can plan tasks' }), about = d.getByRole('button', { name: 'About Agents can plan tasks' }), text = d.getByText('Agents plan in their own project', { exact: false });
+    const was = await plan.isChecked(), named = (name: string) => d.locator('.switch').filter({ hasText: name });
+    if (await text.isVisible()) throw new Error('it shows before anyone asks');
+    await about.click();
+    await seen(text);
+    await shot('control-4-info');
+    const box = (await text.boundingBox())!, from = (await about.boundingBox())!;
+    if (Math.abs(box.y - from.y) > 120 || box.x > from.x || box.x + box.width < from.x) throw new Error('it is not where it was asked for');
+    await text.click();
+    await page.keyboard.press('Escape');
+    await gone(text);
+    if (await plan.isChecked() !== was) throw new Error('reading it changed the setting');
+    await named('Agents can plan tasks').click({ position: { x: 24, y: 22 } });
+    await page.waitForTimeout(150);
+    if (await plan.isChecked() === was) throw new Error('its name does not switch it');
+    await plan.setChecked(was);
+    await named('Summaries by').click({ position: { x: 24, y: 22 } });
+    if (await d.locator('.info-text:popover-open').count()) throw new Error('the name of a choice opens its (i)');
+    await page.waitForTimeout(100);
+    await page.keyboard.press('Escape');
+    await gone(d);
+  });
   await check('settings: who writes summaries, and whether by themselves', async () => {
     await more('Settings');
     const d = page.getByRole('dialog');
-    await d.getByRole('switch', { name: 'Keep project and task summaries up to date' }).check();
-    await d.getByLabel('Summaries are written by').selectOption('codex');
+    await d.getByRole('switch', { name: 'Automatic project summaries' }).check();
+    await d.getByLabel('Summaries by', { exact: true }).selectOption('codex');
     await page.waitForTimeout(100);
     return demo.hub.settings.autoSummaries && demo.hub.settings.summariesBy === 'codex';
   });
@@ -254,31 +278,31 @@ try {
     await codex.selectOption({ label: 'GPT-6-Luna' });
     await page.waitForTimeout(150);
     if (chosen() !== '{"codex":{"id":"gpt-6-luna","name":"GPT-6-Luna"}}') throw new Error(chosen());
-    await d.getByLabel('Summaries are written by').selectOption('');
+    await d.getByLabel('Summaries by', { exact: true }).selectOption('');
     await claude.locator('option', { hasText: 'Sonnet 5.6' }).waitFor({ state: 'attached' });
     await claude.selectOption({ label: 'Sonnet 5.6' });
     await shot('control-4-writers');
     await codex.selectOption('');
     await page.waitForTimeout(150);
     if (chosen() !== '{"claude":{"id":"sonnet","name":"Sonnet 5.6"}}') throw new Error(chosen());
-    await d.getByLabel('Summaries are written by').selectOption('codex');
+    await d.getByLabel('Summaries by', { exact: true }).selectOption('codex');
     await page.waitForTimeout(100);
     await page.keyboard.press('Escape');
   });
 
   // --- orchestrators ---
   await check('an orchestrator is started from the page and stands on top', async () => {
-    await agents.getByRole('button', { name: 'Start an orchestrator' }).click();
+    await agents.getByRole('button', { name: 'New orchestrator' }).click();
     const d = page.getByRole('dialog');
-    await seen(d.getByText('It can never give a permission.'));
+    await seen(d.getByText('Can never give a permission.'));
     await d.getByRole('button', { name: 'All projects' }).click();
-    await d.getByLabel('What do you want done?').fill('say I will look after it.');
+    await d.getByLabel('What should it do?').fill('say I will look after it.');
     await shot('control-5-start');
     await d.getByRole('button', { name: 'Start', exact: true }).click();
     await seen(panel.getByText('I will look after it.', { exact: true }));
     await page.keyboard.press('Escape');
     await seen(project('Orchestrator').getByText('Directs all projects'));
-    return (await agents.getByRole('button', { name: 'Start an orchestrator' }).count()) === 0;
+    return (await agents.getByRole('button', { name: 'New orchestrator' }).count()) === 0;
   });
   await check('what it does is visible: who it directs, and which prompts came from it', async () => {
     const control = (await demo.hub.control(demo.claude.given!.tools!.env.ACC_TICKET!)) as Control;
@@ -286,7 +310,7 @@ try {
     await seen(project('Orchestrator').getByRole('button', { name: 'Open Test the checkout' }));
     control.report({ project: 'shop', headline: 'Everything is ready', status: 'The tests are green.', watch: ['The release waits for you.'] });
     await seen(project('shop').getByText('Everything is ready'));
-    await seen(project('shop').getByText(/^Written by Orchestrator/));
+    await seen(project('shop').getByText(/^By Orchestrator/));
     await card('Test the checkout').click();
     const said = panel.locator('.message.relayed').last();
     await seen(said.getByText('Orchestrator'));
@@ -296,7 +320,7 @@ try {
     await shot('control-6-orchestrator');
   });
   await check('a message to it is one step away, and "everyone" does not include it', async () => {
-    await project('Orchestrator').getByRole('button', { name: 'Write to it' }).click();
+    await project('Orchestrator').getByRole('button', { name: 'Write', exact: true }).click();
     await message.fill('say Working on it');
     await message.press('Enter');
     await seen(project('Orchestrator').getByText('Working on it'));

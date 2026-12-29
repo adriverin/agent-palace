@@ -56,10 +56,10 @@ export function Changes({ session: s, online, onMention }: { session: Session; o
         <button onClick={() => ask((n) => n + 1)}>Refresh</button>
       </div>
       <Problem>{error}</Problem>
-      {!found && !error && <p className="empty">Reading the changes.</p>}
-      {found && !files.length && <p className="empty">Nothing has changed in {s.cwd}.</p>}
+      {!found && !error && <p className="empty">Loading.</p>}
+      {found && !files.length && <p className="empty">No changes in {s.cwd}.</p>}
       {list('Edited by this agent', mine)}
-      {list(mine.length ? 'Also changed in this folder' : 'Changed in this folder', rest, 'By a command the agent ran, by another agent or by you.')}
+      {list(mine.length ? 'Also changed' : 'Changed in this folder', rest, 'By a command, another agent or you.')}
       {found && found.more > 0 && <p className="why">{found.more} more files are not shown.</p>}
     </div>
   );
@@ -84,7 +84,7 @@ function File({ session, scope, file: f, round, first, onMention }: { session: s
           <span className="sums">{f.added === null ? '' : <><span className="add">+{f.added}</span> <span className="del">−{f.removed}</span></>}</span>
         </summary>
         <Problem>{error}</Problem>
-        {!diff && !error && <p className="why">Reading the file.</p>}
+        {!diff && !error && <p className="why">Loading.</p>}
         {diff && <DiffLines diff={diff} path={f.path} onMention={onMention} />}
       </details>
     </li>
@@ -103,13 +103,13 @@ const DiffLines = memo(function DiffLines({ diff, path, onMention }: { diff: Fil
           {(n > 0 || h.where) && <p className="hunk-head">{h.where || '…'}</p>}
           {h.lines.map((l, i) => (
             <div key={i} className={`line ${l.kind}`}>
-              {l.now ? <button tabIndex={-1} title="Mention this line in your prompt" aria-label={`Mention line ${l.now}`} onClick={() => onMention(`${path}:${l.now}`)}>{l.now}</button> : <span className="number">{l.old}</span>}
+              {l.now ? <button tabIndex={-1} title="Mention this line" aria-label={`Mention line ${l.now}`} onClick={() => onMention(`${path}:${l.now}`)}>{l.now}</button> : <span className="number">{l.old}</span>}
               <span className="sign">{signs[l.kind]}</span><code>{l.text}</code>
             </div>
           ))}
         </div>
       ))}
-      {diff.clipped && <p className="why">The rest is too long to show here.</p>}
+      {diff.clipped && <p className="why">The rest is too long to show.</p>}
     </div>
   );
 });

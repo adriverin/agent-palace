@@ -62,7 +62,7 @@ try {
   await check('the window of macOS gives paths, and one can be taken back', async () => {
     window = [path.join(shop, 'notes.txt'), path.join(shop, 'README.md')];
     await panel.getByRole('button', { name: 'Add files', exact: true }).click();
-    await panel.getByRole('button', { name: 'Link files on this Mac…' }).click();
+    await panel.getByRole('button', { name: 'Link files…' }).click();
     await until('both', async () => (await names(panel)).length === 5);
     await panel.getByRole('button', { name: 'Remove README.md' }).click();
     is((await names(panel)).slice(2), ['refund.ts', 'notes.txt']);
@@ -190,7 +190,7 @@ try {
     const phone = await ui.phone('dark'), p = phone.getByRole('complementary');
     await phone.getByRole('button').filter({ hasText: 'Find the refund rounding bug' }).first().click();
     await p.getByRole('button', { name: 'Add files', exact: true }).click();
-    is(await p.getByRole('button', { name: 'Link files on this Mac…' }).count(), 0);
+    is(await p.getByRole('button', { name: 'Link files…' }).count(), 0);
     await shot('files-12-phone-add', phone);
     await p.getByLabel('Files to add').setInputFiles([{ name: 'IMG_1.png', mimeType: 'image/png', buffer: screen }, { name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(3_000_000, 7) }]);
     await until('both to arrive', async () => (await names(p)).length === 2 && (await chips(p).locator('progress').count()) === 0);

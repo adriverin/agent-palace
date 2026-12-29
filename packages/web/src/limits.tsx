@@ -59,7 +59,7 @@ export function Limits() {
   return (
     <section className={`limits ${open ? 'open' : ''}`} aria-label="Limits">
       <h2>
-        <button className="plain-button" aria-expanded={open} title={open ? 'Hide the limits' : 'Show what is left of each plan'} onClick={toggle}>Limits{icons.down}</button>
+        <button className="plain-button" aria-expanded={open} title={open ? 'Hide limits' : 'Show limits'} onClick={toggle}>Limits{icons.down}</button>
         {open && <IconButton label="Check the limits now" disabled={busy} aria-busy={busy} onClick={() => void run(() => connection.call('limits'))}>{icons.again}</IconButton>}
       </h2>
       {open && <><ul>{all.map((a) => <Account key={a.id} of={a} />)}</ul><Problem>{error}</Problem></>}

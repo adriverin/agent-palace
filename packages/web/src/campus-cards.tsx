@@ -102,7 +102,7 @@ function Agent({ item, finger, close, open }: CardProps & { item: Item }) {
       <p className="campus-kind">{[s.directs !== null ? (s.chat ? 'Project conversation' : 'Orchestrator') : '', agentName(s.adapterId), modelName([], s.model)].filter(Boolean).join(' · ')}{s.branch && <span className="branch" title={`Branch ${s.branch}`}>{s.branch}</span>}</p>
       {asks.length > 0 && <ul className="asks">{asks.map((i) => <Entry key={i.key} item={i} bare />)}</ul>}
       {asked && <Fact name="Asked"><Long lines={3}>{asked}</Long></Fact>}
-      {told && <Fact name="Summary" note={`${ago(now - brief.madeAt)}${outdated(s, brief) ? ', and it has moved on' : ''}`}><Long lines={4}>{told}</Long></Fact>}
+      {told && <Fact name="Summary" note={`${ago(now - brief.madeAt)}${outdated(s, brief) ? ', moved on since' : ''}`}><Long lines={4}>{told}</Long></Fact>}
       {steps && <Fact name="Plan" note={`${steps.done} of ${steps.total}`}><StepsBar of={steps} working={working} /><p className="campus-long">{steps.now || 'All steps done'}</p></Fact>}
       {last && last !== asked && !(asks.length && s.question?.text === last) && <Fact name={working ? 'Now' : 'Last'} note={ago(now - s.lastEventAt)}><Long lines={3} className={s.lastTurn?.error === last ? 'failed' : ''}>{last}</Long></Fact>}
     </Card>
@@ -119,11 +119,11 @@ function PlannedAgent({ planned: p, finger, close, open }: CardProps & { planned
       title={<div className="row"><Code>{shortName(p, state)}</Code><Name value={p.name} what="the agent" onSave={(name) => connection.call('replan', { key: p.key, name })} /></div>}
       state={<span className={`status ${at.kind}`} title={at.why}><span>{inWords(at)}</span></span>}
       foot={<>
-        <button className="primary" disabled={busy || p.state === 'starting'} title={p.imported ? 'Opens it, so that you can read its prompt before you send it' : 'Sends its prompt'} onClick={go}>{icons.play}{p.state === 'starting' ? 'Starting' : start}{p.imported && '…'}</button>
+        <button className="primary" disabled={busy || p.state === 'starting'} title={p.imported ? 'Read its prompt first' : 'Sends its prompt'} onClick={go}>{icons.play}{p.state === 'starting' ? 'Starting' : start}{p.imported && '…'}</button>
         <button onClick={() => { close(); open(p.key); }}>{icons.aside}Open</button>
       </>}>
       <p className="campus-kind">{[agentName(p.adapterId), modelName([], p.model), waits && p.state !== 'starting' ? `Starts ${plannedRule(p, state.links, state)}` : '', p.imported ? 'Imported' : ''].filter(Boolean).join(' · ')}</p>
-      {p.prompt ? <Fact name="Will be asked"><Long lines={6}>{p.prompt}</Long></Fact> : <p className="why">It has no prompt yet. Open it to write one.</p>}
+      {p.prompt ? <Fact name="Prompt"><Long lines={6}>{p.prompt}</Long></Fact> : <p className="why">No prompt yet.</p>}
     </Card>
   );
 }
@@ -132,7 +132,7 @@ function PlannedAgent({ planned: p, finger, close, open }: CardProps & { planned
 export function Summary({ of, brief, about, whole = false }: { of: { project: string; task?: string }; brief: Brief<ProjectBrief> | null | undefined; /** Open agents that it is about. */ about: Session[]; whole?: boolean }) {
   const now = useNow(), moved = brief ? about.filter((s) => outdated(s, brief)).length : 0;
   return (
-    <Fact name="Summary" note={brief ? `by ${brief.by}, ${ago(now - brief.madeAt)}${moved ? `. ${moved} ${moved === 1 ? 'agent has' : 'agents have'} moved on since` : ''}` : ''}>
+    <Fact name="Summary" note={brief ? `by ${brief.by}, ${ago(now - brief.madeAt)}${moved ? `. ${moved} moved on since` : ''}` : ''}>
       {brief ? <><p className="campus-long"><strong>{brief.body.headline}</strong></p>{brief.body.status && <Long lines={whole ? 7 : 4}>{brief.body.status}</Long>}{whole && <Ahead of={brief.body} />}{whole && brief.body.story && <details><summary>How it got here</summary>{brief.body.story.map((p, n) => <p key={n}>{p}</p>)}</details>}</> : <p className="why">Not written yet.</p>}
       <Summarise of={of} again={!!brief} />
     </Fact>
@@ -162,17 +162,17 @@ function Building({ b, frame: { scene, members }, finger, close, open, look, add
       title={<div className="row"><Code>{b.prefix}</Code>{task ? <Name value={task.name} what="the task" onSave={(to) => renameTask(task.project, task.name, to, b)} /> : <span className="campus-name"><strong>{sign}</strong></span>}</div>}
       state={<div className="row"><small>{[town ? scene.places.get(town.id)?.name ?? projectOf(town) : 'All projects', task && sign !== task.name ? `“${sign}” on its sign` : ''].filter(Boolean).join(' · ')}</small>{work && work.total > 0 && <TaskProgress {...work} />}</div>}
       foot={<>
-        <button onClick={then(() => addAgent(b.id))}>{icons.addAgent}{directs ? 'Start an orchestrator' : 'New agent'}</button>
+        <button onClick={then(() => addAgent(b.id))}>{icons.addAgent}{directs ? 'New orchestrator' : 'New agent'}</button>
         {marks.was ? <button data-stay={marks.fresh ? '' : undefined} disabled={marks.busy} onClick={marks.undo}>Undo</button>
           : canFinish && <button disabled={marks.busy} title="Marks its agents as done" onClick={() => marks.done(on)}>{icons.check}Mark as done</button>}
         <button onClick={then(() => look(b.id, !!task))}>{task ? <>{icons.past}History</> : <>{icons.info}About</>}</button>
       </>}>
-      {all.length ? <Tally counts={view?.counts ?? {}} /> : <p className="why">{marks.was ? 'Everybody in it is done.' : 'Nobody is here yet.'}</p>}
+      {all.length ? <Tally counts={view?.counts ?? {}} /> : <p className="why">{marks.was ? 'All done.' : 'No agents yet.'}</p>}
       <Waiting all={all} open={(key) => { close(); open(key); }} />
       {task?.about && !brief && <Fact name="Description"><Long lines={3}>{task.about}</Long></Fact>}
       {task && <Summary of={{ project: task.project, task: task.name }} brief={brief} about={on} />}
       {task?.about && brief && <Fact name="Description"><Long lines={2}>{task.about}</Long></Fact>}
-      {directs && <p className="why">Orchestrators {town ? 'of this project' : 'for all projects'} sit here, and whoever answers the message bar about {town ? 'it' : 'them'}.</p>}
+      {directs && <p className="why">Orchestrators and the project conversation sit here.</p>}
     </Card>
   );
 }
@@ -189,7 +189,7 @@ function Town({ town, frame: { scene, members }, finger, close, open, look, ente
         <button onClick={then(() => acts.launch({ project: town.project }))}>{icons.addAgent}New agent</button>
         <IconButton label={`Summary and history of ${sign}`} onClick={then(() => look(town.id, true))}>{icons.past}</IconButton>
       </>}>
-      {all.length ? <Tally counts={view?.counts ?? {}} /> : <p className="why">Nobody is there yet.</p>}
+      {all.length ? <Tally counts={view?.counts ?? {}} /> : <p className="why">No agents yet.</p>}
       <Waiting all={all} open={(key) => { close(); open(key); }} />
       {town.project && <Summary of={{ project: town.project }} brief={projectBrief(town.project, state.briefs)} about={all.flatMap((a) => state.sessions.get(a.key)?.session ?? [])} />}
     </Card>

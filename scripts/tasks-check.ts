@@ -49,7 +49,7 @@ try {
     await show();
     await newAgent.click();
     all.push(await proposed());
-    await agents.getByRole('button', { name: 'Add an agent to payments-api' }).click();
+    await agents.getByRole('button', { name: 'New agent in payments-api' }).click();
     all.push(await proposed());
     await card('Release the shop').click();
     await show();
@@ -65,7 +65,7 @@ try {
   await check('tasks: pointing at the name shows its summary, or offers to write one; a press keeps it open', async () => {
     const name = head('Refund total is off by a cent').getByRole('button', { name: 'Refund total is off by a cent', exact: true }), story = page.getByRole('dialog', { name: 'About the task Refund total is off by a cent' });
     await name.hover();
-    await seen(story.getByText('It has no summary yet.'));
+    await seen(story.getByText('No summary yet.'));
     await story.getByRole('button', { name: 'Summarise' }).click();
     await seen(story.getByText('Refund total is off by a cent is under way'));
     await seen(story.getByText(/agents? are on Refund total/));
@@ -116,7 +116,7 @@ try {
     await dialog.getByRole('button', { name: 'Save' }).click();
     await gone(dialog);
     await shot('tasks-1-undescribed');
-    await made.getByRole('button', { name: 'Describe this task' }).click();
+    await made.getByRole('button', { name: 'Add description' }).click();
     await dialog.getByLabel('Description').fill(about);
     await dialog.getByRole('button', { name: 'Save' }).click();
     await gone(dialog);
@@ -149,7 +149,7 @@ try {
     if (await agents.getByRole('button', { name: 'Plan what comes after General' }).count()) throw new Error('something could wait for itself');
     if (!(await within('General')).includes('Find the refund rounding bug')) throw new Error(await within('General'));
     await head('General').getByRole('button', { name: 'Edit the task General' }).click();
-    await seen(dialog.getByText('so this one always stays', { exact: false }));
+    await seen(dialog.getByText('so it cannot be removed', { exact: false }));
     if (await dialog.getByRole('button', { name: 'Remove task' }).count()) throw new Error('it could be removed');
     await page.waitForTimeout(350);
     await shot('tasks-3-general');
@@ -236,7 +236,7 @@ try {
   });
   await check('tasks: when it is done it leaves the canvas with its agents; removing one keeps them', async () => {
     await agents.getByRole('button', { name: 'Edit the task Write the release notes' }).click();
-    await seen(dialog.getByText('Run the full test suite still at work.', { exact: false }));
+    await seen(dialog.getByText('Still at work: Run the full test suite.', { exact: false }));
     await dialog.getByRole('button', { name: 'Mark as done' }).click();
     await gone(dialog);
     await page.waitForTimeout(200);

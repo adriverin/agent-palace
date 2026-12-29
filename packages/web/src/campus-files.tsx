@@ -11,9 +11,9 @@ import { agentName } from './model.ts';
 import { FolderInput } from './new-project.tsx';
 
 const levels: [CampusLevel, string, string][] = [
-  ['blueprint', 'Blueprint', 'The places, the tasks, and which kind of agent works where.'],
-  ['template', 'Template', 'Also prompts, models, names of tools, and what comes after what.'],
-  ['snapshot', 'Snapshot', 'Also how far everything is, summaries, and the conversations that are still there.'],
+  ['blueprint', 'Blueprint', 'Places, tasks and kinds of agents.'],
+  ['template', 'Template', 'Also prompts, models, tools and the order of agents.'],
+  ['snapshot', 'Snapshot', 'Also progress, summaries and conversations.'],
 ];
 const some = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const Notes = ({ lines }: { lines: string[] }) => (lines.length ? <ul className="campus-notes">{lines.map((s, i) => <li key={i}>{s}</li>)}</ul> : null);
@@ -36,30 +36,30 @@ export function Export({ towns }: { /** All that are on the campus. */ towns: To
     } catch (e) { if ((e as Error).name !== 'AbortError') throw e; }
   });
   return <>
-    <p className="why">A file with your campus, to keep in Git, to share, or to start another one from. Accounts and settings are never in it. What looks like a folder, a password or your name is masked, but no filter finds everything, so read the file before you share it.</p>
+    <p className="why">Accounts and settings are never in the file. Folders, passwords and your name are masked, but no filter finds everything: read the file before you share it.</p>
     <fieldset disabled={busy} className="campus-export" onChange={() => { set(undefined); say(''); }}>
-      <legend>What is in it</legend>
+      <legend>Contents</legend>
       {levels.map(([key, name, about]) => <label key={key} className="option"><input type="radio" name="level" checked={level === key} onChange={() => pick(key)} /><span>{name}<small>{about}</small></span></label>)}
       <label>Projects<select value={project} onChange={(e) => choose(e.target.value)}>
         <option value="">All projects</option>
         {towns.filter((t) => t.project).map((t) => <option key={t.id}>{t.project}</option>)}
       </select></label>
-      <label className="option"><input type="checkbox" checked={names} onChange={(e) => keep(e.target.checked)} /><span>With the names of the agents<small>The name of an agent is often the beginning of its prompt, so it can say more than you want.</small></span></label>
+      <label className="option"><input type="checkbox" checked={names} onChange={(e) => keep(e.target.checked)} /><span>Names of agents<small>Often the beginning of a prompt, so they can say more than you want.</small></span></label>
     </fieldset>
     {!made ? <div className="buttons end"><button className="primary" disabled={busy} onClick={() => void run(async () => {
       set(await connection.call('campus_export', { level, keepNames: names, ...(project ? { projects: [project] } : {}) }));
-    })}>{busy ? 'Making the file' : 'Make the file'}</button></div> : <>
+    })}>{busy ? 'Creating' : 'Create file'}</button></div> : <>
       <p><strong>{some(made.file.projects.length, 'project')}, {some(made.file.agents.length, 'agent')}</strong></p>
       {made.left.length > 0 && <div><strong>Left out or masked</strong><Notes lines={made.left} /></div>}
       <details open={!picker}><summary>Read the file</summary><textarea aria-label="The file" readOnly rows={8} value={text} onFocus={(e) => e.target.select()} /></details>
-      <p>{made.file.level === 'blueprint' ? <><strong>Has only names, signs and descriptions of tasks.</strong> Look through them before you give it to somebody.</>
-        : <><strong>Read it before you give it to somebody.</strong> It has prompts{made.file.level === 'snapshot' && ', summaries and conversations'} in it. Only what looks like a password, a key, an address or a folder was masked. The name of a customer, or a password within a sentence, can still be there.</>}</p>
+      <p>{made.file.level === 'blueprint' ? <><strong>Only names, signs and task descriptions.</strong> Check them before you share it.</>
+        : <><strong>Read it before you share it.</strong> It has prompts{made.file.level === 'snapshot' && ', summaries and conversations'} in it. Passwords, keys, addresses and folders were masked where they were found. A customer’s name, or a password within a sentence, can still be there.</>}</p>
       <div className="buttons end">
         {done && <span className="why" role="status">{done}</span>}
         <button disabled={busy} onClick={() => void run(async () => { await navigator.clipboard.writeText(text); say('Copied.'); })}>Copy</button>
         {picker && <button disabled={busy} className="primary" onClick={save}>Save as…</button>}
       </div>
-      {!picker && <p className="why">This browser cannot save it by itself. Copy it into a file that ends in .json, or do this in Chrome.</p>}
+      {!picker && <p className="why">This browser cannot save files. Copy it into a .json file, or use Chrome.</p>}
     </>}
     <Problem>{error}</Problem>
   </>;
@@ -77,16 +77,16 @@ export function Import({ close }: { close: () => void }) {
     void run(async () => {
       let file: unknown;
       try { file = JSON.parse(await from.text()); } catch { throw new Error('This is not a campus file: it is not JSON.'); }
-      if (new TextEncoder().encode(JSON.stringify(file)).length > largest) throw new Error('This file is too large. A campus file has 4 MB at most.');
+      if (new TextEncoder().encode(JSON.stringify(file)).length > largest) throw new Error('This file is too large (4 MB at most).');
       set({ name: from.name, file, report: await connection.call('campus_check', { file }) });
     });
   };
   const wrong = checked?.report.problems ?? [];
   return <>
-    <p className="why">Adds the towns, tasks and agents of a campus file to yours. The agents arrive as cards that have not started, and only you can start them.</p>
+    <p className="why">Adds its projects, tasks and agents to yours. No agent starts until you start it.</p>
     <div className="row">
-      <button type="button" disabled={busy} onClick={() => input.current?.click()}>{icons.folder}{checked ? 'Choose another file' : 'Choose a file'}</button>
-      <span className="why" role="status">{busy ? 'Looking through it' : checked?.name}</span>
+      <button type="button" disabled={busy} onClick={() => input.current?.click()}>{icons.folder}Choose file</button>
+      <span className="why" role="status">{busy ? 'Checking' : checked?.name}</span>
       <input ref={input} className="hidden" tabIndex={-1} type="file" aria-label="Campus file" accept=".json,application/json" onChange={(e) => { check(e.target.files?.[0]); e.target.value = ''; }} />
     </div>
     <Problem>{error || wrong.join('\n')}</Problem>
@@ -108,7 +108,7 @@ function Preview({ file, report, close }: Checked & { close: () => void }) {
     set(await connection.call('campus_import', { file, map }));
   });
   if (result) return (
-    <div className="row">{icons.check}<p role="status">{result.projects.join(', ')} {result.projects.length === 1 ? 'is' : 'are'} here now, with {some(result.planned, 'card')} to start when you want. Nothing has started.</p>
+    <div className="row">{icons.check}<p role="status">{result.projects.join(', ')} imported, with {some(result.planned, 'card')}. Nothing has started.</p>
       {result.projects[0] !== undefined && <button className="primary" onClick={() => { close(); go(result.projects[0]!); }}>Go there</button>}</div>
   );
   return (
@@ -121,21 +121,21 @@ function Preview({ file, report, close }: Checked & { close: () => void }) {
           <fieldset key={p.from} className="campus-mapping" disabled={busy}>
             <label className="option"><input type="checkbox" checked={p.take} onChange={(e) => change({ take: e.target.checked })} /><span>{p.from}<small>{some(about.tasks, 'task')}, {some(about.agents, 'agent')}</small></span></label>
             {p.take && <>
-              <label>Name here<input type="text" required value={p.name} onChange={(e) => change({ name: e.target.value })} />{about.taken && <small>You have a project called “{p.from}” already, so this one needs another name.</small>}</label>
-              <div className="folder-field"><label htmlFor={`${id}-${i}`}>Folder here</label><FolderInput id={`${id}-${i}`} value={p.folder} onChange={(folder) => change({ folder })} /></div>
+              <label>Name<input type="text" required value={p.name} onChange={(e) => change({ name: e.target.value })} />{about.taken && <small>“{p.from}” exists already, so this needs another name.</small>}</label>
+              <div className="folder-field"><label htmlFor={`${id}-${i}`}>Folder</label><FolderInput id={`${id}-${i}`} value={p.folder} onChange={(folder) => change({ folder })} /></div>
             </>}
           </fieldset>
         );
       })}
       {report.agents.map((a) => (
-        <label key={a.id}>Who works as “{a.id}” ({some(a.count, 'agent')})
+        <label key={a.id}>Agent for “{a.id}” ({some(a.count, 'agent')})
           <select required disabled={busy} value={agents[a.id]} onChange={(e) => setAgents({ ...agents, [a.id]: e.target.value })}>
-            <option value="">Choose one of yours</option>{adapters.map((x) => <option key={x.id} value={x.id}>{agentName(x.id)}</option>)}
+            <option value="">Choose…</option>{adapters.map((x) => <option key={x.id} value={x.id}>{agentName(x.id)}</option>)}
           </select>
         </label>
       ))}
-      {report.models.map((m) => <ModelField key={m.id} label={`Model in place of “${m.id}”`} agent={agents[m.agent] ?? ''} value={models[m.id] ?? ''} onChange={(to) => setModels({ ...models, [m.id]: to })} />)}
-      <p className="why">Read the prompts before you start one. Someone else may have written them.</p>
+      {report.models.map((m) => <ModelField key={m.id} label={`Model for “${m.id}”`} agent={agents[m.agent] ?? ''} value={models[m.id] ?? ''} onChange={(to) => setModels({ ...models, [m.id]: to })} />)}
+      <p className="why">Read each prompt before you start it. Someone else may have written it.</p>
       <Problem>{error}</Problem>
       <div className="buttons end"><button className="primary" disabled={busy || !taken.length}>{busy ? 'Importing' : 'Import'}</button></div>
     </form>

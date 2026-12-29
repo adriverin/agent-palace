@@ -53,8 +53,8 @@ export function Conversation({ session, online }: { session: Session; online: bo
   return (
     <div className="conversation" ref={box} tabIndex={0} role="log" aria-label="Messages" onScroll={(e) => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 40; }}>
       <Problem>{error}</Problem>
-      {more && <button className="link" onClick={() => { atEnd.current = false; more(); }}>Show earlier messages</button>}
-      {!items && !error && <p className="empty">Loading the conversation.</p>}
+      {more && <button className="link" onClick={() => { atEnd.current = false; more(); }}>Earlier messages</button>}
+      {!items && !error && <p className="empty">Loading.</p>}
       {items?.length === 0 && <p className="empty">No messages yet.</p>}
       <Over value={!atWork(session)}>{items && inRuns(items).map((r) => (r.length > 4 ? <Run key={r[0]!.id} of={session.key} items={r} /> : r.map((i) => <Entry key={i.id} of={session.key} item={i} />)))}</Over>
     </div>
@@ -78,7 +78,7 @@ function Run({ of, items }: { of: string; items: HistoryItem[] }) {
   return (
     <div className="run">
       <details>
-        <summary>{items.length} steps{failed > 0 && <span className="end failed">{failed} did not work</span>}{last.status !== 'started' && <span className="last">{plainStep(last.text)}</span>}</summary>
+        <summary>{items.length} steps{failed > 0 && <span className="end failed">{failed} failed</span>}{last.status !== 'started' && <span className="last">{plainStep(last.text)}</span>}</summary>
         {items.map((i) => <Tool key={i.id} of={of} item={i} />)}
       </details>
       {last.status === 'started' && <Tool of={of} item={last} />}
@@ -89,14 +89,14 @@ function Run({ of, items }: { of: string; items: HistoryItem[] }) {
 const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 const Entry = memo(function Entry({ of, item: i }: { of: string; item: HistoryItem }) {
-  if (i.cut) return <p className="cut" title={i.at ? new Date(i.at).toLocaleString() : undefined}><strong>Context cleared</strong> The agent has forgotten what is above.</p>;
+  if (i.cut) return <p className="cut" title={i.at ? new Date(i.at).toLocaleString() : undefined}><strong>Context cleared</strong> The agent forgot the above.</p>;
   if (i.role === 'tool') return <Tool of={of} item={i} />;
   const { by, text: whole } = i.role === 'user' ? readSigned(i.text) : { by: undefined, text: i.text }, { text: asked, passed } = i.role === 'user' ? readPassed(whole) : { text: whole, passed: [] };
   const { text, files } = i.role === 'user' ? readFiles(asked) : { text: asked, files: [] }, seen = i.images ? files.filter((f) => f.seen) : [], rest = files.filter((f) => !seen.includes(f));
   return (
     <article className={`message ${i.role} ${by ? 'relayed' : ''}`}>
       <h4 className={by ? 'by' : 'hidden'}>{by ?? (i.role === 'user' ? 'You' : 'Agent')}</h4>
-      {i.role === 'user' ? <>{(text.trim() || !files.length) && <p className="plain">{text}</p>}{!!i.images && <Pictures of={of} item={i.id} count={i.images} names={seen.map((f) => fileName(f.path))} />}{rest.length > 0 && <ul className="files given" aria-label="Files">{rest.map((f) => <li key={f.path} title={f.path}><span className="kind">{icons.file}</span><span className="about"><span className="name">{fileName(f.path)}</span></span></li>)}</ul>}{passed.map((p, n) => <details key={n} className="passed"><summary>{p.told ? `What it was told of the conversation with ${p.from.split(', ').map(agentName).join(' and ')}` : `Passed on from ${p.from}`}</summary><p className="plain">{p.text}</p></details>)}</> : (
+      {i.role === 'user' ? <>{(text.trim() || !files.length) && <p className="plain">{text}</p>}{!!i.images && <Pictures of={of} item={i.id} count={i.images} names={seen.map((f) => fileName(f.path))} />}{rest.length > 0 && <ul className="files given" aria-label="Files">{rest.map((f) => <li key={f.path} title={f.path}><span className="kind">{icons.file}</span><span className="about"><span className="name">{fileName(f.path)}</span></span></li>)}</ul>}{passed.map((p, n) => <details key={n} className="passed"><summary>{p.told ? `Conversation passed on from ${p.from.split(', ').map(agentName).join(' and ')}` : `Passed on from ${p.from}`}</summary><p className="plain">{p.text}</p></details>)}</> : (
         <Markdown remarkPlugins={[remarkGfm]} components={{
           a: ({ href, children }) => (/^https?:/.test(href ?? '') ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <span className="path" title={href}>{children}</span>),
           img: ({ alt, src }) => <span className="path">[image: {alt || String(src)}]</span>,

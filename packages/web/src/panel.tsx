@@ -40,7 +40,7 @@ export function Panel({ item, tab, onTab, onClose, children }: { item: Item; tab
             <span className="state"><Code>{code}</Code><StatusLine session={s} /></span>
           </span>
           {running && can.interrupt.ok && <button className="act" title="Interrupt" disabled={busy} onClick={call('interrupt')}>{icons.stop}<span>Interrupt</span></button>}
-          {!s.attached && s.connection === 'live' && can.attach.ok && !can.attach.confirm && <button disabled={busy} onClick={call('attach')} title="See messages and permission requests here as they happen">Join</button>}
+          {!s.attached && s.connection === 'live' && can.attach.ok && !can.attach.confirm && <button disabled={busy} onClick={call('attach')} title="Follow it live here">Join</button>}
           {s.taskState === 'done'
             ? <button disabled={busy} onClick={call('edit', { taskState: 'active' })}>Reopen</button>
             : <button className="act" title="Mark as done" disabled={busy} onClick={call('edit', { taskState: 'done' })}>{icons.check}<span>Mark as done</span></button>}
@@ -141,7 +141,7 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
                 {/* An agent of another kind begins with its usual model. */}
                 <EnginePicker near session={s} agents={[s.adapterId, ...others.map((o) => o.id)]} value={engine} fixed={c.mode === 'off' || c.mode === 'wait'} disabled={busy} onChoose={(e) => setWanted(e.agent === engine.agent ? e : { agent: e.agent, model: '', effort: '' })} />
                 <span className="spring" />
-                {clearable(s) && <IconButton label="Clear context" title="Clear context: the same agent, but it forgets the conversation" disabled={busy || !online} onClick={() => setClearing(true)}>{icons.erase}</IconButton>}
+                {clearable(s) && <IconButton label="Clear context" title="Clear context: the agent forgets the conversation" disabled={busy || !online} onClick={() => setClearing(true)}>{icons.erase}</IconButton>}
               </>} />
           </div>
         </>

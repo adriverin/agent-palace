@@ -44,10 +44,10 @@ export function Talk({ project, item, asked, agent, onAsk, onClose }: {
   });
   if (!s) return (
     <section className="talk" aria-label={`About ${title}`}>
-      {head(<Bubble size={32} />, <span className="why">{asked ? `Starting ${agentName(agent)}` : `About ${project ? 'the project' : 'your projects'} as a whole`}</span>, null)}
+      {head(<Bubble size={32} />, <span className="why">{asked ? `Starting ${agentName(agent)}` : 'Project conversation'}</span>, null)}
       {asked ? <div className="conversation"><article className="message user"><p className="plain">{asked}</p></article></div> : (
         <div className="starters">
-          <p>Ask what your agents are doing, or what they found. It reads their summaries, and their conversations if it has to. It can also plan tasks, write files, and commit and push, but it does not direct agents.</p>
+          <p>It reads what your agents did. It can also plan tasks, write files, commit and push.</p>
           <ul>{starters(project).map((q) => <li key={q}><button type="button" onClick={() => onAsk(q)}>{q}</button></li>)}</ul>
         </div>
       )}
@@ -59,7 +59,7 @@ export function Talk({ project, item, asked, agent, onAsk, onClose }: {
         <>
           {running && item.can.interrupt.ok && <IconButton label="Interrupt" disabled={busy} onClick={() => void run(() => connection.call('interrupt', { key: s.key }))}>{icons.stop}</IconButton>}
           <IconButton label="New conversation" disabled={busy || running} onClick={() => void renew()}>{icons.plus}</IconButton>
-          <IconButton label="Open at the side" title="Open at the side, with changes and details" onClick={() => open(s.key, 'conversation', true)}>{icons.aside}</IconButton>
+          <IconButton label="Open at the side" title="Open at the side" onClick={() => open(s.key, 'conversation', true)}>{icons.aside}</IconButton>
         </>
       ))}
       <Problem>{error}</Problem>

@@ -52,7 +52,7 @@ const Into = () => <Handle type="target" position={Position.Left} className="lin
 /** Press it, or drag it to what comes next. */
 function From({ of, project, task, name }: { of: string; project: string; task?: string; name: string }) {
   const { launch } = useActs(), plan = () => launch({ project, ...(task ? { task } : {}), after: [of] });
-  return <Handle type="source" position={Position.Right} className="link-from" title="Drag to what comes next, or press to plan it" role="button" tabIndex={0} aria-label={`What comes after ${name}`} onClick={plan} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); plan(); } }}>{icons.plus}</Handle>;
+  return <Handle type="source" position={Position.Right} className="link-from" title="Plan what comes next (drag or press)" role="button" tabIndex={0} aria-label={`What comes after ${name}`} onClick={plan} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); plan(); } }}>{icons.plus}</Handle>;
 }
 const edgeTypes = { link: LinkLine };
 
@@ -61,7 +61,7 @@ function Room({ project, task, about }: { project: string; task: string; about: 
   const { task: edit } = useActs(), of = { project: storedProject(project), name: task };
   return (
     <div className="room">
-      <button className={`about nodrag ${about ? '' : 'none'}`} title={about ? 'Change it' : undefined} onClick={() => edit(of)}>{about ? <span>{about}</span> : 'Describe this task'}</button>
+      <button className={`about nodrag ${about ? '' : 'none'}`} title={about ? 'Edit' : undefined} onClick={() => edit(of)}>{about ? <span>{about}</span> : 'Add description'}</button>
       <footer><AddAgent project={project} name={task} /></footer>
     </div>
   );

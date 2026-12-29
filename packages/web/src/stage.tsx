@@ -24,8 +24,8 @@ function Fresh({ project }: { project: string }) {
     <>
       <h2 className="hero">Nothing open here</h2>
       {folder && <p className="at-folder">{icons.folder}{folder}</p>}
-      <div className="buttons"><button className="primary" onClick={() => launch({ project: name })}>{icons.addAgent}Start an agent</button><button onClick={() => task({ project: name })}>{icons.plus}New task</button></div>
-      {added && <p><button className="link" disabled={busy} onClick={() => void run(async () => { await connection.call('remove_project', { name }); go(null); })} title="Its folder is not touched">Take this project off the list</button></p>}
+      <div className="buttons"><button className="primary" onClick={() => launch({ project: name })}>{icons.addAgent}New agent</button><button onClick={() => task({ project: name })}>{icons.plus}New task</button></div>
+      {added && <p><button className="link" disabled={busy} onClick={() => void run(async () => { await connection.call('remove_project', { name }); go(null); })} title="Its folder is not touched">Remove from list</button></p>}
       <Problem>{error}</Problem>
     </>
   );
@@ -83,7 +83,7 @@ export function Stage({ project, view, onView, selected, covered, bar, kept }: {
         <label className="find" title="Search">{icons.search}<input type="search" placeholder="Search" aria-label={kanban ? 'Search tasks' : 'Search agents and tasks'} value={query} onChange={(e) => show({ query: e.target.value })} /></label>
       </div>
       {project !== null && <div className="bar-tools">
-        {supportsGuides && <IconButton label="Instructions for agents" title="CLAUDE.md and AGENTS.md: what the agents of this project are told" onClick={() => guides(storedProject(project))}>{icons.guide}</IconButton>}
+        {supportsGuides && <IconButton label="Instructions for agents" title="Instructions for agents (CLAUDE.md, AGENTS.md)" onClick={() => guides(storedProject(project))}>{icons.guide}</IconButton>}
         {open.length > 1 && <WriteToAll name={project} />}
         <button className="new-task" title="New task" onClick={() => task({ project: storedProject(project), onCreated: (name) => { show({ filter: 'open', query: '' }); setCreated(name); } })}>{icons.plus}<span>New task</span></button>
         {onView && <div className="segments" role="group" aria-label="View">{views.filter(([v]) => v !== 'kanban' || startsSubtasks).map(([v, label]) => <button key={v} aria-label={label} title={label} aria-pressed={view === v} onClick={() => onView(v)}>{icons[v]}</button>)}</div>}
@@ -96,10 +96,10 @@ export function Stage({ project, view, onView, selected, covered, bar, kept }: {
       {bar === undefined ? <>{story}{tools}</> : bar && createPortal(tools, bar)}
       {adapters.filter((a) => !a.health.ok).map((a) => <p key={a.id} className="problem">{agentName(a.id)}: {a.health.note}</p>)}
       {empty && (
-        <div className="nothing">{query ? <p>No matches found.</p> : filter !== 'open' ? <p>{filter === 'done' ? 'No agent is marked as done yet.' : 'No agent is in this state.'}</p>
-          : kanban ? <><h2 className="hero">No tasks yet</h2><p>Create a task, then add agents to it that start now, after others or later.</p></>
+        <div className="nothing">{query ? <p>Nothing found.</p> : filter !== 'open' ? <p>{filter === 'done' ? 'Nothing done yet.' : 'No agents here.'}</p>
+          : kanban ? <><h2 className="hero">No tasks yet</h2><p>Create a task, then add agents to it.</p></>
           : project !== null ? <Fresh project={project} />
-          : <><h2 className="hero">No agents yet</h2><p>Start one with “New agent”, or open Claude Code or Codex in a terminal and it appears here.</p>{supportsProjects && <div className="buttons"><button onClick={() => add()}>{icons.plus}New project</button></div>}</>}</div>
+          : <><h2 className="hero">No agents yet</h2><p>Start one with “New agent”, or in a terminal with Claude Code or Codex.</p>{supportsProjects && <div className="buttons"><button onClick={() => add()}>{icons.plus}New project</button></div>}</>}</div>
       )}
       {!empty && (project === null ? <Overview taskProjects={overviewTasks} query={query} items={items} plans={plans} plain={plain} selected={selected} />
         : canvas ? <Canvas key={project} project={project} groups={groups} leads={leads} complete={plain} selected={selected} covered={covered} />

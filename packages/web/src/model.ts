@@ -316,7 +316,7 @@ export const goOn = 'Go on where this stopped.';
 export function handing(s: Session, to: Successor): { ok: boolean; note: string } {
   if (!s.attached && atWork(s)) return { ok: false, note: 'It is at work in another program. Stop it there first.' };
   return { ok: true, note: [
-    to.whole ? 'It gets the whole conversation.' : 'It is told what was said and done so far, as text. Long conversations are shortened.',
+    to.whole ? 'It gets the whole conversation.' : 'It gets the conversation as text, shortened if it is long.',
     s.attached && atWork(s) ? 'What runs now is interrupted.' : '',
     s.approvals === 'user' && !to.canAsk ? 'Its own settings decide when it asks you.' : '',
   ].filter(Boolean).join(' ') };

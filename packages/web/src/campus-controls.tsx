@@ -42,8 +42,8 @@ function Search({ frame, here, needs, go, open, close }: { frame: Frame; /** The
   useEffect(() => { list.current?.children[index]?.scrollIntoView({ block: 'nearest' }); }, [index, query]);
   const choose = ({ target, away }: Result, walk: boolean) => (away ? open(target) : go(target, { walk }));
   return (
-    <Dialog title={needs ? 'Waiting for you' : 'Search campus'} onClose={close}>
-      <input ref={field} type="search" role="combobox" aria-expanded="true" aria-label="Find a project, task or agent" placeholder="Name, code, project, model or state" value={query} spellCheck={false} autoComplete="off"
+    <Dialog title={needs ? 'Waits for you' : 'Search campus'} onClose={close}>
+      <input ref={field} type="search" role="combobox" aria-expanded="true" aria-label="Find a project, task or agent" placeholder="Name, code, model or state" value={query} spellCheck={false} autoComplete="off"
         aria-controls="destinations" {...(current ? { 'aria-activedescendant': `destination-${index}` } : {})}
         onChange={(e) => { setQuery(e.target.value); setAt(0); }}
         onKeyDown={(e) => {
@@ -51,13 +51,13 @@ function Search({ frame, here, needs, go, open, close }: { frame: Frame; /** The
           if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); if (e.metaKey) open(current.target); else choose(current, e.shiftKey); }
           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setAt((index + (e.key === 'ArrowUp' ? -1 : 1) + shown.length) % shown.length); }
         }} />
-      <p className="row why"><span role="status">{found.length ? `${found.length} found` : needs && !query ? 'Nobody waits for you.' : 'Nothing is called that.'}</span><span className="spring" /><span><kbd>↵</kbd> Jump there</span><span><kbd>⇧↵</kbd> Walk</span><span><kbd>⌘↵</kbd> Open</span></p>
+      <p className="row why"><span role="status">{found.length ? `${found.length} found` : needs && !query ? 'Nothing waits for you.' : 'Nothing found.'}</span><span className="spring" /><span><kbd>↵</kbd> Jump</span><span><kbd>⇧↵</kbd> Walk</span><span><kbd>⌘↵</kbd> Open</span></p>
       <ul ref={list} className="destinations" id="destinations">
         {shown.map((r, i) => {
           const { target, name, who, path, away } = r;
           return (
             <li key={who?.key ?? ('id' in target ? target.id : '')} id={`destination-${i}`} aria-current={i === index}>
-              <button onClick={(e) => choose(r, e.shiftKey)} title={away ? 'Open' : 'Jump there'}>
+              <button onClick={(e) => choose(r, e.shiftKey)} title={away ? 'Open' : 'Jump'}>
                 {who ? <Sign tone={kindFor(who)} size={18} /> : target.kind === 'building' ? icons.frame : icons.map}
                 <span><strong>{name}</strong><small>{path}</small>
                   {who && <small className={`status ${kindFor(who)}`}>{details(who)}</small>}
@@ -70,7 +70,7 @@ function Search({ frame, here, needs, go, open, close }: { frame: Frame; /** The
           );
         })}
       </ul>
-      {found.length > most && <p className="why">And {found.length - most} more. Type to narrow it down.</p>}
+      {found.length > most && <p className="why">And {found.length - most} more.</p>}
     </Dialog>
   );
 }
@@ -181,8 +181,8 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
   const who = near?.kind === 'agent' ? scene.agents.get(near.key) : undefined, about = here?.id ?? world.place;
   const town = config.towns.find((t) => t.id === world.place), sign = here ? names(here.id) || here.name : town ? names(town.id) : 'all projects';
   const directs = here && here.kind !== 'task' && (onMap || !!town?.project);
-  const add = here ? { label: directs ? 'Start an orchestrator' : 'Add an agent', icon: icons.addAgent, run: () => addAgent(here.id) }
-    : town ? { label: 'Add a task', icon: icons.plus, run: () => addTask(town.project) } : { label: 'Add a project', icon: icons.plus, run: () => acts.project() };
+  const add = here ? { label: directs ? 'New orchestrator' : 'New agent', icon: icons.addAgent, run: () => addAgent(here.id) }
+    : town ? { label: 'New task', icon: icons.plus, run: () => addTask(town.project) } : { label: 'New project', icon: icons.plus, run: () => acts.project() };
   /** Pointing at a name on the page shows the same card as in the picture. */
   const tells = (target: Aim) => ({
     onPointerEnter: (e: PointerEvent<HTMLElement>) => {
@@ -197,14 +197,14 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
     if (who) return { says: `${state.planned.has(who.key) ? 'Open' : 'Talk to'} ${who.code || who.name}`, run: () => talk(who.key), kind: who.needs ? 'urgent' : '', more: <small className={`status ${kindFor(who)}`} title={details(who)}>{who.status}</small> };
     if (near?.kind === 'desk') {
       const b = world.buildings.find((x) => x.desks.some((d) => d.id === near.id));
-      if (b) return { says: b.kind === 'task' ? `Add an agent to ${names(b.id) || b.name}` : b.kind === 'castle' ? 'Add an orchestrator for all projects' : town?.project ? `Add an orchestrator for ${names(town.id)}` : 'Add an agent', run: () => addAgent(b.id, near.id), kind: 'adds' };
+      if (b) return { says: b.kind === 'task' ? `New agent in ${names(b.id) || b.name}` : b.kind === 'castle' || town?.project ? 'New orchestrator' : 'New agent', run: () => addAgent(b.id, near.id), kind: 'adds' };
     }
-    if (near?.kind === 'vacant') return town ? { says: 'Add a task', run: () => addTask(town.project), kind: 'adds' } : { says: 'Add a project', run: () => acts.project(), kind: 'adds' };
-    if (gate === theMap) return { says: 'Out to the map', run: () => leave(null) };
+    if (near?.kind === 'vacant') return town ? { says: 'New task', run: () => addTask(town.project), kind: 'adds' } : { says: 'New project', run: () => acts.project(), kind: 'adds' };
+    if (gate === theMap) return { says: 'To the map', run: () => leave(null) };
     if (gate) return { says: `Go into ${names(gate)}`, run: () => leave(projectIn(config, gate)) };
     if (here) return { says: `About ${sign}`, run: () => look(here.id) };
     // In a new town there is nothing else to do.
-    return town && !world.buildings.some((b) => b.kind === 'task') ? { says: 'Add a task', run: () => addTask(town.project), kind: 'adds' } : null;
+    return town && !world.buildings.some((b) => b.kind === 'task') ? { says: 'New task', run: () => addTask(town.project), kind: 'adds' } : null;
   })();
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
@@ -241,9 +241,9 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
     stood.current = { place: world.place, id: here?.id, name: here ? names(here.id) || here.name : '' };
   }, [world, here?.id]);
   const gone = asked?.hidden && !asked.closed ? asked : undefined;
-  const notice: { says: string; does?: string; run?: () => void } | null = gone ? { says: `${projectOf(gone)} is hidden from the campus.`, does: 'Show it again', run: () => void hiding.run(() => hide([gone.id], false)) }
-    : late !== null && late === absent ? { says: `Nothing is open in ${absent}, so it has no town at the moment.`, does: 'Add a task', run: () => addTask(storedProject(absent)) }
-    : closed ? { says: `Everybody in “${closed}” is done, so its building has closed. It comes back when the task goes on.` } : null;
+  const notice: { says: string; does?: string; run?: () => void } | null = gone ? { says: `${projectOf(gone)} is hidden from the campus.`, does: 'Show', run: () => void hiding.run(() => hide([gone.id], false)) }
+    : late !== null && late === absent ? { says: `Nothing is open in ${absent}, so it has no town.`, does: 'New task', run: () => addTask(storedProject(absent)) }
+    : closed ? { says: `All agents in “${closed}” are done, so its building has closed.` } : null;
   const dismiss = () => { setClosed(''); if (absent !== null) leave(null, true); focus(); };
 
   return <>
@@ -262,7 +262,7 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
       </div>
       <div role="status" className="campus-hint">
         {hint ? <button className={hint.kind} onClick={hint.run}><kbd>E</kbd><span>{hint.says}</span>{hint.more}</button>
-          : <button onClick={() => setBox('help')}>{touch ? 'Tap a place to walk there' : <><kbd>W A S D</kbd><span>Walk</span><kbd>?</kbd><span>All keys</span></>}</button>}
+          : <button onClick={() => setBox('help')}>{touch ? 'Tap to walk' : <><kbd>W A S D</kbd><span>Walk</span><kbd>?</kbd><span>All keys</span></>}</button>}
       </div>
       {notice && <div role="status" className="campus-notice"><span>{notice.says}</span>{notice.does && <button className="primary" disabled={hiding.busy} onClick={notice.run}>{notice.does}</button>}<IconButton label="Close this message" onClick={dismiss}>{icons.close}</IconButton></div>}
       {hiding.error && <div className="campus-notice"><Problem onClose={() => hiding.setError('')}>{hiding.error}</Problem></div>}
@@ -272,10 +272,10 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
     </Hover>
     {bar && createPortal(
       <div className="campus-actions">
-        <button aria-label="Search campus" title="Find a project, task or agent (/)" onClick={() => setBox('search')}>{icons.search}<span>Search campus</span><kbd>/</kbd></button>
+        <button aria-label="Search campus" title="Search campus (/)" onClick={() => setBox('search')}>{icons.search}<span>Search campus</span><kbd>/</kbd></button>
         {needs.length ? <>
           <button aria-label={`${needs.length} waiting for you`} className="urgent" title="Who waits for you" onClick={() => setBox('needs')}>{icons.warn}{needs.length}<span>wait{needs.length === 1 ? 's' : ''} for you</span></button>
-          <IconButton label="Go to the next one that waits for you (N)" onClick={next}>{icons.next}<kbd>N</kbd></IconButton>
+          <IconButton label="Next waiting agent (N)" onClick={next}>{icons.next}<kbd>N</kbd></IconButton>
         </> : <span className="quiet">{icons.check}Nothing waits for you</span>}
         <IconButton label="Campus settings" onClick={() => setBox('settings')}>{icons.settings}</IconButton>
         <IconButton label="Keys and signs" onClick={() => setBox('help')}>?</IconButton>

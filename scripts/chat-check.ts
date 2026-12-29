@@ -94,7 +94,7 @@ try {
   await check('chat: another agent goes on with it, and a list that is open closes with Escape alone', async () => {
     await dock.getByRole('button', { name: /^Answers: / }).click();
     await dock.locator('.engine-menu').getByRole('button', { name: /^Codex/ }).click();
-    await seen(dock.locator('.engine-menu').getByText('It is told what was said and done so far', { exact: false }));
+    await seen(dock.locator('.engine-menu').getByText('It gets the conversation as text', { exact: false }));
     await dock.locator('.engine-menu').getByRole('button', { name: 'GPT-6-Luna' }).waitFor();
     await shot('chat-3-agents');
     await page.keyboard.press('Escape');

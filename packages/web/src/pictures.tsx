@@ -44,7 +44,7 @@ export function Picture({ name, src: given, load }: { name: string; src?: string
   }, [given, what]);
   return (
     <>
-      <button type="button" className={`picture ${gone ? 'gone' : ''}`} ref={box} aria-label={gone ? `${name} cannot be shown` : `Show ${name} large`} title={gone ? 'It cannot be shown any more' : name} disabled={!src || gone} onClick={() => setLarge(true)}>
+      <button type="button" className={`picture ${gone ? 'gone' : ''}`} ref={box} aria-label={gone ? `${name} cannot be shown` : `Show ${name} large`} title={gone ? 'Cannot be shown any more' : name} disabled={!src || gone} onClick={() => setLarge(true)}>
         {src && !gone ? <img src={src} alt={name} onError={() => setGone(true)} /> : gone && icons.file}
       </button>
       {large && <Large name={name} src={src} onClose={() => setLarge(false)} />}

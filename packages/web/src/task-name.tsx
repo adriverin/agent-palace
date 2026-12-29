@@ -53,10 +53,10 @@ function About({ project, name, prefix, about, rest, all, writing, onClose }: Om
   return (
     <>
       <header><Code>{prefix}</Code><strong>{name}</strong><IconButton label="Close" onClick={onClose}>{icons.close}</IconButton></header>
-      {b ? <><p className="headline">{b.headline}</p>{b.status && <p>{b.status}</p>}<Ahead of={b} /></> : <p className="why">{all.length ? 'It has no summary yet.' : 'Nobody has worked on it yet.'}</p>}
-      {(about || rest) && <p className="described">{about || 'Agents that have no other task.'}</p>}
+      {b ? <><p className="headline">{b.headline}</p>{b.status && <p>{b.status}</p>}<Ahead of={b} /></> : <p className="why">{all.length ? 'No summary yet.' : 'No agents yet.'}</p>}
+      {(about || rest) && <p className="described">{about || 'Agents without another task'}</p>}
       <footer>
-        <span className="why">{brief && <>Written by {brief.by} {ago(now - brief.madeAt)}.{moved > 0 && ` ${moved} ${moved === 1 ? 'agent has' : 'agents have'} moved on since.`}</>}</span>
+        <span className="why">{brief && <>By {brief.by}, {ago(now - brief.madeAt)}{moved > 0 && `, ${moved} moved on since`}</>}</span>
         {(b || all.length > 0) && <Summarise of={of} again={!!brief} action={writing} />}
       </footer>
     </>

@@ -147,7 +147,7 @@ try {
     const ask = inbox.getByRole('listitem').filter({ hasText: '“Record the voice” can start' });
     await page.keyboard.press('Escape');
     await gone(panel);
-    await ask.getByRole('button', { name: 'Open it' }).click();
+    await ask.getByRole('button', { name: 'Open', exact: true }).click();
     is('field', await prompt.inputValue(), 'say It is recorded.');
     await prompt.press('Meta+ArrowDown');
     await prompt.press('Enter');
@@ -234,8 +234,8 @@ try {
     await seen(card('Plan the next one').getByText(/^Waits for [A-Z\d]+-\d+/));
     await panel.getByRole('button', { name: 'Do not wait for Run the full test suite' }).click();
     await seen(card('Plan the next one').getByText('Not started'));
-    await panel.getByRole('button', { name: 'Remove this card' }).click();
-    await panel.getByRole('button', { name: 'Really remove it' }).click();
+    await panel.getByRole('button', { name: 'Remove card' }).click();
+    await panel.getByRole('button', { name: 'Confirm removal' }).click();
     await gone(panel);
     await gone(plan('Plan the next one'));
     is('started', session('Plan the next one'), undefined);
@@ -245,7 +245,7 @@ try {
     hub.chain.plan({ adapter: 'claude', cwd: shop, project: 'shop', task: 'Old idea', name: 'Try it', prompt: 'say tried' });
     await agents.getByRole('button', { name: 'Edit the task Old idea' }).click();
     await dialog.getByRole('button', { name: 'Remove task' }).click();
-    await seen(dialog.getByRole('alert').filter({ hasText: 'the agent on it that has not started' }));
+    await seen(dialog.getByRole('alert').filter({ hasText: 'the agent that has not started' }));
     await still();
     await shot('subtasks-10-remove');
     await dialog.getByRole('button', { name: 'Confirm removal' }).click();
@@ -279,7 +279,7 @@ try {
     const all = hub.snapshot.bind(hub);
     (hub as { snapshot: unknown }).snapshot = () => { const { startsSubtasks: _, ...rest } = all(); return rest; };
     await page.reload();
-    await seen(page.getByRole('status').filter({ hasText: 'once Control Centre is started again' }));
+    await seen(page.getByRole('status').filter({ hasText: 'restart Control Centre' }));
     is('offered', await page.getByRole('button', { name: 'Kanban' }).count(), 0);
     hub.snapshot = all;
     await page.reload();

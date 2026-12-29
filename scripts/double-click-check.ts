@@ -139,12 +139,12 @@ try {
   await check('a card is not removed by a double-click on the first of its two steps', async () => {
     await plan('Keep me');
     await cardOf(page, 'Keep me').getByRole('button').filter({ hasText: 'Keep me' }).first().click();
-    const remove = panel.getByRole('button', { name: 'Remove this card' });
+    const remove = panel.getByRole('button', { name: 'Remove card' });
     await remove.scrollIntoViewIfNeeded();
     await twice(await centre(remove));
     await settled();
     assert.equal(demo.hub.snapshot().planned.filter((p) => p.name === 'Keep me').length, 1);
-    await panel.getByRole('button', { name: 'Really remove it' }).click();
+    await panel.getByRole('button', { name: 'Confirm removal' }).click();
     await gone(panel);
     assert.equal(demo.hub.snapshot().planned.filter((p) => p.name === 'Keep me').length, 0);
   });

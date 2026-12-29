@@ -73,7 +73,7 @@ async function check() {
   await step('killed: the page says that the app is gone', async () => {
     child.kill('SIGKILL');
     await once(child, 'close');
-    await page.getByRole('alert').getByText('Not connected to the background process').waitFor();
+    await page.getByRole('alert').getByText('Not connected, so this may be out of date').waitFor();
     await page.close();
   });
   await step('started again: the same project, agent, filter and place, and nothing of what was typed is lost', async () => {

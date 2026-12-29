@@ -86,9 +86,9 @@ export function ModelField({ agent, value, onChange, label = 'Model' }: { label?
         <option value="">Default</option>
         {value && !typing && !chosen && <option value={value}>{value}</option>}
         <ModelOptions all={all ?? []} />
-        <option value={another}>Another one…</option>
+        <option value={another}>Other…</option>
       </select>
-      {typing && <input type="text" aria-label="Name of the model" autoFocus spellCheck={false} autoComplete="off" placeholder="As the agent itself calls it" value={value} onChange={(e) => onChange(e.target.value.trim())} />}
+      {typing && <input type="text" aria-label="Name of the model" autoFocus spellCheck={false} autoComplete="off" placeholder="Name of the model" value={value} onChange={(e) => onChange(e.target.value.trim())} />}
       {chosen?.about && !typing && <p className="why">{chosen.about}</p>}
     </div>
   );

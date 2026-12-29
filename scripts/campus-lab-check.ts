@@ -576,7 +576,7 @@ async function adding() {
   });
   const { page } = p, task = await p.run(l => l.made.world.buildings.find(b => b.kind === 'task')!);
   const words = () => page.evaluate(() => (globalThis as unknown as { words: string[] }).words);
-  await check('one Add agent button is visible without hovering and opens the indicated desk', async () => {
+  await check('one New agent button is visible without hovering and opens the indicated desk', async () => {
     await p.go({ kind: 'building', id: task.id });
     await p.level('building');
     await p.sleeps();
@@ -584,7 +584,7 @@ async function adding() {
     assert.equal(cards.length, 1);
     const c = cards[0]!, d = task.desks.find(d => !d.agent)!;
     assert.equal(c.id, 'add:' + d.id);
-    assert((await words()).includes('Add agent'));
+    assert((await words()).includes('New agent'));
     await page.mouse.click(c.x + c.w/2, c.y + c.h/2);
     assert.deepEqual(await p.heard('open'), [{ kind: 'desk', id: d.id }]);
     await page.mouse.move(1, 1);
@@ -701,7 +701,7 @@ async function adding() {
     await p.sleeps();
     const sign = await p.run(l=>l.made.world.vacant!.sign);
     const label = await p.run(l => l.engine.stats().cards.find(c => c.id === 'vacant')!);
-    assert((await words()).includes(place === 'map' ? 'Add project' : 'Add task'));
+    assert((await words()).includes(place === 'map' ? 'New project' : 'New task'));
     await page.mouse.click(label.x+label.w/2, label.y+label.h/2);
     assert.deepEqual((await p.heard('near')).at(-1),{kind:'vacant'});
     await page.keyboard.press('e');

@@ -30,7 +30,7 @@ export function Details({ session: s, onGone }: { session: Session; /** It was r
               {b.body.goal && <p className="headline">{b.body.goal}</p>}
               <p>{b.body.text || b.body.progress}</p>
               {b.body.next && <p className="then">{icons.next}{b.body.next}</p>}
-              <p className="why">Written by {b.by} {ago(now - b.madeAt)}.{outdated(s, b) && ' It has moved on since.'}</p>
+              <p className="why">By {b.by}, {ago(now - b.madeAt)}{outdated(s, b) && ', moved on since'}</p>
             </>
           ) : <p className="why">Not written yet.</p>}
         </Part>
@@ -42,10 +42,10 @@ export function Details({ session: s, onGone }: { session: Session; /** It was r
         </Part>
       )}
       <Part title="Before and after"><Follow of={s.key} /></Part>
-      {on && <Part title="On the Kanvas board"><OnTheBoard key={s.key} sessionKey={s.key} on={on} /></Part>}
+      {on && <Part title="Kanvas board"><OnTheBoard key={s.key} sessionKey={s.key} on={on} /></Part>}
       <Part title="This agent">
         <dl>
-          {code && <><dt>Code</dt><dd title="Says where it belongs, so it changes when the agent gets another task">{code}</dd></>}
+          {code && <><dt>Code</dt><dd title="Changes with its task">{code}</dd></>}
           {s.directs === null
             ? <><dt>Task</dt><dd><Editable label="Task" value={s.task} placeholder="General" choices={tasks.filter((t) => t.project === s.project).map((t) => t.name)} onSave={edit('task')} /></dd></>
             : <><dt>{s.chat ? 'About' : 'Directs'}</dt><dd>{s.directs || 'All projects'}</dd></>}
@@ -59,18 +59,18 @@ export function Details({ session: s, onGone }: { session: Session; /** It was r
               </span>
               <span className="why">{s.approvals === 'automatic' ? 'Claude checks each step itself and holds back risky ones.' : 'Steps that need permission wait for you.'}</span>
             </span>
-          ) : s.approvals === 'user' ? 'You decide' : s.approvals === 'automatic' ? `Decided automatically by your ${agentName(s.adapterId)} settings, so requests do not appear here` : 'Not reported'}</dd>
+          ) : s.approvals === 'user' ? 'You decide' : s.approvals === 'automatic' ? `Automatic, by your ${agentName(s.adapterId)} settings. Requests do not appear here.` : 'Unknown'}</dd>
           <dt>Agent</dt><dd>{agentName(s.adapterId)}</dd>
-          <dt>Model</dt><dd>{s.model || 'Not reported'}</dd>
+          <dt>Model</dt><dd>{s.model || 'Unknown'}</dd>
           <dt>Folder</dt><dd>{s.cwd}</dd>
           {s.branch && <><dt>Branch</dt><dd>{s.branch}</dd></>}
           <dt>Session</dt><dd>{s.nativeId}</dd>
           {s.earlier?.length > 0 && <><dt>Before</dt><dd>{s.earlier.map((e) => `${agentName(e.adapterId)}, ${e.cleared ? 'cleared' : 'until'} ${ago(now - e.until)}`).join('; ')}</dd></>}
         </dl>
         {clearing ? <ClearContext session={s} onEnd={() => setClearing(false)} /> : <div className="buttons small">
-          {clearable(s) && <button disabled={busy} onClick={() => setClearing(true)} title="It stays the same agent, but forgets the conversation">Clear context</button>}
+          {clearable(s) && <button disabled={busy} onClick={() => setClearing(true)} title="The agent forgets the conversation">Clear context</button>}
           {s.attached && live && <button disabled={busy} onClick={call('release')} title="The conversation is kept and can be resumed">{s.adapterId === 'codex' ? 'Stop following' : 'Close this agent'}</button>}
-          {!live && <button disabled={busy} onClick={() => void run(async () => { await connection.call('forget', { key: s.key }); onGone(); })} title="The conversation itself is not deleted">Remove from this list</button>}
+          {!live && <button disabled={busy} onClick={() => void run(async () => { await connection.call('forget', { key: s.key }); onGone(); })} title="The conversation is not deleted">Remove from list</button>}
         </div>}
         <Problem>{error}</Problem>
       </Part>

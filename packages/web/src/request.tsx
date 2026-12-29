@@ -49,7 +49,7 @@ export function Request({ sessionKey, request: r }: { sessionKey: string; reques
   const canRelax = r.kind === 'permission' && s?.attached && s.approvals === 'user' && adapters.find((a) => a.id === s.adapterId)?.canAutomatic;
   const relax = async () => { if (await run(() => connection.call('approvals', { key: sessionKey, to: 'automatic' }))) setRelaxed(true); };
   const inTerminal = s?.attached === false;
-  const note = inTerminal && <p className="why">Its terminal asks this too. The first answer counts.</p>;
+  const note = inTerminal && <p className="why">Its terminal asks too. The first answer counts.</p>;
   const respond = (answer: Answer) => run(() => connection.call('respond', { key: sessionKey, requestId: r.id, answer }));
   const decide = (decision: 'allow' | 'allow_session' | 'deny') => () => void respond({ type: 'decision', decision });
   // Where the agent decides how far this goes, it is called what the agent calls it.
@@ -57,7 +57,7 @@ export function Request({ sessionKey, request: r }: { sessionKey: string; reques
   if (r.kind === 'question') return <><Questions questions={r.questions ?? []} busy={busy} error={error} onAnswer={(answers) => respond({ type: 'answers', answers })} />{note}</>;
   return (
     <div className="request" {...meant}>
-      {r.careful && <p className="careful">Look at this one closely before you allow it.</p>}
+      {r.careful && <p className="careful">Look closely before you allow this.</p>}
       {r.command && <pre className="code">{r.command}</pre>}
       {r.detail && (r.files ? <Diff text={r.files.some((f) => r.detail!.includes(f)) ? r.detail : `${r.files.join('\n')}\n${r.detail}`} /> : r.command ? <p className="why">{r.detail}</p> : <pre className="code">{r.detail}</pre>)}
       {/* Said only where it is not the folder that the agent works in anyway. */}
@@ -68,8 +68,8 @@ export function Request({ sessionKey, request: r }: { sessionKey: string; reques
         {r.choices.includes('deny') && <button disabled={busy} onClick={decide('deny')}>Reject</button>}
       </div>
       {r.choices.includes('allow_session') && <p className="why">{r.sessionScope ? <>“{always}” covers: <code>{r.sessionScope}</code></> : r.sessionLabel ? `The agent decides what “${always}” covers. It may last longer than this session.` : `The agent’s own rules decide what “${always}” covers.`}</p>}
-      {canRelax && !relaxed && <p><button className="link relax" disabled={busy} onClick={() => void relax()} title="Claude’s auto mode: it checks each step itself and holds back risky ones. You can switch back in the conversation.">Stop asking for routine steps</button></p>}
-      {relaxed && <p className="why" role="status">From now on Claude lets routine steps pass. This one still needs you.</p>}
+      {canRelax && !relaxed && <p><button className="link relax" disabled={busy} onClick={() => void relax()} title="Claude then checks each step itself and holds back risky ones. Switch back under Details.">Stop asking for routine steps</button></p>}
+      {relaxed && <p className="why" role="status">Claude now lets routine steps pass. This one still needs you.</p>}
       {note}
       <Problem>{error}</Problem>
     </div>

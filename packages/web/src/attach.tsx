@@ -57,7 +57,7 @@ export function moveFiles(from: string, to: string) {
 const base64 = (b: Blob) => new Promise<string>((done, fail) => {
   const r = new FileReader();
   r.onload = () => done((r.result as string).slice((r.result as string).indexOf(',') + 1));
-  r.onerror = () => fail(new Error('The browser cannot read it. A folder cannot be added, only its files.'));
+  r.onerror = () => fail(new Error('The browser cannot read it. Add files, not folders.'));
   r.readAsDataURL(b);
 });
 async function upload(id: number, file: File) {
@@ -201,7 +201,7 @@ function Chip({ of: a, onRemove }: { of: Attached; onRemove: () => void }) {
 /** The button, and what it opens: files of this device, files of the Mac, or a path in the folder of the agent. */
 export function AttachButton({ open, onOpen, disabled, wide }: { open: boolean; onOpen: (open: boolean) => void; disabled?: boolean; /** With its name. */ wide?: boolean }) {
   if (!useStore().supportsFiles) return null;
-  const about = 'Add files. You can also drop them here, or paste a screenshot.';
+  const about = 'Add files (or drop or paste them)';
   if (wide) return <button type="button" className="attach wide" title={about} aria-expanded={open} onClick={() => onOpen(!open)}>{icons.clip}Add files</button>;
   return <IconButton className="attach" label="Add files" title={about} aria-expanded={open} disabled={!!disabled} onClick={() => onOpen(!open)}>{icons.clip}</IconButton>;
 }
@@ -221,14 +221,14 @@ export function AttachMore({ files, cwd = '', onClose }: { files: Files; cwd?: s
     <div className="attach-more" ref={box} role="group" aria-label="Add files" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <div className="row">
         <button type="button" title="The agent gets a copy" onClick={() => input.current!.click()}>{icons.clip}{onMac() ? 'Add a copy…' : 'Photos and files…'}</button>
-        {onMac() && <button type="button" disabled={busy} title="Opens a window of macOS. The agent gets the path and works with the file itself." onClick={choose}>{icons.folder}{busy ? 'Choosing' : 'Link files on this Mac…'}</button>}
+        {onMac() && <button type="button" disabled={busy} title="The agent works with the file itself" onClick={choose}>{icons.folder}{busy ? 'Choosing' : 'Link files…'}</button>}
         <span className="spring" />
         <IconButton label="Close adding files" onClick={onClose}>{icons.close}</IconButton>
       </div>
       <input ref={input} type="file" multiple hidden aria-label="Files to add" onChange={(e) => { const list = [...e.target.files!]; e.target.value = ''; if (list.length) { files.add(list); onClose(); } }} />
       <div className="row">
         <label className="hidden" htmlFor={id}>Path of a file</label>
-        <input id={id} type="text" spellCheck={false} autoComplete="off" autoCapitalize="off" placeholder={folder ? `Or a file in ${nameOf(folder)}, by name or path` : 'Or its full path on the Mac'} value={typed} onChange={(e) => setTyped(e.target.value)}
+        <input id={id} type="text" spellCheck={false} autoComplete="off" autoCapitalize="off" placeholder={folder ? `Or a file in ${nameOf(folder)}` : 'Or its path on the Mac'} value={typed} onChange={(e) => setTyped(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (typed.trim()) pick(found.length && !found.includes(typed.trim()) ? found[0]! : typed.trim()); } }} />
       </div>
       {found.length > 0 && <ul className="found" aria-label="Files found">{found.map((f) => <li key={f}><button type="button" title={f} onClick={() => pick(f)}><span>{nameOf(f)}</span><small>{f.slice(0, -nameOf(f).length - 1)}</small></button></li>)}</ul>}

@@ -27,4 +27,4 @@ export function finishedAt(s: Session, evenAsking = false): number | null {
 export const clears = (text: string) => /^\/(clear|new|reset)$/.test(text.trim());
 /** What the user should know before that. */
 export const clearing = (s: Session) =>
-  `${atWork(s) ? 'It is at work, and this interrupts it. ' : ''}The agent forgets everything that was said and starts again with an empty conversation. This cannot be undone. You can still read it here.${s.connection === 'live' && !s.attached ? ' In the terminal it goes on as before.' : ''}`;
+  `${atWork(s) ? 'It is at work, and this interrupts it. ' : ''}The agent forgets everything that was said. This cannot be undone. You can still read it here.${s.connection === 'live' && !s.attached ? ' In the terminal it goes on as before.' : ''}`;

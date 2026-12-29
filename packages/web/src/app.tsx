@@ -223,7 +223,7 @@ export function App() {
       <ActsContext value={acts}>
         <div ref={app} className={`app ${campus ? 'on-campus' : ''} ${opened ? 'with-panel' : ''} ${side && !over ? '' : 'wide'} ${over ? 'over' : ''} ${width.set ? 'sized' : ''}`}>
           <header className="topbar">
-            {!small && <IconButton className={shut && waiting ? 'waits' : ''} label={shut ? `Show projects and notifications${waiting ? `, ${waiting} waiting for you` : ''}` : 'Hide projects and notifications'} title={`${shut ? 'Show' : 'Hide'} projects and notifications (⌘B)`} aria-expanded={!shut} onClick={() => setShut(!shut)}>{icons.side}{shut && waiting > 0 && <span className="badge-count">{waiting}</span>}</IconButton>}
+            {!small && <IconButton className={shut && waiting ? 'waits' : ''} label={shut ? `Show projects and notifications${waiting ? `, ${waiting} waiting for you` : ''}` : 'Hide projects and notifications'} title={`${shut ? 'Show' : 'Hide'} column (⌘B)`} aria-expanded={!shut} onClick={() => setShut(!shut)}>{icons.side}{shut && waiting > 0 && <span className="badge-count">{waiting}</span>}</IconButton>}
             <h1 title="Control Centre"><Hub size={24} /><span className="hidden">Control Centre</span></h1>
             <ProjectTitle project={project} drops={!side} count={small} />
             {small ? <span className="spring" /> : <div className="bar-slot" ref={setBar} inert={state.link === 'offline'} />}
@@ -233,15 +233,15 @@ export function App() {
             <More choices={[
               ...(state.supportsGuides ? [{ label: 'Instructions for agents', icon: icons.guide, disabled: away, run: () => acts.guides(scope) }] : []),
               { label: 'Past conversations', icon: icons.past, disabled: away, run: () => setSheet({ kind: 'past' }) },
-              ...(here ? [{ label: 'Open on a phone', icon: icons.phone, disabled: away, run: () => setSheet({ kind: 'phone' }) }] : []),
+              ...(here ? [{ label: 'Open on phone', icon: icons.phone, disabled: away, run: () => setSheet({ kind: 'phone' }) }] : []),
               { label: 'Settings', icon: icons.settings, disabled: away, run: () => setSheet({ kind: 'settings' }) },
               { label: 'How it works', icon: icons.info, run: () => setSheet({ kind: 'guide' }) },
             ]} />
             <button className="primary" aria-label="New agent" disabled={away} onClick={() => acts.launch()}>{icons.plus}<span>New agent</span></button>
           </header>
-          {state.link === 'offline' && <p className="banner" role="alert">{here ? <>Not connected to the background process. What you see may be out of date. Trying again; if it was stopped, run <code>npm start</code>.</> : 'Not connected to your Mac. Trying again. It has to be awake, and this device on the same network or, like the Mac, connected to Tailscale.'}</p>}
-          {state.startsSubtasks === false && !state.older && !away && <p className="banner calm" role="status">There is a new version. The board of agents by task comes with it once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>.</p>}
-          {state.older && !away && <p className="banner calm" role="status">There is a new version. Agents can be planned once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>. Everything else works as before.</p>}
+          {state.link === 'offline' && <p className="banner" role="alert">{here ? <>Not connected, so this may be out of date. Trying again. If it was stopped, run <code>npm start</code>.</> : 'Not connected to your Mac. Trying again. It has to be awake, and both on the same network or Tailscale.'}</p>}
+          {state.startsSubtasks === false && !state.older && !away && <p className="banner calm" role="status">New version: restart Control Centre to use the board. Press Ctrl+C where it runs, then run <code>npm start</code>.</p>}
+          {state.older && !away && <p className="banner calm" role="status">New version: restart Control Centre to plan agents. Press Ctrl+C where it runs, then run <code>npm start</code>.</p>}
           <main inert={state.link === 'offline'}>
             {side && (
               <div className="side">

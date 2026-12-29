@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { chosenTask, defaultTask, isDefault } from '@acc/core/codes';
 import { atWork } from '@acc/core/finished';
 import type { Settings } from '@acc/daemon/hub';
-import { IconButton, Problem, useActs, useAction, useNow, useStore } from './bits.tsx';
+import { IconButton, Info, Problem, useActs, useAction, useNow, useStore } from './bits.tsx';
 import { AttachButton, AttachMore, Chips, useSheetFiles } from './attach.tsx';
 import { connection, here, type Adapter } from './connection.ts';
 import { LongText } from './field.tsx';
@@ -81,7 +81,7 @@ export function PastConversations({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Past conversations" onClose={onClose}>
       <AgentChoice value={agent} onChange={setAgent} />
-      <input type="search" data-focus placeholder="Search by title or folder" aria-label="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <input type="search" data-focus placeholder="Title or folder" aria-label="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
       <Problem>{problem || error}</Problem>
       <ul className="past">
         {!list && !problem && <li className="empty">Loading.</li>}
@@ -94,7 +94,7 @@ export function PastConversations({ onClose }: { onClose: () => void }) {
           </li>
         ))}
       </ul>
-      <p className="why">Opening one shows its messages. It only starts running when you send a prompt.</p>
+      <p className="why">Opening one starts nothing until you send a prompt.</p>
     </Dialog>
   );
 }
@@ -128,27 +128,26 @@ export function TaskSheet({ project, name: was, onCreated, onClose }: { project:
     <Dialog title={was ? 'Task' : 'New task'} onClose={onClose}>
       <form className="task-form" onSubmit={submit}>
         <p className="task-path">{icons.frame}{project || 'No project'}</p>
-        <label>Task title<input type="text" required data-focus={was ? undefined : ''} placeholder="What’s the main goal?" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label><span>Description <small>optional</small></span><textarea rows={4} placeholder="Describe the shared goals, features or criteria for success." value={about} onChange={(e) => setAbout(e.target.value)} /></label>
-        {!was && <p className="why">Then add agents to it. They can start now, after others or later.</p>}
-        {rest && <p className="why">Agents that you give no other task come here, so this one always stays. To take an agent out, put it on another task.</p>}
+        <label>Task title<input type="text" required data-focus={was ? undefined : ''} placeholder="Main goal" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label><span>Description <small>optional</small></span><textarea rows={4} placeholder="Shared goals and criteria for success" value={about} onChange={(e) => setAbout(e.target.value)} /></label>
+        {rest && <p className="why">Agents without another task are here, so it cannot be removed.</p>}
         {was && agents.length > 0 && (
           <fieldset className="members">
-            <legend>Agents on this task</legend>
+            <legend>Agents</legend>
             <ul>{agents.map((s) => (
               <li key={s.key}><label><Avatar session={s} size={26} /><span>{s.name || 'Untitled'}{chosenTask(s, tasks) && s.task !== was && <small>now on {s.task}</small>}</span><input type="checkbox" disabled={rest && s.task === was} checked={changed[s.key] ?? (s.task === was)} onChange={(e) => setChanged({ ...changed, [s.key]: e.target.checked })} /></label></li>
             ))}</ul>
           </fieldset>
         )}
-        {on.some(atWork) && <p className="why">{on.filter(atWork).map((s) => s.name || 'Untitled').join(', ')} still at work. Marked as done, the task stays until that has stopped.</p>}
-        {removing && <p role="alert">Removing this task also removes {later === 1 ? 'the agent' : `${later} agents`} on it that {later === 1 ? 'has' : 'have'} not started, with {later === 1 ? 'its prompt' : 'their prompts'}. Its agents move to “{others}”.</p>}
+        {on.some(atWork) && <p className="why">Still at work: {on.filter(atWork).map((s) => s.name || 'Untitled').join(', ')}. The task stays until that stops.</p>}
+        {removing && <p role="alert">This also removes {later === 1 ? 'the agent that has' : `${later} agents that have`} not started, with {later === 1 ? 'its prompt' : 'their prompts'}. The others move to “{others}”.</p>}
         <Problem>{error}</Problem>
         <div className="buttons end">
           {was && !rest && <button type="button" className="remove" disabled={busy} title={`Its agents move to “${others}”`} onClick={() => {
             if (later && !removing) return setRemoving(true);
             void run(async () => { await connection.call('remove_task', { project, name: was }); onClose(); });
           }}>{removing ? 'Confirm removal' : 'Remove task'}</button>}
-          {on.length > 0 && !later && <button type="button" disabled={busy} title="Marks its agents as done, which takes it off the canvas" onClick={finish}>Mark as done</button>}
+          {on.length > 0 && !later && <button type="button" disabled={busy} title="Marks its agents as done" onClick={finish}>Mark as done</button>}
           <span className="spring" />
           <button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim()}>{was ? 'Save' : 'Create task'}</button>
         </div>
@@ -180,14 +179,14 @@ export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { di
     });
   };
   return (
-    <Dialog title="Start an orchestrator" onClose={onClose}>
+    <Dialog title="New orchestrator" onClose={onClose}>
       <form ref={form} onSubmit={submit} {...files.props}>
         <div className="intro">
           <Hub size={52} />
           <ul>
-            <li>{icons.check}It follows your agents, gives them work, answers their questions and can start more of them.</li>
-            <li>{icons.check}It keeps the project summary up to date and tells you when it needs a decision.</li>
-            <li>{icons.close}It can never give a permission. Those requests still come to you.</li>
+            <li>{icons.check}Gives your agents work, answers their questions and can start more.</li>
+            <li>{icons.check}Keeps the project summary up to date and asks you for decisions.</li>
+            <li>{icons.close}Can never give a permission. Those requests come to you.</li>
           </ul>
         </div>
         <AgentChoice value={agent} onChange={(id) => { setAgent(id); setModel(''); setEffort(''); }} />
@@ -196,10 +195,10 @@ export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { di
           <legend>Directs</legend>
           {['', ...projects].map((p) => <button key={p} type="button" aria-pressed={directs === p} onClick={() => setDirects(p)}>{p || 'All projects'}</button>)}
         </fieldset>
-        <div className="big"><label htmlFor={id}>What do you want done?</label><LongText id={id} field={field} rows={4} data-focus="" placeholder="For example: finish the release. Split the work between the agents and check the result." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></div>
+        <div className="big"><label htmlFor={id}>What should it do?</label><LongText id={id} field={field} rows={4} data-focus="" placeholder="For example: finish the release and check the result" value={prompt} onChange={(e) => setPrompt(e.target.value)} /></div>
         <Chips files={files} />
         {adding ? <AttachMore files={files} onClose={() => { setAdding(false); field.current?.focus(); }} /> : <AttachButton wide open={false} onOpen={setAdding} />}
-        <p className="why">It is an agent of its own, so it uses your plan like the others.</p>
+        <p className="why">It uses your plan like any agent.</p>
         <Problem>{error}</Problem>
         <div className="buttons end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !agent || files.waits}>{busy ? 'Starting' : 'Start'}</button></div>
       </form>
@@ -212,17 +211,23 @@ const noticeKey = 'acc-notify';
 const canNotify = () => isSecureContext && 'Notification' in window;
 export const wantsNotice = () => canNotify() && localStorage.getItem(noticeKey) === 'on' && Notification.permission === 'granted';
 
-export const Switch = ({ label, note, on, busy, onChange }: { label: string; note?: string; on: boolean; busy?: boolean; onChange: (on: boolean) => void }) => (
-  <label className="switch"><span>{label}{note && <small>{note}</small>}</span><input type="checkbox" role="switch" checked={on} disabled={busy} onChange={(e) => onChange(e.target.checked)} /></label>
-);
+export function Switch({ label, note, info, on, busy, onChange }: { label: string; note?: string; /** What only few want to know. */ info?: string; on: boolean; busy?: boolean; onChange: (on: boolean) => void }) {
+  const id = useId();
+  // It says which control it is for. Otherwise that would be the first one in it, the (i).
+  return (
+    <label className="switch" htmlFor={`${id}-on`}><span>{label}{info && <Info id={id} about={label}>{info}</Info>}{note && <small>{note}</small>}</span>
+      <input id={`${id}-on`} type="checkbox" role="switch" aria-label={label} {...(info ? { 'aria-describedby': id } : {})} checked={on} disabled={busy} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  );
+}
 
 /** Which model of one provider writes the summaries. */
 function SummaryModel({ of: a, note, alone, value, busy, onChange }: { of: Adapter; /** With what there is to know about the choice. */ note: boolean; /** It is clear whose model it is. */ alone: boolean; value: { id: string; name: string } | undefined; busy: boolean; onChange: (model: { id: string; name: string } | null) => void }) {
   const all = useModels({ adapter: a.id }), kind = agentName(a.provider);
   return (
-    <label className="switch"><span>{alone ? 'Model for summaries' : `${kind} writes them with`}{note && <small>The small one is quick and enough for this. A larger one uses more of your plan.</small>}</span>
+    <label className="switch"><span>{alone ? 'Summary model' : `${kind} model`}{note && <small>A larger one uses more of your plan.</small>}</span>
       <select aria-label={`Model for summaries by ${kind}`} value={value?.id ?? ''} disabled={busy} onChange={(e) => onChange(e.target.value ? { id: e.target.value, name: all?.find((m) => m.id === e.target.value)?.name ?? e.target.value } : null)}>
-        <option value="">{a.summaries && a.summaries !== kind ? `${a.summaries} (small)` : 'Its small model'}</option>
+        <option value="">{a.summaries && a.summaries !== kind ? `${a.summaries} (small)` : 'Small model'}</option>
         {value && !all?.some((m) => m.id === value.id) && <option value={value.id}>{value.name}</option>}
         <ModelOptions all={all ?? []} />
       </select>
@@ -245,25 +250,25 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
     const allowed = on && (await Notification.requestPermission()) === 'granted';
     localStorage.setItem(noticeKey, allowed ? 'on' : 'off');
     setNotice(allowed);
-    setError(on && !allowed ? 'The browser does not allow notifications for this page. Allow them in its site settings.' : '');
+    setError(on && !allowed ? 'The browser blocks notifications. Allow them in its site settings.' : '');
   };
   return (
     <Dialog title="Settings" onClose={onClose}>
       <div className="settings">
-        {canNotify() && <Switch label="Notify me" note="When an agent needs you and this page is in the background." on={notice} onChange={(on) => void toggle(on)} />}
-        <Switch label="Short summaries on cards" note="One sentence on what you asked and one on what came of it, instead of the start of both texts. A longer one stands under Details. A model writes them when you send a prompt, when the agent stops, and now and then in between. Each one uses a little of your plan." on={now.cardSummaries} busy={busy} onChange={(cardSummaries) => set({ cardSummaries })} />
-        {now.cardSummaries && cardProblem && <p className="why careful">The last one could not be written: {cardProblem} It is tried again after ten minutes.</p>}
-        <Switch label="Keep project and task summaries up to date" note="Writes the summary and the story of a project, and the summaries of the tasks in which something happened, again when agents finish, at most every 3 minutes. Each one uses a little of your plan." on={now.autoSummaries} busy={busy} onChange={(autoSummaries) => set({ autoSummaries })} />
-        {now.planTasks !== undefined && <Switch label="Agents can plan tasks" note="Agents can read and add tasks in their project, and agents that start later. Orchestrators can do the same in the projects they direct. Planning starts nothing." on={now.planTasks} busy={busy} onChange={(planTasks) => set({ planTasks })} />}
-        <Switch label="Agents can start the next one" note="An agent can start the one that you planned after it, and one of its own if you ask it to. It never gets more rights than it has." on={now.handOver} busy={busy} onChange={(handOver) => set({ handOver })} />
-        <label className="switch"><span>Summaries are written by<small>It is sent the latest messages of the agent. With “Its own provider”, Claude writes about Claude and Codex about Codex.</small></span>
-          <select value={now.summariesBy} disabled={busy} onChange={(e) => set({ summariesBy: e.target.value })}>
-            <option value="">Its own provider</option>
+        {canNotify() && <Switch label="Notify me" note="While this page is in the background." on={notice} onChange={(on) => void toggle(on)} />}
+        <Switch label="Card summaries" note="Each one uses a little of your plan." info="One sentence on what you asked and one on what came of it. A model writes them when you send a prompt, when the agent stops and now and then in between." on={now.cardSummaries} busy={busy} onChange={(cardSummaries) => set({ cardSummaries })} />
+        {now.cardSummaries && cardProblem && <p className="why careful">The last one failed: {cardProblem} Next try in ten minutes.</p>}
+        <Switch label="Automatic project summaries" note="Each one uses a little of your plan." info="Projects and tasks are summarised again when agents finish, at most every 3 minutes." on={now.autoSummaries} busy={busy} onChange={(autoSummaries) => set({ autoSummaries })} />
+        {now.planTasks !== undefined && <Switch label="Agents can plan tasks" note="They can read and add tasks, and agents that start later. Nothing starts by that." info="Agents plan in their own project, orchestrators in those that they direct." on={now.planTasks} busy={busy} onChange={(planTasks) => set({ planTasks })} />}
+        <Switch label="Agents can start others" note="The one planned after them, or one that you ask for. Never with more rights than their own." on={now.handOver} busy={busy} onChange={(handOver) => set({ handOver })} />
+        <label className="switch" htmlFor="acc-summaries-by"><span>Summaries by<Info id="acc-writers" about="Summaries by">With “Same provider”, Claude writes about Claude and Codex about Codex.</Info><small>Gets the latest messages of the agent.</small></span>
+          <select id="acc-summaries-by" aria-label="Summaries by" value={now.summariesBy} disabled={busy} onChange={(e) => set({ summariesBy: e.target.value })}>
+            <option value="">Same provider</option>
             {writers.map((a) => <option key={a.id} value={a.id}>{agentName(a.id)}</option>)}
           </select>
         </label>
         {now.summaryModels && kinds.map((a, n) => <SummaryModel key={a.id} of={a} note={n === 0} alone={kinds.length === 1} value={now.summaryModels[a.provider]} busy={busy} onChange={(m) => { const { [a.provider]: _, ...others } = now.summaryModels; set({ summaryModels: { ...others, ...(m ? { [a.provider]: m } : {}) } }); }} />)}
-        {!here && <div className="switch"><span>This device<small>It can come back with a new code from your Mac.</small></span><button type="button" onClick={() => void connection.leave()}>Disconnect</button></div>}
+        {!here && <div className="switch"><span>This device<small>To come back it needs a new code.</small></span><button type="button" onClick={() => void connection.leave()}>Disconnect</button></div>}
       </div>
       <Problem>{error}</Problem>
     </Dialog>

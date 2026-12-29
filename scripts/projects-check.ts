@@ -26,8 +26,8 @@ try {
     await shot('projects-1-begin');
     if (!(await page.evaluate(() => document.activeElement?.textContent === 'Choose…'))) throw new Error('the window of macOS is not one key away');
     await where.fill(at('newsletter'));
-    await seen(dialog.getByText(`Makes the folder ${at('newsletter')}`));
-    await seen(dialog.getByRole('switch', { name: 'Set up Git in it' }));
+    await seen(dialog.getByText(`Creates ${at('newsletter')}`));
+    await seen(dialog.getByRole('switch', { name: 'Set up Git' }));
     await shot('projects-1-create');
     await confirm.click();
     await gone(dialog);
@@ -37,7 +37,7 @@ try {
     return (await current()) === 'newsletter' && fs.existsSync(at('newsletter', '.git'));
   });
   await check('new project: its first agent starts in that folder', async () => {
-    await agents.getByRole('button', { name: 'Start an agent' }).click();
+    await agents.getByRole('button', { name: 'New agent', exact: true }).click();
     if (await dialog.getByLabel('Folder', { exact: true }).inputValue() !== at('newsletter')) throw new Error(await dialog.getByLabel('Folder', { exact: true }).inputValue());
     await page.keyboard.press('Escape');
     await gone(dialog);
@@ -57,7 +57,7 @@ try {
     if (await where.inputValue() !== `${folder}/`) throw new Error('nothing was chosen');
     chosen = at('elsewhere', 'handbook');
     await dialog.getByRole('button', { name: 'Choose…' }).click();
-    await seen(dialog.getByText('Nothing in the folder is changed.', { exact: false }));
+    await seen(dialog.getByText('The folder is not changed.', { exact: false }));
     if (await dialog.getByRole('switch').count()) throw new Error('it offers to change a folder that is in use');
     await shot('projects-3-use');
     await confirm.click();
@@ -68,8 +68,8 @@ try {
     fs.mkdirSync(chosen = at('elsewhere', 'recipes'));
     await add.click();
     await dialog.getByRole('button', { name: 'Choose…' }).click();
-    await seen(dialog.getByText('The project is called “recipes”', { exact: false }));
-    await seen(dialog.getByRole('switch', { name: 'Set up Git in it' }));
+    await seen(dialog.getByText('Project name: recipes', { exact: false }));
+    await seen(dialog.getByRole('switch', { name: 'Set up Git' }));
     await confirm.click();
     await gone(dialog);
     return (await current()) === 'recipes' && fs.existsSync(at('elsewhere', 'recipes', '.git'));
@@ -81,7 +81,7 @@ try {
     await confirm.click();
     await seen(dialog.getByRole('alert').getByText('There is a project “shop” already', { exact: false }));
     await where.fill(at('nowhere', 'x'));
-    await seen(dialog.getByText('There is no such folder, and none to make it in.'));
+    await seen(dialog.getByText('Cannot be created: the folder above it does not exist.'));
     await page.keyboard.press('Escape');
     await gone(dialog);
   });
@@ -90,14 +90,14 @@ try {
     await projects.getByRole('button', { name: 'Create “podcast”' }).click();
     if (await where.inputValue() !== at('podcast')) return false;
     await page.keyboard.type('s');
-    await seen(dialog.getByText(`Makes the folder ${at('podcasts')}`));
+    await seen(dialog.getByText(`Creates ${at('podcasts')}`));
     await page.keyboard.press('Escape');
     await gone(dialog);
   });
   await check('an added project stays on the list without agents, until it is taken off', async () => {
     await page.reload();
     await show('newsletter');
-    await agents.getByRole('button', { name: 'Take this project off the list' }).click();
+    await agents.getByRole('button', { name: 'Remove from list' }).click();
     await gone(projects.getByRole('button', { name: 'newsletter' }));
     return (await current()) === 'All projects' && fs.existsSync(at('newsletter'));
   });
@@ -106,7 +106,7 @@ try {
     await p.getByRole('button', { name: /^Project: / }).tap();
     await p.getByRole('button', { name: 'New project' }).tap();
     await p.keyboard.type('from-the-phone');
-    await seen(sheet.getByText('Makes the folder', { exact: false }));
+    await seen(sheet.getByText('Creates', { exact: false }));
     await p.waitForTimeout(350);
     await shot('projects-4-phone', p);
     if (await sheet.getByRole('button', { name: 'Choose…' }).count()) throw new Error('there is a button that opens a window elsewhere');
@@ -126,7 +126,7 @@ try {
     await seen(line.getByText('Summary and history', { exact: true }));
     await gone(story);
     await line.click();
-    await seen(story.getByText('There is no summary yet.', { exact: false }));
+    await seen(story.getByText('No summary yet.', { exact: false }));
     const today = past.getByRole('region', { name: 'Today' }), before = past.getByRole('region', { name: 'Yesterday' });
     await seen(today.getByRole('button', { name: /Find the refund rounding bug/ }).getByText('The refund total was wrong because of rounding.', { exact: false }));
     await seen(before.getByText('Two of the 42 tests fail.', { exact: false }));
@@ -149,7 +149,7 @@ try {
     await seen(story.getByText('Under way', { exact: true }));
     await seen(story.getByRole('heading', { name: 'How it got here' }));
     await seen(story.getByText('It began with a first commit.'));
-    await seen(story.getByText(/^Written by a scripted model/));
+    await seen(story.getByText(/^By a scripted model/));
     await seen(line.getByText('Under way', { exact: true }));
     delete (hub as Partial<typeof hub>).summarise; // the one of the class again
     await shot('projects-6-story');
@@ -186,9 +186,9 @@ try {
     await seen(past.getByText('Step 40', { exact: true }));
     await seen(past.getByText('Ada').first());
     if (await past.getByText('Step 1', { exact: true }).count()) throw new Error('all at once');
-    await past.getByRole('button', { name: 'Show earlier' }).click();
+    await past.getByRole('button', { name: 'Earlier' }).click();
     await seen(past.getByText('Step 1', { exact: true }));
-    await gone(past.getByRole('button', { name: 'Show earlier' }));
+    await gone(past.getByRole('button', { name: 'Earlier' }));
     await agents.click({ position: { x: 302, y: 200 } }); // beside the column
     await gone(story);
   });

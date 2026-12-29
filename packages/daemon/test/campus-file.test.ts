@@ -177,7 +177,8 @@ test('each level says as much as it promises, and no more', async () => {
   assert.ok(!JSON.stringify(three).includes('Ada') && JSON.stringify(await read('snapshot', { keepNames: true })).includes('Ada'), 'names only if they are wanted');
   assert.deepEqual(two.agents.filter((a) => a.role !== 'worker').map((a) => [a.id, a.prompt]), [['*/manager-1', undefined], ['shop/manager-1', undefined], ...(two.agents.some((a) => a.role === 'guide') ? [['shop/guide-1', undefined]] : [])].sort());
   const only = await read('snapshot', { projects: ['site'] });
-  assert.ok(!JSON.stringify(only).includes('shop'), 'what was not chosen is not even mentioned');
+  // A building may by chance look like a workshop.
+  assert.doesNotMatch(JSON.stringify(only), /(?<!work)shop/, 'what was not chosen is not even mentioned');
   await assert.rejects(exportCampus(hub, { level: 'blueprint', projects: ['nowhere'] }, who), /no project “nowhere”/);
 });
 

@@ -22,7 +22,7 @@ export function FolderInput({ id, value, onChange, field, button }: { id: string
     <>
       <div className="row">
         <input ref={field} id={id} type="text" required list={`${id}-found`} spellCheck={false} autoComplete="off" autoCapitalize="off" placeholder="~/Desktop/my-project" value={value} onChange={(e) => onChange(e.target.value)} />
-        {hasFinder && <button ref={button} type="button" disabled={busy} title="Opens a window of macOS" onClick={choose}>{busy ? 'Choosing' : 'Choose…'}</button>}
+        {hasFinder && <button ref={button} type="button" disabled={busy} onClick={choose}>{busy ? 'Choosing' : 'Choose…'}</button>}
       </div>
       <datalist id={`${id}-found`}>{found.map((f) => <option key={f} value={f} />)}</datalist>
       <Problem>{error}</Problem>
@@ -62,11 +62,11 @@ export function NewProject({ name: begun = '', onClose }: { name?: string; onClo
       go(added.name);
     });
   };
-  const note = !chosen ? (hasFinder ? 'Choose a folder, or make a new one in the same window. You can also write its path.' : 'Write the name of a folder after this. If there is none of that name, it is made.')
-    : state === 'new' ? `Makes the folder ${path}`
-    : state === 'empty' ? `The project is called “${name}”, like its folder.`
-    : state === 'used' ? `The project is called “${name}”, like its folder. Nothing in the folder is changed.`
-    : state === 'none' ? 'There is no such folder, and none to make it in.' : '';
+  const note = !chosen ? 'A folder that does not exist is created.'
+    : state === 'new' ? `Creates ${path}`
+    : state === 'empty' ? `Project name: ${name}`
+    : state === 'used' ? `Project name: ${name}. The folder is not changed.`
+    : state === 'none' ? 'Cannot be created: the folder above it does not exist.' : '';
   return (
     <Dialog title="New project" onClose={onClose}>
       <form className="task-form" onSubmit={submit}>
@@ -75,7 +75,7 @@ export function NewProject({ name: begun = '', onClose }: { name?: string; onClo
           <FolderInput id={id} value={folder} onChange={setFolder} field={field} button={button} />
           <p className="why" role="status">{note}</p>
         </div>
-        {(state === 'new' || state === 'empty') && <Switch label="Set up Git in it" note="Keeps a history, so that you can see what agents change, and they can commit it." on={git} onChange={setGit} />}
+        {(state === 'new' || state === 'empty') && <Switch label="Set up Git" note="To see what agents change, and let them commit." on={git} onChange={setGit} />}
         <Problem>{adding.error}</Problem>
         <div className="buttons end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={adding.busy || !chosen}>Add project</button></div>
       </form>

@@ -36,7 +36,7 @@ export function HideList({ config, first }: { config: CampusConfig; /** The one 
   );
   return (
     <section className="campus-hide" aria-label="Hide from campus">
-      <p className="why">Whatever is checked is hidden from the campus. The dashboard still shows it, its agents go on, and its place is kept.</p>
+      <p className="why">What is checked is hidden here only. Its agents go on.</p>
       {lines.length >= many && <input type="search" aria-label="Find a project or task" placeholder="Find a project or task" value={query} spellCheck={false} autoComplete="off" onChange={(e) => setQuery(e.target.value)} />}
       <ul ref={list}>
         {found.map((t) => {
@@ -49,7 +49,7 @@ export function HideList({ config, first }: { config: CampusConfig; /** The one 
           );
         })}
       </ul>
-      {!found.length && <p className="why" role="status">{all.length ? 'Nothing is called that.' : 'There is no project on the campus yet.'}</p>}
+      {!found.length && <p className="why" role="status">{all.length ? 'Nothing found.' : 'No projects yet.'}</p>}
       <div className="row"><small role="status">{hidden.length ? `${hidden.length} hidden` : 'Nothing is hidden'}</small><span className="spring" /><button type="button" disabled={!hidden.length} onClick={() => set(hidden.map((p) => p.id), false)}>Show all</button></div>
       <Problem onClose={() => setError('')}>{error}</Problem>
     </section>

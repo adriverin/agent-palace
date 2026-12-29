@@ -17,7 +17,7 @@ import { Writer } from './writer.tsx';
 const nameOf = (i: Item) => i.session.name || 'Untitled';
 const list = (names: string[]) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', '));
 
-const noFiles = 'It waits for an answer, and an answer cannot have files. Send them with the message after it.';
+const noFiles = 'An answer cannot have files. Send them with the next message.';
 
 interface Props {
   to: Target[];
@@ -103,7 +103,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
   /** For the agent that a message would go to. */
   const askToClear = (s: Session | undefined, message: string) => {
     if (s && clearable(s)) return setUnsure({ message, note: clearing(s), clear: s.key });
-    setProblem(!s && about === null ? 'Clear the context of one agent at a time.' : 'Nothing has been said that it could forget.');
+    setProblem(!s && about === null ? 'Clear the context of one agent at a time.' : 'There is nothing to clear.');
   };
   const clear = async (key: string) => {
     setBusy(true);
@@ -184,7 +184,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
     </li>
   );
   const talkRow = (project: string) => (
-    <li key={chatTarget(project)}><button type="button" aria-current={about === project} onClick={() => only(chatTarget(project))}><Bubble size={26} /><span>{talkName(project)}<small>{project ? 'Ask about the project as a whole' : 'Ask about everything that goes on'}</small></span></button></li>
+    <li key={chatTarget(project)}><button type="button" aria-current={about === project} onClick={() => only(chatTarget(project))}><Bubble size={26} /><span>{talkName(project)}<small>{project ? 'Ask about the project' : 'Ask about everything'}</small></span></button></li>
   );
   const open1 = about === null && not.length === 1 && chosen.length === 1 && not[0]!.ask ? chosen[0]! : null;
   return (
@@ -202,7 +202,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
           {supportsChat && <ul aria-label="Projects as a whole">{[...new Set([scope, ''])].map(talkRow)}</ul>}
           <ul aria-label="Orchestrators">
             {leads.map((i) => row(i.session.key, nameOf(i), <Avatar session={i.session} size={26} />, i.session.directs ? `Directs ${i.session.directs}` : 'Directs all projects'))}
-            {!leads.length && <li><button type="button" onClick={() => { setPicking(false); lead(text.trim() ? { prompt: text } : {}); }}><Hub size={26} /><span>Start an orchestrator<small>One agent that directs the others for you</small></span></button></li>}
+            {!leads.length && <li><button type="button" onClick={() => { setPicking(false); lead(text.trim() ? { prompt: text } : {}); }}><Hub size={26} /><span>New orchestrator<small>Directs the others for you</small></span></button></li>}
           </ul>
           {groups(workers).map((g) => (
             <ul key={g.project} aria-label={g.project}>
@@ -219,7 +219,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
         send={{ label: 'Send', off: busy || nothing || files.waits || (about === null ? chosen.length > 0 && !ready.length : barred.length > 0) }}
         text={{
           label: 'Message', field, commands, value: text, onChange: (t) => { setText(t); setSent(''); }, onFocus: () => { setNear(true); if (about !== null && !chat) onTalk(true); },
-          placeholder: all.length === 1 && all[0]!.d.how === 'answer' ? 'Answer its question' : about !== null ? `Ask about ${about || 'all projects'}` : chosen.length === 1 && chosen[0]!.session.directs !== null ? 'Tell it what you want done' : 'Write a message',
+          placeholder: all.length === 1 && all[0]!.d.how === 'answer' ? 'Answer its question' : about !== null ? `Ask about ${about || 'all projects'}` : chosen.length === 1 && chosen[0]!.session.directs !== null ? 'What should it do?' : 'Write a message',
         }}
         note={(problem || sent || unsure || hint || (about === null && chosen.length > 0 && barred.length > 0)) && (
           <div className="writer-note" role="status">
@@ -228,7 +228,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
             {unsure && <><p>{unsure.note}</p><button type="button" onClick={() => setUnsure(null)}>Cancel</button><button type="button" disabled={busy} onClick={() => void (unsure.clear ? clear(unsure.clear) : ask(unsure.message, true))}>{unsure.clear ? 'Clear context' : 'Go on here'}</button></>}
             {hint && !unsure && !problem && <><p className="of">{hint}</p><button type="button" onClick={() => onTalk(true)}>Show</button></>}
             {!sent && !problem && about === null && barred.length > 0 && <p>{chosen.length > 1 ? `Reaches ${ready.length} of ${chosen.length}. Not ${list(barred.map((n) => `${nameOf(n.item)} (${n.why})`))}.` : `${nameOf(barred[0]!.item)} ${barred[0]!.why}.`}</p>}
-            {open1 && <button type="button" onClick={() => { setDraft(open1.session.key, text); moveFiles('dock', open1.session.key); setText(''); onTo(null); open(open1.session.key); }}>Open it</button>}
+            {open1 && <button type="button" onClick={() => { setDraft(open1.session.key, text); moveFiles('dock', open1.session.key); setText(''); onTo(null); open(open1.session.key); }}>Open</button>}
           </div>
         )}
         choices={<>

@@ -41,7 +41,7 @@ export function Projects({ project, onChosen }: { project: string | null; onChos
             <Tally of={inside.get(p.name) ?? []} where={p.name} only={telling} words={2} onChoose={(kind) => choose(p.name, kind)} />
           </div>
         ))}
-        {searched && !found.length && <p className="empty" role="status">No project has this name.</p>}
+        {searched && !found.length && <p className="empty" role="status">Nothing found.</p>}
         {searched && !found.length && supportsProjects && <button className="make" onClick={() => { const name = query.trim(); setQuery(''); onChosen?.(); add(name); }}><span className="sign">{icons.plus}</span><span className="of">Create “{query.trim()}”</span></button>}
       </nav>
     </div>

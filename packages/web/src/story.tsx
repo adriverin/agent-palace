@@ -35,7 +35,7 @@ export function Story({ project, all, row = false }: { project: string; all: Ses
   if (!brief && !supportsHistory) return null;
   return (
     <div className={`gist ${row ? 'row-of-its-own' : ''}`}>
-      <button type="button" popoverTarget={id} aria-busy={writing.busy} aria-label={`Summary and history of ${project}`} title="Summary and history">{icons.story}<span className="of">{writing.busy ? 'Writing the summary' : writing.error ? 'The summary could not be written' : brief?.body.headline ?? 'Summary and history'}</span>{icons.down}</button>
+      <button type="button" popoverTarget={id} aria-busy={writing.busy} aria-label={`Summary and history of ${project}`} title="Summary and history">{icons.story}<span className="of">{writing.busy ? 'Writing the summary' : writing.error ? 'Summary failed' : brief?.body.headline ?? 'Summary and history'}</span>{icons.down}</button>
       {/* A popover of the browser: it stands above everything, and Escape or a press elsewhere closes it. */}
       <div ref={sheet} id={id} popover="auto" role="dialog" aria-label={`Story of ${project}`} className="story" onBeforeToggle={(e) => { const opens = e.newState === 'open'; setOpen(opens); if (!opens) reset(); }}>
         {open && <Told project={project} all={all} past={past} error={error} writing={writing} onMore={more} onClose={() => sheet.current?.hidePopover()} />}
@@ -58,12 +58,12 @@ function Told({ project, all, past, error, writing, onMore, onClose }: { project
             <Ahead of={b} />
             {b.story && <><h3>How it got here</h3>{b.story.map((p, n) => <p key={n}>{p}</p>)}</>}
           </section>
-        ) : <p className="muted">There is no summary yet. A small model can write one from the conversations of the agents, the commits and the README. That uses a little of your plan.</p>}
+        ) : <p className="muted">No summary yet. A small model reads the conversations, commits and README for it, and uses a little of your plan.</p>}
         {supportsHistory && <History past={past} onOpen={onClose} onMore={onMore} />}
         <Problem>{error}</Problem>
       </div>
       <footer>
-        <span className="why">{brief && <>Written by {brief.by} {ago(now - brief.madeAt)}.{moved > 0 && ` ${moved} ${moved === 1 ? 'agent has' : 'agents have'} moved on since.`}</>}</span>
+        <span className="why">{brief && <>By {brief.by}, {ago(now - brief.madeAt)}{moved > 0 && `, ${moved} moved on since`}</>}</span>
         <Summarise of={{ project }} again={!!brief} action={writing} />
       </footer>
     </>
@@ -83,7 +83,7 @@ export function History({ past, onOpen, onMore }: { past: Past | null; onOpen: (
   return (
     <section aria-label="History">
       <h3>History{past?.git && <span className="why">{past.git.total} {past.git.total === 1 ? 'commit' : 'commits'}{past.git.branch && ` on ${past.git.branch}`} since {longDate(past.git.since)}</span>}</h3>
-      {!past ? <p className="why">Loading.</p> : !past.steps.length && <p className="why">Nothing yet. What agents finish and what is committed will stand here.</p>}
+      {!past ? <p className="why">Loading.</p> : !past.steps.length && <p className="why">Nothing yet.</p>}
       {byDay(past?.steps ?? [], now).map(({ day, steps }) => (
         <section key={day} className="day" aria-label={day}>
           <h4>{day}</h4>

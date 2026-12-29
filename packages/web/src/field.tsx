@@ -39,7 +39,7 @@ export function LongText({ field, value, up = false, whole = false, onKeyDown, .
     <span className={`long ${up ? 'up' : ''} ${large ? 'large' : ''}`} ref={box}>
       <textarea ref={field} value={value} onKeyDown={keys} {...rest} />
       {!whole && <button type="button" className="icon enlarge" aria-label={large ? 'Smaller field' : 'Larger field'} title={large ? 'Smaller field (Esc)' : 'Larger field'} aria-pressed={large} onClick={() => { setLarge(!large); setDragged(null); field.current!.focus(); }}>{large ? icons.shrink : icons.enlarge}</button>}
-      {!whole && <span className="stretch" role="separator" aria-orientation="horizontal" aria-label="Height of the field" tabIndex={0} title="Drag to change the height. Double-click to reset it."
+      {!whole && <span className="stretch" role="separator" aria-orientation="horizontal" aria-label="Height of the field" tabIndex={0} title="Drag to resize, double-click to reset"
         onDoubleClick={() => { setLarge(false); setDragged(null); }}
         onKeyDown={(e) => {
           const by = e.key === (up ? 'ArrowUp' : 'ArrowDown') ? step : e.key === (up ? 'ArrowDown' : 'ArrowUp') ? -step : 0;

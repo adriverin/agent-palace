@@ -42,15 +42,18 @@ export function Writer({ note, choices, files, cwd, shut = false, text: t, long,
     'aria-label': t.label, ...commands.props, placeholder: t.placeholder, value, disabled: shut, onFocus: t.onFocus, onChange: (e: { target: { value: string } }) => t.onChange(e.target.value),
     onKeyDown: (e: KeyboardEvent) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && (long ? e.metaKey || e.ctrlKey : !e.shiftKey) && !e.nativeEvent.isComposing) { e.preventDefault(); onSend(); } },
   };
+  const written = long ? <LongText field={field} {...props} {...long} up rows={4} /> : <textarea ref={field} rows={1} {...props} />;
   return (
     <>
       {note}
       <div className="writer-row choices">{choices}</div>
       <Chips files={files} />
       {adding && <AttachMore files={files} cwd={cwd} onClose={() => { setAdding(false); field.current?.focus(); }} />}
+      {/* What has to be read to its end is above the arrow, not beside it. */}
+      {long?.whole && <div className="writer-row">{written}</div>}
       <div className="writer-row">
         <AttachButton open={adding} onOpen={setAdding} disabled={shut} />
-        {long ? <LongText field={field} {...props} {...long} up rows={4} /> : <textarea ref={field} rows={1} {...props} />}
+        {long?.whole ? <span className="spring" /> : written}
         {hint}
         <IconButton type="submit" className="send" label={send.label} disabled={send.off}>{icons.up}</IconButton>
       </div>

@@ -58,21 +58,21 @@ function MapSheet({ frame: { state, scene }, go, look, close, change, closed }: 
   const says = (id: string) => tally(scene.places.get(id)?.counts ?? {}), waits = (id: string) => scene.places.get(id)?.issues.length ?? 0, name = (t: TownPlace) => scene.places.get(t.id)?.name ?? projectOf(t);
   return (
     <Dialog title="All projects" onClose={close}>
-      {closed && <p className="campus-gone" role="alert">“{closed}” has closed, because nothing is open there any more.</p>}
+      {closed && <p className="campus-gone" role="alert">“{closed}” has closed: nothing is open there.</p>}
       <div className="buttons small">
         <button className="primary" onClick={() => { close(); acts.project(); }}>{icons.plus}New project</button>
         <button onClick={() => change(castle)}>{icons.settings}Customise</button>
         {open.length > 0 && <Hide change={change} id={castle} />}
       </div>
       <ul className="destinations">
-        {middle && <Line icon={icons.frame} name={scene.places.get(castle)?.name ?? middle.name} about={says(castle) || 'For who directs all projects'} onOpen={() => look(castle)}><button aria-label={`Jump to ${middle.name}`} onClick={() => go({ kind: 'building', id: castle })}>Jump</button></Line>}
+        {middle && <Line icon={icons.frame} name={scene.places.get(castle)?.name ?? middle.name} about={says(castle) || 'Orchestrators'} onOpen={() => look(castle)}><button aria-label={`Jump to ${middle.name}`} onClick={() => go({ kind: 'building', id: castle })}>Jump</button></Line>}
         {open.sort(byName(name)).sort((a, b) => Number(!!a.hidden) - Number(!!b.hidden) || waits(b.id) - waits(a.id)).map((t) => (
-          <Line key={t.id} icon={icons.map} name={name(t)} about={[t.hidden ? 'Hidden' : '', says(t.id) || 'Nobody there yet'].filter(Boolean).join(' · ')} onOpen={() => look(t.id)}>
+          <Line key={t.id} icon={icons.map} name={name(t)} about={[t.hidden ? 'Hidden' : '', says(t.id) || 'No agents yet'].filter(Boolean).join(' · ')} onOpen={() => look(t.id)}>
             {!t.hidden && <button aria-label={`Jump to ${name(t)}`} onClick={() => go({ kind: 'town', id: t.id })}>Jump</button>}
           </Line>
         ))}
       </ul>
-      {!open.length && <p className="why">Each project with something open is a town here. There is none yet.</p>}
+      {!open.length && <p className="why">No towns yet. Each project with open work is one.</p>}
     </Dialog>
   );
 }
@@ -102,12 +102,12 @@ function TownSheet({ town, frame, history, here, go, look, open, close, change, 
   const waiting = (members.get(town.id) ?? []).filter((a) => a.needs).sort((a, b) => urgency(a) - urgency(b));
   return (
     <Dialog title={scene.places.get(town.id)?.name ?? name} onClose={close}>
-      <Head frame={frame} id={town.id} what={town.hidden ? 'Hidden from the campus' : 'Project'}><button className="link" onClick={() => look(theMap)}>{icons.back}All projects</button></Head>
+      <Head frame={frame} id={town.id} what={town.hidden ? 'Hidden' : 'Project'}><button className="link" onClick={() => look(theMap)}>{icons.back}All projects</button></Head>
       <div className="buttons small">
         <button className="primary" onClick={then(() => addTask(town.project))}>{icons.plus}New task</button>
         <button onClick={then(() => acts.launch({ project: town.project }))}>{icons.addAgent}New agent</button>
         {everyone.length > 0 && <button onClick={then(() => acts.write([`project:${name}`]))}>{icons.write}Write to everyone</button>}
-        {!town.hidden && here.place !== town.id && <button onClick={() => go({ kind: 'town', id: town.id })}>{icons.map}Jump there</button>}
+        {!town.hidden && here.place !== town.id && <button onClick={() => go({ kind: 'town', id: town.id })}>{icons.map}Jump</button>}
         {!town.hidden && <button onClick={() => change(town.id)}>{icons.settings}Customise</button>}
         <Hide change={change} id={town.id} />
       </div>
@@ -115,7 +115,7 @@ function TownSheet({ town, frame, history, here, go, look, open, close, change, 
       <ul className="destinations">
         {waiting.map((a) => <Person key={a.key} a={a} open={open}>{!town.hidden && !buildings.some((b) => b.hidden && members.get(b.id)?.includes(a)) && <button aria-label={`Jump to ${label(a)}`} onClick={() => go({ kind: 'agent', key: a.key })}>Jump</button>}</Person>)}
         {buildings.map((b) => (
-          <Line key={b.id} icon={icons.frame} name={sign(b)} about={[b.hidden ? 'Hidden' : '', b.prefix, tally(scene.places.get(b.id)?.counts ?? {}) || (b.prefix ? 'Nobody there yet' : 'For who directs this project')].filter(Boolean).join(' · ')} onOpen={() => look(b.id)}>
+          <Line key={b.id} icon={icons.frame} name={sign(b)} about={[b.hidden ? 'Hidden' : '', b.prefix, tally(scene.places.get(b.id)?.counts ?? {}) || (b.prefix ? 'No agents yet' : 'Orchestrators')].filter(Boolean).join(' · ')} onOpen={() => look(b.id)}>
             {!town.hidden && !b.hidden && <button aria-label={`Jump to ${sign(b)}`} onClick={() => go({ kind: 'building', id: b.id })}>Jump</button>}
           </Line>
         ))}
@@ -133,29 +133,29 @@ function BuildingSheet({ b, frame, history, here, go, look, open, close, change,
   const sign = scene.places.get(b.id)?.name ?? b.name, on = all.flatMap((a) => state.sessions.get(a.key)?.session ?? []);
   return (
     <Dialog title={sign} heading={task && <Name value={task.name} what="the task" onSave={(to) => renameTask(task.project, task.name, to, b)} />} onClose={close}>
-      <Head frame={frame} id={b.id} what={b.prefix ? [b.prefix, task && sign !== task.name ? `“${sign}” on its sign` : '', away ? 'Hidden from the campus' : ''].filter(Boolean).join(' · ') : town ? 'For the whole project' : 'For all projects'} about={task?.about}>
+      <Head frame={frame} id={b.id} what={b.prefix ? [b.prefix, task && sign !== task.name ? `“${sign}” on its sign` : '', away ? 'Hidden' : ''].filter(Boolean).join(' · ') : town ? 'For the whole project' : 'For all projects'} about={task?.about}>
         <button className="link" onClick={() => look(b.town)}>{icons.back}<span>{town ? scene.places.get(town.id)?.name ?? name : 'All projects'}</span></button>
       </Head>
-      {directs && <p className="why">Orchestrators {town ? 'of this project' : 'for all projects'} sit here, and whoever answers the message bar about {town ? 'it' : 'them'}.</p>}
+      {directs && <p className="why">Orchestrators and the project conversation sit here.</p>}
       <div className="buttons small">
-        <button className="primary" onClick={then(() => addAgent(b.id))}>{icons.addAgent}{directs ? 'Start an orchestrator' : 'New agent'}</button>
+        <button className="primary" onClick={then(() => addAgent(b.id))}>{icons.addAgent}{directs ? 'New orchestrator' : 'New agent'}</button>
         {task && who.length > 0 && <button onClick={then(() => acts.write([taskTarget(name, task.name)]))}>{icons.write}Write to everyone</button>}
         {task && <button onClick={then(() => acts.task({ project: task.project, name: task.name }))}>{icons.more}Edit task</button>}
-        {!away && here.building !== b.id && <button onClick={() => go({ kind: 'building', id: b.id })}>{icons.map}Jump there</button>}
+        {!away && here.building !== b.id && <button onClick={() => go({ kind: 'building', id: b.id })}>{icons.map}Jump</button>}
         {!away && <button onClick={() => change(b.id)}>{icons.settings}Customise</button>}
         {task && <Hide change={change} id={b.id} />}
       </div>
       {task && <Summary whole of={{ project: task.project, task: task.name }} brief={taskBrief(state, task.project, task.name)} about={on} />}
-      {standing > 0 && <p className="why">{standing} {standing === 1 ? 'has' : 'have'} no desk, because the largest building has {sizes.at(-1)}. They work like the others.</p>}
+      {standing > 0 && <p className="why">{standing} without a desk: the building is full. They work like the others.</p>}
       <ul className="destinations">
         {who.map((a) => <Person key={a.key} a={a} open={open}>
-          {!away && room && seated.has(a.key) && <button aria-label={`Move ${label(a)} to another desk`} title="Give it another desk in this building" onClick={() => change(b.id, { mover: a.key })}>Move</button>}
+          {!away && room && seated.has(a.key) && <button aria-label={`Move ${label(a)} to another desk`} title="Another desk" onClick={() => change(b.id, { mover: a.key })}>Move</button>}
           {!away && seated.has(a.key) && <button aria-label={`Jump to ${label(a)}`} onClick={() => go({ kind: 'agent', key: a.key })}>Jump</button>}
         </Person>)}
       </ul>
-      {!who.length && <p className="why">Nobody is here yet.</p>}
+      {!who.length && <p className="why">No agents yet.</p>}
       {task && <Happened of={{ project: task.project, task: task.name }} all={on} begin={history} open={close}>
-        <p className="why">What was committed stands in the history of <button className="link" onClick={() => look(b.town, true)}>{name}</button>.</p>
+        <p className="why">Commits are in the history of <button className="link" onClick={() => look(b.town, true)}>{name}</button>.</p>
       </Happened>}
     </Dialog>
   );

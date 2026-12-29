@@ -37,7 +37,7 @@ npm run demo     # the same page with scripted agents: no plan usage, nothing sa
 - **Permissions**: an agent asks here what it would ask in its own app, and nothing else. For Claude that is the mode in your settings or, if they name none, the auto mode that its terminal starts in: Claude checks each step itself, lets routine ones pass and holds back risky ones. Codex and added agents follow their own settings. To decide about every step, choose "Ask me about every step" when you start an agent, or "Ask me" under Details in its panel; "Automatic" there, or "Stop asking for routine steps" under a request, turns that off. A conversation that you resume here keeps what you chose. An orchestrator cannot change it.
 - **Stopping the app** stops the Claude agents it launched, and those you added. The next prompt resumes them. Codex agents keep running.
 
-“How it works”, under the dots at the top, explains the page in short. Past conversations, Settings and “Open on a phone” are there too. Settings, the access token and the database are in `~/Library/Application Support/AgentControlCentre`.
+“How it works”, under the dots at the top, explains the page in short. Past conversations, Settings and “Open on phone” are there too. Settings, the access token and the database are in `~/Library/Application Support/AgentControlCentre`.
 
 ### Game Visualisation
 
@@ -76,7 +76,7 @@ Try asking an agent started here, “Read the current dashboard plan. Break gues
 
 The agent can use `list_tasks`, `create_task` and `create_subtask` in its current project. Orchestrators can plan in the projects they direct. These tools add cards directly to the dashboard. `create_subtask` writes a card for an agent that starts later: its prompt, and if wanted which agent and model does it, what it waits for, and how it starts then. They leave existing cards and external Kanvas boards alone. The first prompt of a card that an agent wrote says so, unless you opened the card and sent it yourself.
 
-**Agents can plan tasks** is on by default in Settings. You can switch it off independently of **Agents can start the next one**. Planning itself starts no agents: a card that would follow at once, because what it waits for has finished already, asks you first. If an older conversation lacks these tools, start a new agent from the updated dashboard.
+**Agents can plan tasks** is on by default in Settings. You can switch it off independently of **Agents can start others**. Planning itself starts no agents: a card that would follow at once, because what it waits for has finished already, asks you first. If an older conversation lacks these tools, start a new agent from the updated dashboard.
 
 ### One agent after another
 
@@ -118,7 +118,7 @@ Press the eraser above a prompt, or "Clear context" under Details, or send `/cle
 
 ### Choosing the model and the effort
 
-Under "New agent", "What comes next" and "Start an orchestrator", the list below the agents shows the models of the one you chose. Above a prompt, a second list next to the agents changes the model of a conversation: choose one and send, and it answers that prompt and all that follow. A third one says **how much it reasons**.
+Under "New agent", "What comes next" and "New orchestrator", the list below the agents shows the models of the one you chose. Above a prompt, the button with the name of the agent opens one window for agent and model. Beside it is the **effort**, which is how much it reasons. Choose and send: it holds from that prompt on.
 
 | Agent | What is listed |
 |---|---|
@@ -126,8 +126,8 @@ Under "New agent", "What comes next" and "Start an orchestrator", the list below
 | Codex | What its server offers your account |
 | Others | What the agent offers, once one has been started since the app began. Before that you can type the name |
 
-- **Your default** names no model, so the agent uses the one from its own settings. The app cannot see which one that is before the agent has started.
-- "Another one…" takes the name of a model that is not listed.
+- **Default** names no model, so the agent uses the one from its own settings. The app cannot see which one that is before the agent has started.
+- "Other…" takes the name of a model that is not listed.
 - **Effort** has only the levels that the chosen model offers, as the agent itself reports them, and there is no list for a model without any. It holds from the next prompt on and stays with the conversation, like the model. More effort gives more thorough answers, but takes longer and uses more of the plan. Other agents (ACP) name the levels only for the model that they use at the moment.
 - The lists come from the agents themselves, so new models appear without an update of this app. Asking uses nothing of the plan.
 - If the agent is at work, Claude changes at its next step, and Codex with its next turn.
@@ -199,10 +199,10 @@ cd ~/Desktop/agent_dashboard && npm start   # your folder of this app
 
 **Any browser on this Mac:** open `http://127.0.0.1:7420`. The first time, macOS asks whether that browser may come in and shows a number, which has to be the one on the page. `npm start` signs in your usual browser without this question, and `npm run acc -- open "Google Chrome"` does the same for another one while the app is running. The question is there because anything on this Mac can open that address, also a program that an agent has started, and whoever is in can give permissions.
 
-**A phone or another computer:** press the dots at the top, then “Open on a phone”, switch on "Let other devices connect" and scan the code with the camera. A code works once and for ten minutes. After that the phone opens the same address without a code. On an iPhone, "Add to Home Screen" gives it an icon. iOS keeps that page apart from Safari, so it has to be let in once more: press "Copy link" on the Mac and paste it there. The same helps on a computer without a camera. If macOS asks whether `node` may accept connections, allow it.
+**A phone or another computer:** press the dots at the top, then “Open on phone”, switch on "Let other devices connect" and scan the code with the camera. A code works once and for ten minutes. After that the phone opens the same address without a code. On an iPhone, "Add to Home Screen" gives it an icon. iOS keeps that page apart from Safari, so it has to be let in once more: press "Copy link" on the Mac and paste it there. The same helps on a computer without a camera. If macOS asks whether `node` may accept connections, allow it.
 
 - A device can do what you can do on the page, also give permissions. It cannot let others in. You can remove a device at any time, and it is out at once.
-- **From anywhere, with [Tailscale](https://tailscale.com):** if this Mac is connected to it, the page offers two codes. “Anywhere, with Tailscale” works wherever the phone is, also at home, as long as Tailscale is on there and signed in to the same network. “On the same Wi-Fi” needs nothing on the phone. A browser keeps what lets it in for one address, so a phone that came in by Wi-Fi needs one more code for Tailscale. If your network has access rules, they must allow the phone to reach this Mac on port 7420.
+- **From anywhere, with [Tailscale](https://tailscale.com):** if this Mac is connected to it, the page offers two codes. “Tailscale” works wherever the phone is, also at home, as long as Tailscale is on there and signed in to the same network. “Same Wi-Fi” needs nothing on the phone. A browser keeps what lets it in for one address, so a phone that came in by Wi-Fi needs one more code for Tailscale. If your network has access rules, they must allow the phone to reach this Mac on port 7420.
 - Others in your Tailscale network can open the page, but without a code from your Mac they only see that they are not connected.
 - Your Mac has to be awake, and the app has to run. While devices may connect, the app keeps a Mac that is plugged in from falling asleep by itself. On battery, or with the lid closed, it sleeps as usual and cannot be reached.
 - What the device and the Mac send each other is encrypted, with a key of its own for each device. The page itself comes without HTTPS, which a home network cannot offer without installing a certificate on the phone. Someone who controls the network could therefore replace the page, so use the Wi-Fi code on networks you trust. Tailscale encrypts the page on the way as well.

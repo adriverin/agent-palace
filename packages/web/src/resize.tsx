@@ -23,7 +23,7 @@ export function useWidth(app: RefObject<HTMLElement | null>, shown: Tab) {
     };
     const panel = (e: { currentTarget: HTMLElement }) => e.currentTarget.parentElement!.getBoundingClientRect();
     return (
-      <div className="handle" role="separator" aria-orientation="vertical" aria-label="Width of this panel" tabIndex={0} title="Drag to change the width. Double-click to reset it."
+      <div className="handle" role="separator" aria-orientation="vertical" aria-label="Width of this panel" tabIndex={0} title="Drag to resize, double-click to reset"
         onDoubleClick={() => save(null)}
         onKeyDown={(e) => {
           const by = e.key === 'ArrowLeft' ? step : e.key === 'ArrowRight' ? -step : 0;

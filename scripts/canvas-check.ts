@@ -13,7 +13,7 @@ try {
   await check('changes: what this agent edited comes first, with its lines, and a line can be mentioned', async () => {
     await card('Find the refund rounding bug').click();
     await panel.getByRole('button', { name: 'Changes' }).click();
-    const own = changes.locator('section').filter({ hasText: 'Edited by this agent' }), other = changes.locator('section').filter({ hasText: 'Also changed in this folder' });
+    const own = changes.locator('section').filter({ hasText: 'Edited by this agent' }), other = changes.locator('section').filter({ hasText: 'Also changed' });
     await seen(own.getByText('src/refund.ts'));
     await seen(own.locator('.line.add', { hasText: 'return round(total);' }));
     await seen(own.locator('.line.del', { hasText: 'round(l.price * l.count)' }));
@@ -86,7 +86,7 @@ try {
     await node('Format the landing page').hover();
     await drag({ x: from[0]! + from[2]!, y: from[1]! + from[3]! / 2 }, middle(all['Choose a font']!));
     const line = () => [...demo.hub.links.values()].find((l) => l.from === keys.ask && l.to === keys.failed), sheet = page.getByRole('dialog', { name: 'After Format the landing page' });
-    await seen(sheet.getByText('Choose a font runs in a terminal, so nothing can be sent to it from here.', { exact: false }));
+    await seen(sheet.getByText('Choose a font runs in a terminal and cannot get prompts from here.', { exact: false }));
     await sheet.getByRole('button', { name: 'Cancel' }).click();
     await gone(sheet);
     await node('Format the landing page').hover();
