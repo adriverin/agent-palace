@@ -1,0 +1,44 @@
+# Installs and tests every push on clean machines, without claude, codex, a login or a secret.
+name: Check
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # A pull request from a branch of this repository was tested when that was pushed.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'macOS, Apple Silicon', runner: macos-26, node: '24' }
+          # GitHub retires this one on 29 November 2027. macos-26-intel is there too, but at the end of 2026 its jobs
+          # sometimes froze: https://github.com/actions/runner-images/issues/15596
+          - { name: 'macOS, Intel', runner: macos-15-intel, node: '24' }
+          - { name: 'Linux, x64', runner: ubuntu-24.04, node: '24' }
+          # The oldest Node that the README promises.
+          - { name: 'Linux, arm64, Node 24.0.0', runner: ubuntu-24.04-arm, node: '24.0.0' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          # Installed from nothing each time, as by somebody new.
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Start the app without claude and codex
+        run: npm run test:start

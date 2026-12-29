@@ -17,6 +17,7 @@
     "doctor": "node scripts/needs-node.cjs && node scripts/doctor.ts",
     "typecheck": "node scripts/needs-node.cjs && tsc --noEmit",
     "test": "node scripts/needs-node.cjs && node --test --test-force-exit --test-timeout=20000 'packages/*/test/*.test.ts'",
+    "test:start": "node scripts/needs-node.cjs && node scripts/start-check.ts",
     "test:live": "node scripts/live-check.ts",
     "test:live-next": "node scripts/live-next.ts",
     "test:live-lead": "node scripts/live-lead.ts",

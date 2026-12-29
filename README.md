@@ -328,6 +328,7 @@ Do not give an agent a general permission for `npm run acc`: with it, the agent 
 |---|---|---|
 | `npm test` | Unit tests with recorded events and fake providers | None |
 | `npm run typecheck` | Type check | None |
+| `npm run test:start` | `npm start` on a computer without claude and codex, with an empty home folder: the page opens, the app answers and stops | None |
 | `npm run test:ui` | Drives the page in Chrome with scripted agents: conversations, projects and tasks, canvas, agents that follow on each other, commands and limits, changes, Kanvas, an ACP agent, the message bar, questions about a project, codes, orchestrators, summaries, new projects and the history of one, the campus, double-clicks, other browsers and a phone | None |
 | `npm run test:live` | Kills and restarts the background process with real agents | A little |
 | `npm run test:live-lead` | Claude directs a Codex agent and the other way round; plans and summaries | A little |
