@@ -389,10 +389,10 @@ export class Store {
   }
   /** What the agents of a project, or of one task in it, came to, latest first: for each agent and day the last result. The day is that of this Mac. */
   results(project: string, limit: number, task?: string): Result[] {
-    // With max(), SQLite takes the other columns from the row that has the maximum.
+    // Without numbers for the parameters: the first Node 24 cannot fill in one that stands twice. With max(), SQLite takes the other columns from the row that has the maximum.
     return this.db.prepare(`SELECT session_key, max(opened_at) AS at, kind, title, detail, count(*) AS turns FROM inbox_items
-      WHERE kind IN ('finished', 'failed', 'question') AND session_key IN (SELECT key FROM sessions WHERE project = ?1 AND (?3 IS NULL OR task = ?3)) AND session_key NOT IN (SELECT session_key FROM orchestrators)
-      GROUP BY session_key, date(opened_at / 1000, 'unixepoch', 'localtime') ORDER BY at DESC LIMIT ?2`).all(project, limit, task ?? null)
+      WHERE kind IN ('finished', 'failed', 'question') AND session_key IN (SELECT key FROM sessions WHERE project = ? AND (? IS NULL OR task = ?)) AND session_key NOT IN (SELECT session_key FROM orchestrators)
+      GROUP BY session_key, date(opened_at / 1000, 'unixepoch', 'localtime') ORDER BY at DESC LIMIT ?`).all(project, task ?? null, task ?? null, limit)
       .map((r: any): Result => ({ key: r.session_key, at: r.at, kind: r.kind, text: r.kind === 'question' ? r.title : r.detail || r.title, turns: r.turns }));
   }
   logDecision(sessionKey: string, requestId: string, title: string, detail: string, answer: Answer, by = '') {

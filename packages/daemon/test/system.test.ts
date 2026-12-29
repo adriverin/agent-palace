@@ -62,7 +62,7 @@ test('the command line gives a link that signs a browser in once', async () => {
   const at = (f: string) => path.resolve(import.meta.dirname, '../src', f), env = { ...process.env, ACC_HOME: dir, ACC_PORT: '0', DISPLAY: '', WAYLAND_DISPLAY: '' };
   const link = () => spawnSync(process.execPath, [at('cli.ts'), 'link'], { env, encoding: 'utf8' }), none = link();
   assert.deepEqual([none.status, none.stdout], [1, '']);
-  assert.match(none.stderr, /^The daemon is not running/);
+  assert.match(none.stderr, /^The daemon is not running/m);
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ port: 0, codex: false, claude: [] }));
   // Never with --open on a Mac: it would open the browser of whoever runs the tests.
   const daemon = spawn(process.execPath, [at('main.ts'), ...(process.platform === 'darwin' ? [] : ['--open'])], { env, stdio: ['ignore', 'pipe', 'inherit'] });
