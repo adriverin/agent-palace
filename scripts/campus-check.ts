@@ -559,11 +559,11 @@ try {
     // The tasks of a hidden project are hidden with it, and have nothing of their own to choose.
     assert(await list.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: /^website/ }) }).getByRole('checkbox', { disabled: true }).first().isChecked());
     await shot('campus-hide-list');
-    const find = list.getByLabel('Find a project or task');
-    await find.fill(task);
+    const field = list.getByLabel('Find a project or task');
+    await field.fill(task);
     await seen(tick('shop'));
     await gone(tick('website'));
-    await find.fill('');
+    await field.fill('');
     await button('Show all').click();
     await seen(list.getByText('Nothing is hidden', { exact: true }));
     assert.equal(JSON.stringify(layout()), before);
@@ -571,7 +571,10 @@ try {
     // A task alone: whoever is in it can still be opened, and its own sheet leads back to the list.
     await tick(task).check();
     await close();
-    await jump(task);
+    // The page learns a moment later that it is hidden, and before that one would walk there.
+    await find(task);
+    await seen(dialog.getByRole('listitem').filter({ hasText: 'Hidden' }));
+    await key('Enter');
     await seen(dialog.getByText('Hidden from the campus'));
     await button('Hide from campus').click();
     await tick(task).uncheck();
