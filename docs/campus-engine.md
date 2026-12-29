@@ -78,6 +78,19 @@ The places depend on the zoom but not on the camera, so that nothing jumps while
 
 **Paths** use a search called A*. Each step considers the distance already walked and a lower bound for the rest. We estimate the remaining cost from straight and diagonal steps at the cheapest tile price. Looking first at the smallest sum finds the cheapest route without exploring the entire world. A path costs a little less per step than grass, so the character favours roads when the detour is short.
 
+## Where buildings stand
+
+`world/land.ts` turns the stored plots into tiles. A plot says only in which column a place is, and what it is above and below of. What is free, closed or hidden takes up no land, so buildings stand as close together as they can at any size:
+
+- All buildings and towns are 16 tiles wide, and all columns are 4 tiles apart. So nothing ever moves to the side when something grows.
+- In a column there are 4 tiles between a building and the one below it: a street of three tiles that bends by one. This is also the space for the sign of the lower one, at the zoom of the overview. Below the square before the hall it is a little more.
+- Each column has two stacks. One grows upwards from the main street, the other downwards. Every other column is shifted, so that the streets do not run straight through.
+- Rivers, lakes, orchards and rings of stones lie around the town and not between buildings. A lake has its place on the land and stays until a building needs that.
+
+**What moves.** The middle never does, and all places keep their order and neighbours for good. When a building grows, shrinks, closes or opens, only those further out in its own stack make room or close up. A new building comes at the outside of a stack. The engine keeps the character and the picture with whatever stands nearest to each (`anchorOf` in `reach.ts`), so that what one looks at stays where it is, and what makes room is somewhere else. A saved `Viewpoint` remembers that too.
+
+Campuses from before this layout have the same plots, so they open closer together with the same neighbours, and nothing in the database changes.
+
 ## When the picture moves
 
 Only when the user asks for it:
@@ -100,7 +113,7 @@ Searching for a town with `goTo` stops in front of its gate. A click goes in. A 
 
 The page supplies `setWorld(world, { scene, at })`. The engine installs both inputs together, then resolves an optional destination in the new world. Otherwise it uses the standing position outside the town just left or the new world's spawn. The first picture of the destination brightens over about 140 ms. No timer is needed to switch worlds. Checking for crossings on movement keeps an arrival from sending the character straight back.
 
-A change in the same place preserves the camera and a walk that is still possible. New walls get a brief sparkle when a building grows. A character inside a shrinking or removed building returns to the tile before its door. When the generator crops the old doorway out of the world or replaces it with trees, the engine spreads out from the spawn tile through all walkable neighbours and chooses the reachable position closest to the door. Reduced motion skips these effects, idle movement and travel fades.
+A change in the same place preserves the picture and a walk that is still possible, also when places have moved. New walls get a brief sparkle when a building grows. A character inside a shrinking or removed building returns to the tile before its door. When the generator crops the old doorway out of the world or replaces it with trees, the engine spreads out from the spawn tile through all walkable neighbours and chooses the reachable position closest to the door. Reduced motion skips these effects, idle movement and travel fades.
 
 A finished or failed agent can be far away. The page should include `town: townId(project)` in that signal. The map has only the castle's desks and an agent key alone carries no project. If the town is omitted and the agent has a current issue, the engine can also locate it in the list of issues. The engine ignores a signal outside the view.
 

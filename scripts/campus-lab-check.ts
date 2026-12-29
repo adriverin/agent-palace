@@ -9,7 +9,7 @@ import type { Made } from './campus-lab-scene.ts';
 
 import type { World } from '../packages/campus/src/world/types.ts';
 
-interface Lab { Land: typeof import('../packages/campus/src/engine/walk.ts').Land; travel(place: string): void; fixture(place?: string): World; generate: typeof import('../packages/campus/src/world/generate.ts').generate; engine: Engine; made: Made; heard: string[]; invent(projects: number, agents: number, kind: 'rest', seed?: number, tasks?: number, map?: boolean): Made; step(n: number): void; close(): void }
+interface Lab { Land: typeof import('../packages/campus/src/engine/walk.ts').Land; travel(place: string): void; fixture(place?: string): World; generate: typeof import('../packages/campus/src/world/generate.ts').generate; engine: Engine; made: Made; heard: string[]; invent(projects: number, agents: number, kind: 'rest', seed?: number, tasks?: number, map?: boolean): Made; step(n: number): void; close(): void; /** Only where a check has put them. */ now(): World; next(): void }
 const here = () => (globalThis as unknown as { lab: Lab }).lab;
 const lab = await openLab(), browser = await chromium.launch({ channel: 'chrome' }), wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 let passed = 0, failed = 0;
@@ -329,6 +329,34 @@ async function reading() {
     }
     assert(over <= 2, `${over} of ${some.length} cover somebody who waits`);
   });
+  await check('with one, five, twenty and a hundred buildings each sign stands above its own, also after they have grown', async () => {
+    for (const many of [1, 5, 20, 100]) for (const grown of [false, true]) for (const zoom of many > 20 ? [0.75, 0.4] : [0.75]) {
+      const { rects, landmark } = await p.run((l, [many, grown]: [number, boolean]) => {
+        const m = l.invent(1, many * 2, 'rest', 3, many), w = grown ? l.generate({ ...m.config, buildings: m.config.buildings.map((b, i) => (b.prefix && i % 3 ? { ...b, size: i % 4 } : b)) }, m.world.place) : m.world;
+        l.engine.setWorld(w, { scene: m.scene, at: { kind: 'point', at: { x: w.spawn.x, y: w.spawn.y } } });
+        return { rects: w.buildings.map((b) => ({ id: b.id, ...b.rect })), landmark: w.landmark!.at };
+      }, [many, grown] as [number, boolean]);
+      await p.level('town');
+      await page.mouse.move(720, 450);
+      if (zoom < 0.5) for (let i = 0; i < 3; i++) await page.mouse.wheel(0, 75);
+      // Only a view that was moved by hand says where its middle is, when the land is smaller than the window.
+      await page.mouse.down();
+      await page.mouse.move(700, 440, { steps: 3 });
+      await page.mouse.up();
+      await page.mouse.move(3, 3);
+      await p.sleeps();
+      const all = (await cards()).filter((c) => c.id !== 'vacant'), v = await p.view(), z = v.zoom, c = v.camera!, where = `${many}${grown ? ' grown' : ''} at ${z.toFixed(2)}`;
+      const at = (r: Box) => ({ x: 720 + (r.x - c.x) * 16 * z, y: 450 + (r.y - c.y) * 16 * z, w: r.w * 16 * z, h: r.h * 16 * z });
+      assert.equal(all.length, rects.length, `${rects.length - all.length} have no sign with ${where}`);
+      for (const [i, a] of all.entries()) {
+        const own = at(rects.find((r) => r.id === a.id)!), below = own.y - (a.y + a.h);
+        assert(below > -2 && below < 16 * z && a.x + a.w / 2 > own.x && a.x + a.w / 2 < own.x + own.w, `the sign of ${a.id} is not above it with ${where}: ${JSON.stringify([a, own])}`);
+        for (const b of all.slice(i + 1)) assert.equal(meet(a, b), 0, `${a.id} and ${b.id} overlap with ${where}`);
+        for (const r of rects) assert(meet(a, at(r)) / (a.w * a.h) < 0.12, `the sign of ${a.id} lies on ${r.id} with ${where}`);
+        assert(meet(a, at(landmark)) === 0, `the sign of ${a.id} lies on the landmark with ${where}`);
+      }
+    }
+  });
   await page.close();
 }
 
@@ -590,14 +618,46 @@ async function adding() {
     const grown = await update(34);
     await p.sleeps();
     assert.equal(grown.desks.length,20);
-    assert.deepEqual((await p.view()).at,at);
+    const by = { x: grown.doors[0]!.x - task.doors[0]!.x, y: grown.doors[0]!.y - task.doors[0]!.y };
+    assert.deepEqual((await p.view()).at, { x: at.x + by.x, y: at.y + by.y }, 'it is not at the same place in the building');
     assert.equal(await p.frames(300),0);
     await p.level('town');
     await p.sleeps();
     assert(await page.evaluate(() => (globalThis as unknown as {words:string[]}).words.some(w=>w.endsWith('+14'))));
-    const door = task.doors[0]!, outside = {x:door.x+0.5,y:door.y+1.5};
-    await update(1);
+    const door = (await update(1)).doors[0]!, outside = {x:door.x+0.5,y:door.y+1.5};
     assert.deepEqual((await p.view()).at,outside);
+  });
+  await check('when a neighbour grows, closes or opens, the character stays in its building and the picture on it', async () => {
+    const seen = () => p.run((l, id) => {
+      const v = l.engine.view(), w = l.now(), b = w.buildings.find((b) => b.id === id)!, d = b.doors[0]!, c = v.camera ?? { x: v.at.x, y: v.at.y - 10 / 16 };
+      return { door: d, at: [v.at.x - d.x, v.at.y - d.y], camera: [c.x - d.x, c.y - d.y] };
+    }, id);
+    // One that stands above another in the same column, so that it has to make room for that.
+    const id = await p.run((l) => {
+      const m = l.invent(1, 20, 'rest', 5, 20), cells = m.world.buildings.filter((b) => b.kind === 'task').sort((a, b) => a.rect.x - b.rect.x || b.rect.y - a.rect.y);
+      const k = cells.findIndex((b, i) => i > 0 && cells[i - 1]!.rect.x === b.rect.x && b.rect.y < cells[i - 1]!.rect.y && cells[i - 1]!.rect.y < 0), inner = cells[k - 1]!.id;
+      const make = (change: (b: (typeof m.config.buildings)[number]) => (typeof m.config.buildings)[number] | null) => l.generate({ ...m.config, buildings: m.config.buildings.flatMap((b) => (b.id === inner ? change(b) ?? [] : [b])) }, m.world.place);
+      const steps = [make((b) => ({ ...b, size: 0 })), make((b) => ({ ...b, size: 3 })), make((b) => ({ ...b, closed: 1 })), make((b) => ({ ...b, size: 1 }))];
+      let shown = steps[0]!;
+      Object.assign(l, { now: () => shown, next: () => l.engine.setWorld((shown = steps[(steps.indexOf(shown) + 1) % steps.length]!), { scene: m.scene }) });
+      l.engine.setWorld(shown, { scene: m.scene, at: { kind: 'building', id: cells[k]!.id } });
+      return cells[k]!.id;
+    });
+    const close = (a: number[], b: number[]) => a.every((n, i) => Math.abs(n - b[i]!) < 0.02);
+    for (const free of [false, true]) {
+      if (free) { await page.mouse.move(700, 600); await page.mouse.down(); await page.mouse.move(640, 560, { steps: 4 }); await page.mouse.up(); }
+      await p.sleeps();
+      const doors = new Set<number>();
+      for (let i = 0; i < 4; i++) {
+        const before = await seen();
+        await p.run((l) => l.next());
+        await wait(250);
+        const after = await seen();
+        doors.add(after.door.y);
+        assert(close(before.at, after.at) && close(before.camera, after.camera), JSON.stringify([before, after]));
+      }
+      assert(doors.size > 2, 'it did not have to make room');
+    }
   });
   await check('after removal the actual landing tile has routes to every desk, site and exit, even after the last task', async () => {
     // Remove a house with a surviving doorway and then the last house, whose plot is cropped.
@@ -613,11 +673,12 @@ async function adding() {
         const goals = [w.spawn, w.vacant!.stand, ...w.exits, ...w.buildings.flatMap(b => [...b.doors, ...b.desks.map(d => d.stand)])];
         const blocked = goals.filter(g => !land.path(from, { x: g.x+0.5, y: g.y+0.5 }));
         const d = house.doors[0]!;
-        return { blocked, tasks: w.buildings.filter(b => b.kind === 'task').length, outside:{ x:d.x+0.5,y:d.y+1.5 }, left:w.bounds.x+0.5 };
+        return { blocked, tasks: w.buildings.filter(b => b.kind === 'task').length, outside:{ x:d.x+0.5,y:d.y+1.5 } };
       },tasks);
       assert.equal(result.tasks, tasks-1);
       assert.deepEqual(result.blocked, []);
-      assert.deepEqual((await p.view()).at,{...result.outside,x:Math.max(result.left,result.outside.x)});
+      // The others have closed up, so that something else can stand there now.
+      assert(far((await p.view()).at, result.outside) < 9, JSON.stringify([await p.view(), result.outside]));
     }
   });
   await check('growth animates with motion enabled', async () => {

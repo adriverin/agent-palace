@@ -2,6 +2,7 @@
 // moves the character and the camera, and knows nothing about sessions, the daemon or React.
 import type { Scene } from '../scene/types.ts';
 import type { Point, Rect, World } from '../world/types.ts';
+import type { Anchor } from './reach.ts';
 
 /** How much is shown, from far away to close up. `map` is the world with all towns, the others follow from the zoom in a town or at the castle. */
 export type Level = 'map' | 'town' | 'building' | 'desk';
@@ -23,6 +24,8 @@ export interface Viewpoint {
   zoom: number;
   /** The middle of the picture. Null while the camera is with the character, as after walking with the keys or a jump. */
   camera: Point | null;
+  /** What stands nearest to the character and to the middle of the picture. If it has moved until the next time, so do these. */
+  by?: { at: Anchor | null; camera: Anchor | null };
 }
 export interface Where {
   /** The `place` of the world. */

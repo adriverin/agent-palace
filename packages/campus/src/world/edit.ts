@@ -3,7 +3,7 @@ import { landmarks, hues, motifs, sceneries, styles } from './catalogue.ts';
 import { deskId, emptyConfig, ordered } from './allocate.ts';
 import { hash } from './chance.ts';
 import { sizes, type BuildingPlace, type CampusConfig, type CampusEdit, type TownPlace } from './config.ts';
-import { freePlots, samePlot } from './land.ts';
+import { samePlot, unclaimed } from './land.ts';
 import { theMap } from './types.ts';
 
 export const maxName = 80;
@@ -42,7 +42,7 @@ export function edit(config: CampusConfig, edits: readonly CampusEdit[]): Campus
     case 'move': {
       const p = place(e.id);
       if (fixed(p)) refuse('The castle and town halls stay in the middle.');
-      if (p.closed || !freePlots(c, scope(p)).some((f) => samePlot(f.plot, e.plot))) refuse('This plot is not free.');
+      if (p.closed || !unclaimed(c, scope(p)).some((f) => samePlot(f.plot, e.plot))) refuse('This plot is not free.');
       const old = [...c.towns, ...c.buildings].find((q) => q.closed && scope(q) === scope(p) && q.plot && samePlot(q.plot, e.plot));
       if (old) old.plot = null;
       p.plot = { col: e.plot.col, row: e.plot.row };

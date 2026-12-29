@@ -2,7 +2,7 @@
 import { allocate, ordered, emptyConfig } from './allocate.ts';
 import type { CampusConfig, Plot } from './config.ts';
 import { NoSuchPlace } from './edit.ts';
-import { apart, farthest, middle, plotKey, ring, wild } from './land.ts';
+import { apart, farthest, middle, plotKey, ring } from './land.ts';
 import { castle } from './types.ts';
 
 // Straight coordinates for the slanted rows: with these, moving all plots by the same amount keeps every distance.
@@ -39,13 +39,12 @@ export function settle(here: CampusConfig, coming: CampusConfig): CampusConfig {
   if (!towns.length) return here;
   const taken = new Set([plotKey(middle), ...here.towns.flatMap((t) => t.plot ? [plotKey(t.plot)] : [])]);
   const all = towns.map((t) => slanted(t.plot!)), first = all[0]!, land = Array.from({ length: farthest + 1 }, (_, n) => ring(here.seed, n)).flat();
-  const price = (p: Plot) => apart(p, middle) + (wild(here.seed, p) ? 3 : 0);
   let plots: Plot[] | undefined, best = Infinity;
   // Wherever the first of them could stand, the others follow from that.
   for (const to of land.map(slanted)) {
     const there = all.map((p) => plain({ q: p.q - first.q + to.q, r: p.r - first.r + to.r }));
     if (there.some((p) => taken.has(plotKey(p)) || apart(p, middle) > farthest)) continue;
-    const cost = there.reduce((n, p) => n + price(p), 0);
+    const cost = there.reduce((n, p) => n + apart(p, middle), 0);
     if (cost < best) [plots, best] = [there, cost];
   }
   if (!plots) throw new NoSuchPlace('There is no land left where these towns can stay together.');

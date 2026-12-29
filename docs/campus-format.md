@@ -45,7 +45,7 @@ Names of agents are only in it if you want them (`keepNames`), because a name is
 
 The file holds the initial conditions. The generator computes the walls, streets and trees from them each time. The map starts from the text `seed`. Each town and building carries its own number `dice`, so changing its name or moving it to another map keeps its appearance. Only open tasks and visible projects travel. The export report `left` counts closed tasks and hidden or closed towns separately.
 
-- **`plot`** identifies a piece of land. Every other column is half a plot lower, so each plot has six neighbours. A ring counts steps between neighbours. The file allows up to 20 rings. The castle (`"project": "*"`) occupies the centre of the map, and each hall occupies the centre of its own town.
+- **`plot`** says where a place is among the others: its column, and its order within that. Every other column is half a plot lower, so each plot has six neighbours. How many tiles lie in between is not in the file. It follows from what is open and how large that is. A ring counts steps between neighbours. The file allows up to 20 rings. The castle (`"project": "*"`) occupies the centre of the map, and each hall occupies the centre of its own town.
 - **`task`** is the task prefix in a code such as `CH-02`. An empty string identifies the hall or castle.
 - **`size`** 0, 1, 2 or 3 means 2, 6, 12 or 20 desks respectively. A building grows when the last free chair fills and shrinks when the next smaller size would be at most half full. This small dependence on history prevents flicker when a single worker comes and goes.
 - **`at`** is the desk number from zero, counting from the door. Each larger size keeps the same tiles for the earlier numbers. A worker beyond the 20 seats still appears in `agents` and arrives as a planned card.
@@ -113,7 +113,7 @@ They are chosen by time. The daemon does one thing after another (Node runs Java
 ## Later versions
 
 - Optional additions can use the same version number. Older readers ignore fields they do not recognise.
-- A change of meaning or a new required field needs a new version. This includes changes to how plot and desk numbers translate to tiles. Readers refuse unsupported versions with an explanation. Version 1 files describe rooms and are refused. The local database has a separate upgrade path.
+- A change of meaning or a new required field needs a new version. This includes changes to the order that plot numbers mean, and to where a desk number is, seen from the door. How far apart places stand can change without one, as it did when towns became closer: names, looks, order and neighbours stayed. Readers refuse unsupported versions with an explanation. Version 1 files describe rooms and are refused. The local database has a separate upgrade path.
 - `style`, `landmark`, `scenery` and `motif` are open lists. An unfamiliar word is kept and drawn plainly.
 
 ## Try it

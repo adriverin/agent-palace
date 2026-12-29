@@ -10,7 +10,10 @@ export const configFormat = 2;
 /** How many desks a building of each size has. An agent beyond the last has no desk and is only counted. */
 export const sizes = [2, 6, 12, 20] as const;
 
-/** A place on the map or in a town, counted from the middle at 0, 0. Every other column stands half a plot lower. */
+/**
+ * A place on the map or in a town, counted from the middle at 0, 0. Every other column stands half a plot lower. It is an order and
+ * not a measure: what is free or closed takes up no land, so the next one in a column stands right behind (land.ts).
+ */
 export interface Plot {
   col: number;
   row: number;
@@ -114,7 +117,7 @@ export type CampusEdit =
   /** A new campus: every place is given out again, and what the user chose is lost. Cannot be taken back, except by sending the old seed, which does not bring back what was chosen. */
   | { type: 'reseed'; seed?: string };
 
-/** A plot where a town or a building could go, and the land that belongs to it. */
+/** A plot where a town or a building could go, and the land that it would get. */
 export interface FreePlot {
   plot: Plot;
   rect: Rect;

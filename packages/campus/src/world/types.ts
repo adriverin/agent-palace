@@ -71,7 +71,7 @@ export interface Building {
   name: string;
   /** With its walls. */
   rect: Rect;
-  /** The land kept for it. The largest building fits in here, so growing never moves anything. No other building comes in here. */
+  /** Its land: the building and the street before it. No other building comes in here. It is only as large as it has to be now, see land.ts. */
   plot: Rect;
   /** An index into `sizes` in config.ts. */
   size: number;
@@ -97,7 +97,7 @@ export interface Town {
   /** Empty for work without a project. */
   project: string;
   name: string;
-  /** The land kept for it on the map. */
+  /** Its land on the map, with the street before it. */
   plot: Rect;
   /** Around everything of it that is drawn. */
   rect: Rect;
