@@ -116,7 +116,8 @@ export function sample(state: Source, last?: Frame, now = Date.now()): Frame {
     if (!a || !same || !unchanged || waitsStill || a.needs !== needs) {
       const at = standing(s, state, now);
       if (at.waits?.for === 'limit' && at.waits.until) until = Math.min(until ?? Infinity, at.waits.until);
-      a = keep(prev, person(of, state, needs, at));
+      // A plan that is used up needs time and not the user, until it is full again.
+      a = keep(prev, person(of, state, at.kind === 'limit' ? null : needs, at));
     }
     agents.set(key, a);
     const directs = 'directs' in s ? s.directs : null;

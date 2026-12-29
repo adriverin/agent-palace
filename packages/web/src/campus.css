@@ -48,6 +48,10 @@
 .campus-hud .mini-map { top: 14px; right: 16px; width: 148px; height: 112px; padding: 9px; border-radius: 16px; overflow: hidden; }
 .campus-hud .mini-map g { cursor: pointer; }
 .campus-hud .mini-map g:hover rect { fill: var(--accent); }
+/* Easier to hit than a house of a few pixels. */
+.mini-map g .around, .campus-hud .mini-map g:hover .around { fill: transparent; }
+.campus-hud > .map-tag { z-index: 3; display: flex; gap: 6px; align-items: baseline; max-width: 230px; padding: 3px 10px; border-radius: 9px; font-size: 12.5px; font-weight: 600; pointer-events: none; }
+.map-tag span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-map circle { fill: var(--accent); stroke: var(--surface); pointer-events: none; }
 @container (max-width: 1000px) { .campus-hint { left: 16px; transform: none; max-width: calc(100% - 330px); } }
 @container (max-width: 640px) {
@@ -92,7 +96,6 @@
 .destinations :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; }
 .destinations strong { font-weight: 600; font-size: 14px; }
 .campus dialog .why kbd { margin-left: 10px; }
-.campus dialog .gist { justify-content: flex-start; margin-left: -12px; }
 .keys { display: grid; gap: 10px; }
 .keys li { display: grid; grid-template-columns: 158px minmax(0, 1fr); gap: 14px; align-items: baseline; }
 .keys li > span { text-align: right; color: var(--muted); }
@@ -165,6 +168,11 @@
 .campus-card footer .icon { width: 30px; height: 30px; background: var(--fill); color: var(--text); }
 .campus-card.finger footer button { min-height: 36px; }
 .campus-card footer svg { width: 16px; height: 16px; }
+.campus dialog .told { padding: 6px 0 0; overflow: visible; flex: none; border-top: 1px solid var(--line); gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.campus dialog .told .link { display: inline; padding: 0; font-size: inherit; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.fact .both { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px 24px; width: 100%; background: var(--sunken); border-radius: 12px; padding: 10px 13px; margin-top: 5px; }
+.fact details { width: 100%; margin-top: 3px; }
+.fact details p { margin-top: 6px; line-height: 1.45; }
 .campus-sign { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--fill); color: var(--muted); }
 .campus-kind { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font-size: 12.5px; align-items: baseline; }
 .campus-kind .branch { max-width: 100%; }

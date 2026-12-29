@@ -15,6 +15,7 @@ import { Avatar, icons, Kind, Sign } from './icons.tsx';
 import { Entry } from './inbox.tsx';
 import { ago, agentName, before, briefOf, compose, delivery, goal, goOn, inWords, modelName, onBoard, outdated, plainStep, plannedRule, progress, projectBrief, projectOf, shortName, standing, taskBrief, workOn, type Item } from './model.ts';
 import { urgency, type Frame } from './scene.ts';
+import { Ahead } from './story.tsx';
 import { TaskProgress } from './subtasks.tsx';
 
 export interface CardProps {
@@ -25,7 +26,7 @@ export interface CardProps {
   close: () => void;
   /** Opens the panel of an agent, the sheet of a place, or goes there. */
   open: (agent: string) => void;
-  look: (id: string) => void;
+  look: (id: string, history?: boolean) => void;
   enter: (town: string) => void;
   addTask: (project: string) => void;
   addAgent: (building: string) => void;
@@ -127,12 +128,12 @@ function PlannedAgent({ planned: p, finger, close, open }: CardProps & { planned
   );
 }
 
-/** The summary of a task or a project: one line and the longer text, how old it is, and the button to write it. */
-export function Summary({ of, brief, about, lines = 4 }: { of: { project: string; task?: string }; brief: Brief<ProjectBrief> | null | undefined; /** Open agents that it is about. */ about: Session[]; lines?: number }) {
+/** The summary of a task or a project: one line and the longer text, how old it is, and the button to write it. `whole`: with all there is to it, where there is room. */
+export function Summary({ of, brief, about, whole = false }: { of: { project: string; task?: string }; brief: Brief<ProjectBrief> | null | undefined; /** Open agents that it is about. */ about: Session[]; whole?: boolean }) {
   const now = useNow(), moved = brief ? about.filter((s) => outdated(s, brief)).length : 0;
   return (
     <Fact name="Summary" note={brief ? `by ${brief.by}, ${ago(now - brief.madeAt)}${moved ? `. ${moved} ${moved === 1 ? 'agent has' : 'agents have'} moved on since` : ''}` : ''}>
-      {brief ? <><p className="campus-long"><strong>{brief.body.headline}</strong></p>{brief.body.status && <Long lines={lines}>{brief.body.status}</Long>}</> : <p className="why">Not written yet.</p>}
+      {brief ? <><p className="campus-long"><strong>{brief.body.headline}</strong></p>{brief.body.status && <Long lines={whole ? 7 : 4}>{brief.body.status}</Long>}{whole && <Ahead of={brief.body} />}{whole && brief.body.story && <details><summary>How it got here</summary>{brief.body.story.map((p, n) => <p key={n}>{p}</p>)}</details>}</> : <p className="why">Not written yet.</p>}
       <Summarise of={of} again={!!brief} />
     </Fact>
   );
@@ -152,7 +153,7 @@ function Waiting({ all, open, more }: { all: AgentView[]; open: (key: string) =>
 
 function Building({ b, frame: { scene, members }, finger, close, open, look, addAgent }: CardProps & { b: BuildingPlace }) {
   const state = useStore(), marks = useDone(), town = state.campus!.towns.find((t) => t.id === b.town), task = b.prefix ? state.tasks.find((t) => t.project === town?.project && t.prefix === b.prefix) : undefined;
-  const view = scene.places.get(b.id), all = members.get(b.id) ?? [], sign = view?.name ?? b.name, then = (act: () => void) => () => { close(); act(); };
+  const brief = task && taskBrief(state, task.project, task.name), view = scene.places.get(b.id), all = members.get(b.id) ?? [], sign = view?.name ?? b.name, then = (act: () => void) => () => { close(); act(); };
   const work = task && workOn(task.project, task.name, state.sessions.values(), state.planned.values()), on = work?.items.map((i) => i.session).filter((s) => s.taskState !== 'done') ?? [];
   // As in the dialog of the task: only once nothing in it is still to be started. Whoever is at work would go on, so there is nothing to mark yet.
   const canFinish = on.length > 0 && !work!.planned.length && !on.some(atWork), directs = !b.prefix && (!town || !!town.project);
@@ -164,12 +165,13 @@ function Building({ b, frame: { scene, members }, finger, close, open, look, add
         <button onClick={then(() => addAgent(b.id))}>{icons.addAgent}{directs ? 'Start an orchestrator' : 'New agent'}</button>
         {marks.was ? <button data-stay={marks.fresh ? '' : undefined} disabled={marks.busy} onClick={marks.undo}>Undo</button>
           : canFinish && <button disabled={marks.busy} title="Marks its agents as done" onClick={() => marks.done(on)}>{icons.check}Mark as done</button>}
-        <button onClick={then(() => look(b.id))}>{task ? <>{icons.past}History</> : <>{icons.info}About</>}</button>
+        <button onClick={then(() => look(b.id, !!task))}>{task ? <>{icons.past}History</> : <>{icons.info}About</>}</button>
       </>}>
       {all.length ? <Tally counts={view?.counts ?? {}} /> : <p className="why">{marks.was ? 'Everybody in it is done.' : 'Nobody is here yet.'}</p>}
       <Waiting all={all} open={(key) => { close(); open(key); }} more={then(() => look(b.id))} />
-      {task?.about && <Fact name="Description"><Long lines={3}>{task.about}</Long></Fact>}
-      {task && <Summary of={{ project: task.project, task: task.name }} brief={taskBrief(state, task.project, task.name)} about={on} />}
+      {task?.about && !brief && <Fact name="Description"><Long lines={3}>{task.about}</Long></Fact>}
+      {task && <Summary of={{ project: task.project, task: task.name }} brief={brief} about={on} />}
+      {task?.about && brief && <Fact name="Description"><Long lines={2}>{task.about}</Long></Fact>}
       {directs && <p className="why">Orchestrators {town ? 'of this project' : 'for all projects'} sit here, and whoever answers the message bar about {town ? 'it' : 'them'}.</p>}
     </Card>
   );
@@ -185,7 +187,7 @@ function Town({ town, frame: { scene, members }, finger, close, open, look, ente
         <button className="primary" onClick={then(() => enter(town.id))}>{icons.next}Go in</button>
         <button onClick={then(() => addTask(town.project))}>{icons.plus}New task</button>
         <button onClick={then(() => acts.launch({ project: town.project }))}>{icons.addAgent}New agent</button>
-        <IconButton label={`Summary and history of ${sign}`} onClick={then(() => look(town.id))}>{icons.past}</IconButton>
+        <IconButton label={`Summary and history of ${sign}`} onClick={then(() => look(town.id, true))}>{icons.past}</IconButton>
       </>}>
       {all.length ? <Tally counts={view?.counts ?? {}} /> : <p className="why">Nobody is there yet.</p>}
       <Waiting all={all} open={(key) => { close(); open(key); }} more={then(() => look(town.id))} />
