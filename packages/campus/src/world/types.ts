@@ -4,7 +4,7 @@
 //
 // There is one world for the map, where each project is a town, and one for each town, where each task is a
 // building. Only one of them is shown at a time. A world has only what is open: a task that is done or a
-// project that is hidden is not in it, although the config remembers its place.
+// project or task that is hidden is not in it, although the config remembers its place.
 
 export interface Point {
   x: number;
@@ -71,13 +71,13 @@ export interface Building {
   name: string;
   /** With its walls. */
   rect: Rect;
-  /** The land kept for it. The largest building fits in here, so growing never moves anything. No other building comes in here. */
+  /** Its land: the building and the street before it. No other building comes in here. It is only as large as it has to be now, see land.ts. */
   plot: Rect;
   /** An index into `sizes` in config.ts. */
   size: number;
   /** The inside, without the walls. More than one if it is not a plain rectangle. */
   floors: Rect[];
-  /** What is under a roof, in pieces, each with its walls. */
+  /** The whole building from above, in pieces, each with its walls. It has no roof: the name is older than that. */
   roofs: Rect[];
   doors: Point[];
   desks: Desk[];
@@ -97,7 +97,7 @@ export interface Town {
   /** Empty for work without a project. */
   project: string;
   name: string;
-  /** The land kept for it on the map. */
+  /** Its land on the map, with the street before it. */
   plot: Rect;
   /** Around everything of it that is drawn. */
   rect: Rect;

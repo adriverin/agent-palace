@@ -6,20 +6,23 @@ import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { generate, theMap, townId, type CampusConfig, type CampusFile } from '@acc/campus/world';
 import type { Viewpoint } from '@acc/campus/engine/types';
-import { edge, T } from '../packages/campus/src/engine/map.ts';
-import { Camera } from '../packages/campus/src/engine/camera.ts';
 import { hues } from '@acc/campus/engine/colours';
+import { handsOn } from './campus-hands.ts';
 import { openDemo } from './chrome.ts';
 
 const { demo, folder, keys, page, browser, check, quiet, end, signIn, shot, panel, card, dock, show, tab, entry, projects, seen, gone, listen, phone } = await openDemo();
 const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
 const map = page.locator('.campus canvas').first(), hint = page.locator('.campus-hint'), trail = page.getByRole('navigation', { name: 'Where you are' });
 const dialog = page.getByRole('dialog'), key = (s: string) => page.keyboard.press(s), message = dock.getByRole('textbox');
-/** Where the character came to rest last. */
-const viewpoint = () => page.evaluate(() => JSON.parse(localStorage.getItem('acc-campus-position')!) as Viewpoint);
-const position = async () => (await viewpoint()).at;
 const moved = (from: { x: number; y: number }) => page.waitForFunction((a) => { const b = JSON.parse(localStorage.getItem('acc-campus-position')!).at; return a.x !== b.x || a.y !== b.y; }, from);
 const layout = (): CampusConfig => demo.hub.campus.config;
+/** Starts one that fails for good. The one with the prompt "fail" is only at the limit of its plan. */
+const broken = async (by: 'claude' | 'codex', name: string) => {
+  const key = await demo.hub.launch(by, { cwd: folder, project: 'website', name, prompt: 'hang' }), id = key.slice(key.indexOf('/') + 1);
+  demo[by].emit(id, { kind: 'turn_ended', outcome: 'failed', error: 'The disk is full: 12 GB are missing.' });
+  demo[by].emit(id, { kind: 'execution', execution: 'idle' });
+  return key;
+};
 const find = async (q: string) => {
   await key('/');
   await dialog.getByLabel('Find a project, task or agent').fill(q);
@@ -28,31 +31,8 @@ const find = async (q: string) => {
 const close = async () => { await key('Escape'); await page.locator('dialog').waitFor({ state: 'detached' }); };
 const enter = async () => { await key('g'); await seen(trail); };
 
-/** Where a tile is on the screen, worked out as the engine does it. */
-async function onScreen(x: number, y: number) {
-  // The camera follows the last step and writes the position 250 ms after it stops.
-  await page.waitForTimeout(1200);
-  const v = await viewpoint(), world = generate(layout(), v.place), box = (await page.locator('.campus-world').boundingBox())!, covered = await page.locator('.side').count(), c = new Camera();
-  const b = world.bounds;
-  c.w = box.width; c.h = box.height; c.insets = { top: 56, bottom: 128, left: covered ? 296 : 0, right: 0 };
-  c.land = { x: (b.x - edge / 3) * T, y: (b.y - edge / 3) * T, w: (b.w + (2 * edge) / 3) * T, h: (b.h + (2 * edge) / 3) * T };
-  c.zoom = c.goal = v.zoom;
-  c.free = v.camera ? { x: v.camera.x * T, y: v.camera.y * T } : null;
-  // The engine centres the picture ten pixels above the character's feet.
-  c.snap({ x: v.at.x * T, y: v.at.y * T - 10 });
-  const o = c.origin();
-  return { x: box.x + o.x + x * T * v.zoom, y: box.y + o.y + y * T * v.zoom };
-}
-/** Drags the picture until the place is in the open part. */
-async function locate(x: number, y: number) {
-  for (let n = 0; ; n++) {
-    const p = await onScreen(x, y), dx = p.x < 340 ? 380 - p.x : p.x > 1240 ? 1200 - p.x : 0, dy = p.y < 200 ? 240 - p.y : p.y > 740 ? 700 - p.y : 0;
-    if ((!dx && !dy) || n > 5) return p;
-    const by = (d: number, most: number) => Math.max(-most, Math.min(most, d));
-    await page.mouse.move(860, 440); await page.mouse.down(); await page.mouse.move(860 + by(dx, 480) / 2, 440 + by(dy, 230) / 2); await page.mouse.move(860 + by(dx, 480), 440 + by(dy, 230)); await page.mouse.up();
-  }
-}
-const click = async (x: number, y: number) => { const p = await locate(x, y); await page.mouse.click(p.x, p.y); };
+const { viewpoint, onScreen, locate, click } = handsOn(page, () => layout());
+const position = async () => (await viewpoint()).at;
 
 const world = (project: string) => generate(layout(), townId(project));
 const jump = async (q: string, how = 'Enter') => { await find(q); await key(how); };
@@ -138,7 +118,7 @@ try {
     await message.fill('');
     await page.locator('.campus-world').focus();
     await key('?');
-    await seen(dialog.getByText('Campus keys'));
+    await seen(dialog.getByText('Keys and signs'));
     await page.keyboard.down('ArrowDown');
     await page.waitForTimeout(250);
     await page.keyboard.up('ArrowDown');
@@ -179,7 +159,7 @@ try {
 
   await check('a notification that was dismissed needs nobody here either', async () => {
     const urgent = page.locator('.campus-actions .urgent'), n = Number.parseInt(await urgent.innerText(), 10), reads = (count: number) => urgent.filter({ hasText: new RegExp(`^${count}\\D`) });
-    await demo.hub.launch('claude', { cwd: folder, project: 'website', name: 'Failed before', prompt: 'fail' });
+    await broken('claude', 'Failed before');
     await seen(reads(n + 1));
     await tab('Notifications');
     await entry('Failed before').getByRole('button', { name: 'Dismiss' }).click();
@@ -199,9 +179,9 @@ try {
 
   await check('one that failed and is marked as done is done and needs nobody, although its program is still connected', async () => {
     const urgent = page.locator('.campus-actions .urgent'), n = Number.parseInt(await urgent.innerText(), 10), reads = (count: number) => urgent.filter({ hasText: new RegExp(`^${count}\\D`) });
-    const failed = await demo.hub.launch('codex', { cwd: folder, project: 'website', name: 'Out of usage', prompt: 'fail' });
+    const failed = await broken('codex', 'Out of space');
     await seen(reads(n + 1));
-    await find('Out of usage');
+    await find('Out of space');
     await seen(dialog.getByRole('listitem').locator('.status.fail'));
     // Opened from the list, because it may not have a desk to jump to yet.
     await dialog.getByRole('listitem').getByRole('button', { name: /^Open/ }).click();
@@ -212,14 +192,14 @@ try {
     await key('Escape');
     await gone(panel);
     await key('/');
-    await dialog.getByLabel('Find a project, task or agent').fill('Out of usage');
+    await dialog.getByLabel('Find a project, task or agent').fill('Out of space');
     await seen(dialog.getByText('Nothing is called that.'));
     assert(!layout().desks.some((d) => d.agent === failed));
     await shot('campus-done');
     await dialog.getByLabel('Find a project, task or agent').fill('');
     await close();
     await tab('Notifications');
-    assert.equal(await entry('Out of usage').count(), 0);
+    assert.equal(await entry('Out of space').count(), 0);
     await tab('Projects');
   });
 
@@ -265,7 +245,7 @@ try {
     await key('Enter');
     await seen(hint.getByText('About Write the manual'));
     await key('e');
-    for (const name of ['Add subtask', 'Add an agent', 'Edit task', 'Customise']) await seen(dialog.getByRole('button', { name }));
+    for (const name of ['New agent', 'Edit task', 'Customise']) await seen(dialog.getByRole('button', { name }));
     await dialog.getByRole('button', { name: 'Edit task' }).click();
     await seen(dialog.getByRole('textbox', { name: /description/i }));
     await close();
@@ -336,13 +316,16 @@ try {
     await show();
     await there(theMap);
     const v = generate(layout()).vacant!;
-    await click(v.stand.x + 0.5, v.stand.y + 0.5);
+    // On the site itself: in the street before it there can be the sign of the town below.
+    await click(v.sign.x + 0.5, v.sign.y - 1);
+    await seen(dialog.getByText('New project'));
+    await close();
     await says('Add a project');
     await page.waitForFunction(({ x, y }) => {
       const v: Viewpoint = JSON.parse(localStorage.getItem('acc-campus-position')!);
-      return !v.camera && Math.hypot(v.at.x - x - 0.5, v.at.y - y - 0.5) < 0.2;
+      return Math.hypot(v.at.x - x - 0.5, v.at.y - y - 0.5) < 0.2;
     }, v.stand);
-    await click(v.sign.x + 0.5, v.sign.y - 1);
+    await key('e');
     await seen(dialog.getByText('New project'));
     await dialog.getByLabel('Folder', { exact: true }).fill(target);
     await button('Add project').click();
@@ -372,7 +355,7 @@ try {
     await button('Apply').click();
     await seen(button('Undo the change to spectra'));
     assert.equal(spectra().hue, hue);
-    await page.locator('.mini-map title').filter({ hasText: 'Spectroscope' }).waitFor({ state: 'attached' });
+    await seen(page.locator('.mini-map[aria-label*="Spectroscope"]'));
     await dialog.locator('.campus-plan .free').first().click();
     assert.match(await dialog.getByLabel('Place').inputValue(), /"move"/);
     await shot('campus-settings');
@@ -475,7 +458,7 @@ try {
     const first = () => dialog.locator('.buttons button').first().innerText();
     assert.equal(await first(), 'New task');
     await dialog.getByRole('button', { name: /^Ship version/ }).click();
-    assert.equal(await first(), 'Add an agent');
+    assert.equal(await first(), 'New agent');
     await dialog.getByRole('button', { name: /REL-1 .*Release the shop package/ }).first().click();
     await seen(panel);
     await seen(crumb('REL-1'));
@@ -504,13 +487,15 @@ try {
     await close();
   });
 
-  const hidden = notice.getByText('website is hidden');
+  const hidden = notice.getByText('website is hidden'), tick = (name: string) => dialog.getByRole('checkbox', { name: new RegExp(`^${name}`) });
   const hide = async () => {
     await show('website');
     await crumb('About website').click();
-    await button('Hide from the campus').click();
+    await button('Hide from campus').click();
+    await tick('website').check();
     await seen(hidden);
     await there(theMap);
+    await close();
   };
   await check('hiding a town leaves its project and its requests alone, and N still opens them', async () => {
     const count = () => page.locator('.campus-actions .urgent').innerText(), before = await count();
@@ -520,6 +505,7 @@ try {
     assert.equal(await count(), before);
     await shot('campus-hidden');
     await button('Close this message').click();
+    await gone(hidden);
     await show('website');
     await seen(hidden);
     await button('Show it again').click();
@@ -547,16 +533,54 @@ try {
       if (crossed && sawPanel) break;
     }
     assert(crossed && sawPanel, 'N must reach both the other town and the hidden one');
+    // The place where it was hidden also brings it back.
     await button('Campus settings').click();
-    await button('Show website').click();
-    await gone(button('Show website'));
+    await button('Hide from campus').click();
+    await tick('website').uncheck();
     await close();
     assert.deepEqual(town(), was);
-    await hide();
+    await show('website');
+    await there(townId('website'));
+  });
+
+  await check('one list hides projects and tasks, finds them, and shows all of them again', async () => {
+    const before = JSON.stringify(layout()), names = () => world('shop').buildings.map((b) => b.name);
+    await show('shop');
+    await there(townId('shop'));
     await button('Campus settings').click();
-    await button('Undo the change to website').click();
-    await gone(button('Show website'));
+    await button('Hide from campus').click();
+    const list = dialog.getByRole('region', { name: 'Hide from campus' }), task = names().find((n) => n.startsWith('Ship version'))!;
+    await tick(task).check();
+    await seen(list.getByText('1 hidden', { exact: true }));
+    assert(!names().includes(task));
+    await seen(list.getByText(/^1 of \d tasks hidden$/));
+    await tick('website').check();
+    await seen(list.getByText('2 hidden', { exact: true }));
+    // The tasks of a hidden project are hidden with it, and have nothing of their own to choose.
+    assert(await list.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: /^website/ }) }).getByRole('checkbox', { disabled: true }).first().isChecked());
+    await shot('campus-hide-list');
+    const field = list.getByLabel('Find a project or task');
+    await field.fill(task);
+    await seen(tick('shop'));
+    await gone(tick('website'));
+    await field.fill('');
+    await button('Show all').click();
+    await seen(list.getByText('Nothing is hidden', { exact: true }));
+    assert.equal(JSON.stringify(layout()), before);
+    assert.equal(await list.getByRole('checkbox', { checked: true }).count(), 0);
+    // A task alone: whoever is in it can still be opened, and its own sheet leads back to the list.
+    await tick(task).check();
     await close();
+    // The page learns a moment later that it is hidden, and before that one would walk there.
+    await find(task);
+    await seen(dialog.getByRole('listitem').filter({ hasText: 'Hidden' }));
+    await key('Enter');
+    await seen(dialog.getByText('Hidden from the campus'));
+    await button('Hide from campus').click();
+    await tick(task).uncheck();
+    await close();
+    assert.equal(JSON.stringify(layout()), before);
+    await show('website');
     await there(townId('website'));
   });
 
@@ -606,7 +630,8 @@ try {
       const after = building();
       assert.equal(after.desks.find((x) => x.id === d.id)?.agent, who.key);
       for (const old of before.desks.filter((x) => x.agent)) assert.equal(after.desks.find((x) => x.id === old.id)?.agent, old.agent);
-      assert.deepEqual(after.plot, before.plot);
+      // It may have grown, but only away from the main street.
+      assert.equal(after.plot.x, before.plot.x);
     };
     await plan();
     assert.equal(building().desks.length, 6);
@@ -693,13 +718,14 @@ try {
     const first = await launched(made);
     assert.deepEqual([first.project, first.task, first.cwd], ['older', 'Old plan', shared]);
     assert.equal(layout().desks.find((d) => d.agent === first.key)?.building, world('older').buildings.find((b) => b.desks.some((d) => d.id === desk))!.id);
-    // A part of a task is in the project of that task.
+    // One that starts later is in the project of its task, too.
     await crumb('About Old plan').click();
-    await button('Add subtask to Old plan').click();
-    await page.keyboard.type('Second part');
-    await button('Add subtask').click();
+    await dialog.getByRole('button', { name: 'New agent' }).click();
+    await button('Later').click();
+    await dialog.getByLabel('What should it do?').fill('Second part');
+    await button('Plan it').click();
     await gone(dialog);
-    const part = demo.hub.snapshot().planned.find((p) => p.name === 'Second part')!;
+    const part = demo.hub.snapshot().planned.find((p) => p.prompt === 'Second part')!;
     assert.deepEqual([part.project, part.task], ['older', 'Old plan']);
     demo.hub.chain.unplan(part.key);
     // The same over the cards.
@@ -837,13 +863,13 @@ try {
       await crumb(`About ${long}`).click();
       await dialog.getByRole('button', { name: new RegExp(`^${task}`) }).click();
       await fits('building');
-      await button('Add an agent').click();
+      await dialog.getByRole('button', { name: 'New agent' }).click();
       await fits('desk');
       await dialog.getByText('Folder, task, name and permissions').click();
       await button('After others').click();
       await fits('desk-after');
       await close();
-      for (const [name, press] of [['subtask', `Add subtask to ${task}`], ['edit-task', 'Edit task'], ['customise', 'Customise']] as const) {
+      for (const [name, press] of [['edit-task', 'Edit task'], ['customise', 'Customise']] as const) {
         await jump(task);
         await crumb(`About ${task}`).click();
         await button(press).click();
@@ -863,8 +889,8 @@ try {
         await close();
       }
       await crumb('About ' + task).click();
-      await dialog.locator('.link').click();
-      await dialog.locator('.link').click();
+      await dialog.locator('.link').first().click();
+      await dialog.locator('.link').first().click();
       await fits('map');
       await close();
       await find('Beside it');

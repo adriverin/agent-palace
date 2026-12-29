@@ -1,4 +1,4 @@
-// Roof and front are separate so a town can wear the colours of its actual buildings.
+// The miniatures on the map. Roof and front of a cottage are separate, so that a town wears the colours of its actual buildings.
 import type { Sheet } from '../atlas.ts';
 import { styles } from './building.ts';
 import { draw, ramp, shade } from './pixels.ts';

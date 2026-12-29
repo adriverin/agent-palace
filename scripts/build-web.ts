@@ -16,7 +16,7 @@ const app = { ...options, entryPoints: { app: path.join(web, 'src/main.tsx') } }
 const campus: BuildOptions = {
   ...options, entryPoints: { campus: path.join(web, 'src/campus.tsx') },
   plugins: [{ name: 'dashboard', setup(b) {
-    b.onResolve({ filter: /^(react(-dom|\/jsx-runtime)?|\.\/(bits|connection|dialogs|icons|model|models|new-project|overview|story|subtasks)\.tsx?)$/ }, (args) =>
+    b.onResolve({ filter: /^(react(-dom|\/jsx-runtime)?|\.\/(bits|connection|dialogs|icons|model|models|new-project|overview|story|subtasks|request|inbox|guide)\.tsx?)$/ }, (args) =>
       args.resolveDir === path.join(web, 'src') ? { path: '/app.js', external: true } : undefined);
   } }],
 };

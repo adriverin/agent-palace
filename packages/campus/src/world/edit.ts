@@ -3,7 +3,7 @@ import { landmarks, hues, motifs, sceneries, styles } from './catalogue.ts';
 import { deskId, emptyConfig, ordered } from './allocate.ts';
 import { hash } from './chance.ts';
 import { sizes, type BuildingPlace, type CampusConfig, type CampusEdit, type TownPlace } from './config.ts';
-import { freePlots, samePlot } from './land.ts';
+import { samePlot, unclaimed } from './land.ts';
 import { theMap } from './types.ts';
 
 export const maxName = 80;
@@ -37,12 +37,15 @@ export function edit(config: CampusConfig, edits: readonly CampusEdit[]): Campus
     case 'landmark': town(e.id).landmark = oneOf(e.landmark, landmarks, 'landmark'); break;
     case 'scenery': town(e.id).scenery = oneOf(e.scenery, sceneries, 'scenery'); break;
     case 'motif': building(e.id).motif = oneOf(e.motif, [...motifs, 'bureau'], 'kind of room'); break;
-    case 'hide': town(e.id).hidden = true; break;
-    case 'show': delete town(e.id).hidden; break;
+    case 'hide':
+      if (fixed(place(e.id))) refuse('The castle and town halls cannot be hidden.');
+      place(e.id).hidden = true;
+      break;
+    case 'show': delete place(e.id).hidden; break;
     case 'move': {
       const p = place(e.id);
       if (fixed(p)) refuse('The castle and town halls stay in the middle.');
-      if (p.closed || !freePlots(c, scope(p)).some((f) => samePlot(f.plot, e.plot))) refuse('This plot is not free.');
+      if (p.closed || !unclaimed(c, scope(p)).some((f) => samePlot(f.plot, e.plot))) refuse('This plot is not free.');
       const old = [...c.towns, ...c.buildings].find((q) => q.closed && scope(q) === scope(p) && q.plot && samePlot(q.plot, e.plot));
       if (old) old.plot = null;
       p.plot = { col: e.plot.col, row: e.plot.row };

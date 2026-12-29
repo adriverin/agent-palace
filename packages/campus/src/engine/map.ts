@@ -2,13 +2,12 @@
 // lists that are in view.
 //
 // Three kinds: the ground, which stays on the graphics card; things that stand, row by row from the back to
-// the front, so that what is nearer covers what is behind it; and for each building its inside and its roof,
-// of which one or the other is seen.
+// the front, so that what is nearer covers what is behind it; and the same for each building, with its walls and what is in it.
 //
 // Of a large campus these are 340,000 rectangles, and one agent more changes none of them or those of one
 // building. So whatever would come out the same is taken from the map before.
 import { Ground, type Building, type Prop, type Rect, type World } from '../world/types.ts';
-import { floorOf, hue, roofColour, roofThings, roofUp, slopeWide, styles, tidy, wallUp } from './art/building.ts';
+import { floorOf, hue, styles, tidy, wallColour, wallUp } from './art/building.ts';
 import { dice, hashOf, mix } from './art/pixels.ts';
 import { things } from './art/props.ts';
 import type { Atlas, Sprite } from './atlas.ts';
@@ -74,15 +73,10 @@ export interface House {
   /** What it was made from, besides the tiles: how it looks, and what stands in it. */
   look: string;
   props: Prop[];
-  /** In pixels, with the roof. */
+  /** In pixels, with its walls. */
   box: Rect;
   inside: Rows;
-  roof: Rows;
-  /** Windows, lit at night when somebody is in. */
-  lights: Rows;
   rows: [first: number, last: number];
-  /** The middle of its roof, where a card lies fully on it, and the edge of the roof above that. In pixels. */
-  middle: { x: number; y: number; top: number };
   /** At its doors. */
   lamps: Spot[];
 }
@@ -178,8 +172,8 @@ export function buildMap(world: World, atlas: Atlas, previous?: WorldMap): World
         touch(x, y, x, end - 1);
       }
     }
-    const kept = new Set(houses.map((o) => o.roof));
-    for (const { place: { rect: r } } of [...was.houses.filter((o) => !kept.has(o.roof)), ...houses.filter((o) => before.get(o.place.id)?.roof !== o.roof)]) touch(r.x, r.y, r.x + r.w, r.y + r.h);
+    const kept = new Set(houses.map((o) => o.inside));
+    for (const { place: { rect: r } } of [...was.houses.filter((o) => !kept.has(o.inside)), ...houses.filter((o) => before.get(o.place.id)?.inside !== o.inside)]) touch(r.x, r.y, r.x + r.w, r.y + r.h);
   }
   const same = !!was && !changed.size && sameRect(b, was.world.bounds), marks = JSON.stringify([world.landmark, world.towns, world.exits, world.vacant]);
   const outdoors = same && marks === was.outdoors.marks && sameProps(was.outdoors.props, outer) ? was.outdoors : { props: outer, marks, ...stand(outer) };
@@ -329,7 +323,7 @@ export function buildMap(world: World, atlas: Atlas, previous?: WorldMap): World
         };
         const material = styles[style] ? style : 'brick';
         add(`cottage-${material}`);
-        add(`tiles-${material}`, tint(roofColour(material, hue)));
+        add(`tiles-${material}`, tint(wallColour(material, hue)));
         add('candle', clear, atNight);
       }
     }
@@ -364,11 +358,11 @@ export function buildMap(world: World, atlas: Atlas, previous?: WorldMap): World
     return { rows: new Rows(outside, b.y - edge, h + 2 * edge), shadows, lamps, tall };
   }
 
-  /** One house: what is in it, its roof and its windows. */
+  /** One house: its walls and what is in it. */
   function raise(place: Building, i: number, props: Prop[]): Omit<House, 'place' | 'index' | 'look' | 'props'> {
-    const { rect: r } = place, style = styles[place.style] ? place.style : 'brick', roofTone = tint(roofColour(style, place.hue)), capTone = tint(mix(mix(styles[style]!.cap, hue(place.hue), 0.22), 0xffffff, 0.22)), id = hashOf(place.id);
+    const { rect: r } = place, style = styles[place.style] ? place.style : 'brick', capTone = tint(mix(wallColour(style, place.hue), 0xffffff, 0.16));
     const own = (x: number, y: number) => houseOf(x, y) === i + 1, wall = (x: number, y: number) => own(x, y) && kind(x, y) === Ground.wall;
-    const inn: Item[] = [], top: Item[] = [], lit: Item[] = [], lamps: Spot[] = [], flat: [number, number, number][] = [], centre = { x: 0, y: 0, n: 0 };
+    const inn: Item[] = [], lamps: Spot[] = [];
     for (const p of props) {
       const s = drawingOf(p), x = (p.at.x + p.w / 2) * T, foot = (p.at.y + p.h) * T;
       if (p.kind === 'rug') put(inn, p.at.y, s, x - s.w / 2, foot - s.h, { colour: tint(mix(0xffffff, hue(place.hue + 5), 0.55)), lit: inLight, layer: -1 });
@@ -376,13 +370,10 @@ export function buildMap(world: World, atlas: Atlas, previous?: WorldMap): World
     }
     let first = Infinity, last = -Infinity;
     for (let x = r.x; x < r.x + r.w; x++) {
-      let end = -Infinity;
       for (let y = r.y + r.h - 1; y >= r.y; y--) {
         if (!own(x, y)) continue;
         first = Math.min(first, y);
         last = Math.max(last, y);
-        if (!own(x, y + 1)) end = y;
-        centre.x += x; centre.y += y; centre.n++;
         const X = x * T, Y = y * T;
         if (wall(x, y)) {
           const m = tidy((wall(x, y - 1) ? 1 : 0) | (wall(x + 1, y) ? 2 : 0) | (wall(x, y + 1) ? 4 : 0) | (wall(x - 1, y) ? 8 : 0) | (wall(x + 1, y - 1) ? 16 : 0) | (wall(x + 1, y + 1) ? 32 : 0) | (wall(x - 1, y + 1) ? 64 : 0) | (wall(x - 1, y - 1) ? 128 : 0));
@@ -392,58 +383,22 @@ export function buildMap(world: World, atlas: Atlas, previous?: WorldMap): World
             else put(inn, y, get(`low-${style}`), X, Y - wallUp + 9, { lit: 0.1 });
           }
         }
-        // The roof: which edge is nearest, and how far it is.
-        let d = 1;
-        const out = (dx: number, dy: number) => !own(x + dx, y + dy);
-        for (; d <= slopeWide; d++) { let any = false; for (let k = -d; k <= d && !any; k++) any = out(k, -d) || out(k, d) || out(-d, k) || out(d, k); if (any) break; }
-        let name = 'flat';
-        if (d <= slopeWide) {
-          const side = (f: (k: number) => boolean) => { for (let k = 1 - d; k < d; k++) if (f(k)) return true; return false; };
-          const n = side((k) => out(k, -d)), s = side((k) => out(k, d)), e = side((k) => out(d, k)), o = side((k) => out(-d, k));
-          name = (n && s) || (e && o) ? 'flat' : n ? (o ? 'nw' : e ? 'ne' : 'n') : s ? (o ? 'sw' : e ? 'se' : 's') : o ? 'w' : e ? 'e' : out(-d, -d) ? 'NW' : out(d, -d) ? 'NE' : out(-d, d) ? 'SW' : 'SE';
-        }
-        put(top, end, get(`roof-${style}-${name}${name === 'flat' ? (dice(x, y, id) > 0.5 ? 1 : 0) : d - 1}`), X, Y - roofUp, { colour: roofTone, lit: 0.24 });
-        if (name === 'flat') flat.push([x, y, end]);
       }
     }
-    // The fronts: along every wall that looks down, with windows in turns and pillars at the ends.
-    const gates = new Set(place.doors.map((p) => `${p.x},${p.y}`));
-    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (own(x, y) && !own(x, y + 1)) {
-      const left = !own(x - 1, y) || own(x - 1, y + 1), right = !own(x + 1, y) || own(x + 1, y + 1), gate = (k: number) => gates.has(`${x + k},${y}`);
-      const window = !left && !right && !gate(0) && !gate(-1) && !gate(1) && (x - r.x) % 2 === 1;
-      put(top, y, get(`front-${style}${left ? '-l' : right ? '-r' : window ? '-w' : ''}`), x * T, (y + 1) * T - roofUp, { layer: 1, lit: 0.12 });
-      if (window && dice(x, y, id) > 0.25) put(lit, y, get(`lit-${style}`), x * T, (y + 1) * T - roofUp, { mode: atNight });
-      if (gate(0) && !gate(-1)) {
-        put(top, y, get('gate'), x * T, (y + 1) * T - 24, { layer: 2 });
-        put(top, y, get('awning'), x * T - 4, (y + 1) * T - 29, { layer: 3, colour: tint(hue(place.hue)), lit: 0.3 });
-        if (kind(x, y + 1) !== nowhere) lamps.push({ x: x * T + T, y: (y + 1) * T, r: 46, colour: 0xffc873 });
-      }
+    // An awning over the door.
+    const [door] = place.doors;
+    if (door) {
+      const foot = (door.y + 1) * T;
+      put(inn, door.y, get('awning'), door.x * T - 4, foot - 26, { layer: 3, colour: tint(hue(place.hue)), lit: 0.3 });
+      if (kind(door.x, door.y + 1) !== nowhere) lamps.push({ x: door.x * T + T, y: foot, r: 46, colour: 0xffc873 });
     }
     if (place.kind === 'castle') {
-      const clock = get('mark-clock-tower');
-      put(top, last, clock, (r.x + r.w / 2) * T - clock.ax, (r.y+r.h-2)*T - clock.ay, { layer: 2, lit: 0.45 });
-      for (let x = r.x + 2; x < r.x+r.w-2; x++) {
-        put(top, last, get('rampart'), x*T, (r.y+r.h)*T-40, { layer: 2, lit: 0.32 });
-        if (Math.abs(x+0.5-r.x-r.w/2) === 1.5) put(top, last, get('pennant'), x*T, (r.y+r.h)*T-27, { layer: 3, colour: tint(0xcb3a56) });
-      }
-      for (const x of [r.x, r.x + r.w - 2]) for (const y of [r.y + 1, r.y + r.h - 1]) {
-        put(top, last, get('turret'), x * T, (y + 1) * T - 68, { layer: 4, lit: 0.3 });
-      }
-    }
-    const cx = centre.x / Math.max(1, centre.n), cy = centre.y / Math.max(1, centre.n), [mx, my] = flat.reduce<[number, number]>((m, [x, y]) => (Math.hypot(x - cx, y - cy) < Math.hypot(m[0] - cx, m[1] - cy) ? [x, y] : m), flat.length ? [flat[0]![0], flat[0]![1]] : [r.x + r.w / 2, r.y + r.h / 2]);
-    let ridge = Math.floor(my);
-    while (own(Math.floor(mx), ridge - 1)) ridge--;
-    // A few things on the roof, away from each other. Its middle stays free for the name.
-    const taken: [number, number][] = [[mx, my]], many = Math.min(5, 2 + Math.floor(flat.length / 70));
-    for (let k = 0, tries = 0; k < many && tries < 40 && flat.length; tries++) {
-      const [x, y, end] = flat[Math.floor(dice(id, tries) * flat.length)]!;
-      if (taken.some(([a, c]) => Math.hypot(a - x, (c - y) * 1.5) < 6.5)) continue;
-      const s = get(`top-${roofThings[(id + k * 3 + (id >> 8)) % roofThings.length]!}`);
-      taken.push([x, y]);
-      put(top, end, s, x * T + 8 - s.ax, y * T + 14 - roofUp - s.ay, { layer: 2, lit: 0.2 });
-      k++;
+      const foot = (r.y + r.h) * T, free = (x: number) => place.doors.every((d) => Math.abs(d.x - x) > 0);
+      for (let x = r.x; x < r.x + r.w; x++) if (free(x)) put(inn, last, get('rampart'), x * T, foot - 27, { layer: 2, lit: 0.32 });
+      if (door) for (const x of [door.x - 2, door.x + 3]) put(inn, last, get('pennant'), x * T, foot - 20, { layer: 3, colour: tint(0xcb3a56) });
+      for (const x of [r.x * T - 10, (r.x + r.w) * T - 22]) for (const y of [r.y + 1, r.y + r.h]) put(inn, y - 1, get('turret'), x, y * T - 62, { layer: 4, lit: 0.3 });
     }
     const rows = Math.max(1, last - first + 1), base = Number.isFinite(first) ? first : r.y;
-    return { box: { x: r.x * T, y: r.y * T - roofUp, w: r.w * T, h: r.h * T + roofUp }, inside: new Rows(inn, base, rows + 1), roof: new Rows(top, base, rows + 1), lights: new Rows(lit, base, rows + 1), rows: [base, base + rows - 1], middle: { x: mx * T + 8, y: my * T + 8 - roofUp, top: ridge * T - roofUp }, lamps };
+    return { box: { x: r.x * T, y: r.y * T - wallUp, w: r.w * T, h: r.h * T + wallUp }, inside: new Rows(inn, base, rows + 1), rows: [base, base + rows - 1], lamps };
   }
 }

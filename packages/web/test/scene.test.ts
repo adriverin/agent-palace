@@ -69,6 +69,15 @@ test('only an open notification needs the user, and what was dismissed only stil
   assert.deepEqual([soon.signals, sample({ ...asks, inbox: inbox(['a#1', 'permission']) }, soon).signals], [[], [{ kind: 'asked', agent: 'a', town: shop }]]);
 });
 
+test('one whose plan is used up needs time, and the user only once it is full again', () => {
+  const s = state(), now = new Date(2026, 0, 5, 12, 0).getTime(), of = (f: ReturnType<typeof sample>) => { const a = f.scene.agents.get('a')!; return [a.mood, a.needs, f.scene.places.get(orders)!.issues.length]; };
+  const spent = { ...s, inbox: inbox(['a#turn', 'failed']), sessions: new Map(s.sessions).set('a', work('a', { execution: 'failed', lastTurn: { startedAt: now - 9000, endedAt: now - 5000, outcome: 'failed', error: 'You\'ve hit your 5-hour limit · resets 2:30pm' } as Session['lastTurn'] })) };
+  const f = sample(spent, undefined, now), later = sample(spent, f, f.until! + 1000);
+  assert.deepEqual(of(f), ['limit', null, 0]);
+  assert.equal(f.until, new Date(2026, 0, 5, 14, 30).getTime());
+  assert.deepEqual([of(later), later.until], [['need', 'error', 1], null]);
+});
+
 test('one that failed and was marked as done is nobody with an error, although its program is still connected', () => {
   const s = state(), as = (taskState: Session['taskState']) => ({ ...s, sessions: new Map(s.sessions).set('a', work('a', { execution: 'failed', taskState })) });
   const before = sample({ ...as('active'), inbox: inbox(['a#turn', 'failed']) }), f = sample(as('done'), before), a = f.scene.agents.get('a')!, p = f.scene.places.get(orders)!;

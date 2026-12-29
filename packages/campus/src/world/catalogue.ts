@@ -2,7 +2,7 @@
 // anything that it does not know becomes a plain crate. Add at the end: choices are made by
 // counting, and what has been chosen is stored by its word.
 
-/** Walls and roof. The hue of the building goes with it. */
+/** What its walls are made of. The hue of the building goes with it. */
 export const styles = ['brick', 'timber', 'stone', 'glass', 'adobe', 'marble', 'copper', 'thatch'] as const;
 
 /** They stand before a building and take 4 by 4 tiles. A tall one may be drawn beyond that, upwards. */

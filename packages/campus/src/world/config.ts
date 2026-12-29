@@ -10,7 +10,10 @@ export const configFormat = 2;
 /** How many desks a building of each size has. An agent beyond the last has no desk and is only counted. */
 export const sizes = [2, 6, 12, 20] as const;
 
-/** A place on the map or in a town, counted from the middle at 0, 0. Every other column stands half a plot lower. */
+/**
+ * A place on the map or in a town, counted from the middle at 0, 0. Every other column stands half a plot lower. It is an order and
+ * not a measure: what is free or closed takes up no land, so the next one in a column stands right behind (land.ts).
+ */
 export interface Plot {
   col: number;
   row: number;
@@ -29,14 +32,14 @@ interface Place {
   label?: string;
   /** Nothing is open there. Counts up, so that the smallest has been closed for longest. */
   closed?: number;
+  /** The user does not want to see this town or task on the campus. The dashboard shows it as before. */
+  hidden?: true;
 }
 export interface TownPlace extends Place {
   /** Empty for work without a project. */
   project: string;
   landmark: string;
   scenery: string;
-  /** The user does not want to see it on the campus. The dashboard shows it as before. */
-  hidden?: true;
 }
 export interface BuildingPlace extends Place {
   /** The id of its town, or `theMap` for the castle. */
@@ -109,12 +112,12 @@ export type CampusEdit =
   | { type: 'swap'; id: string; with: string }
   /** To a free desk in its building, by the id of the `Desk`. */
   | { type: 'seat'; agent: string; desk: string }
-  /** Takes a town off the campus, and brings it back to where it was. */
+  /** Takes a town or the building of a task off the campus, and brings it back to where it was. */
   | { type: 'hide' | 'show'; id: string }
   /** A new campus: every place is given out again, and what the user chose is lost. Cannot be taken back, except by sending the old seed, which does not bring back what was chosen. */
   | { type: 'reseed'; seed?: string };
 
-/** A plot where a town or a building could go, and the land that belongs to it. */
+/** A plot where a town or a building could go, and the land that it would get. */
 export interface FreePlot {
   plot: Plot;
   rect: Rect;

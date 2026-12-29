@@ -4,18 +4,21 @@ import type { AgentView, Counts, Mood, PlaceView } from '../scene/types.ts';
 import type { Card } from './labels.ts';
 
 type Pair = readonly [day: string, night: string];
-type Tone = 'need' | 'work' | 'good' | 'fail' | 'lead' | 'rest';
+type Tone = 'need' | 'work' | 'waits' | 'limit' | 'good' | 'fail' | 'lead' | 'rest';
 /** From the top of packages/web/src/style.css: the mark, the text, and the whole card. */
 const tones: Record<Tone, { mark: Pair; text: Pair; card: Pair }> = {
   need: { mark: ['#db7600', '#ffb765'], text: ['#5c2f00', '#ffe3c0'], card: ['#ffe2a6', '#7d4c00'] },
   work: { mark: ['#2470f0', '#8db6ff'], text: ['#0b3a86', '#dbe7ff'], card: ['#cfdfff', '#1d4499'] },
+  // These two are from standing.css.
+  waits: { mark: ['#3a7b9a', '#8cc4dd'], text: ['#174254', '#d8edf6'], card: ['#cbe3ee', '#27546a'] },
+  limit: { mark: ['#a8317f', '#ff9fd6'], text: ['#701d4e', '#ffe0f2'], card: ['#f0b4dc', '#7a2a63'] },
   good: { mark: ['#0a7f60', '#5bd6b2'], text: ['#07503d', '#d3f5ea'], card: ['#bfead6', '#0c5c49'] },
   fail: { mark: ['#c4262e', '#ff958f'], text: ['#7d141b', '#ffdcd9'], card: ['#ffc4c0', '#7f1c27'] },
   lead: { mark: ['#7a5af0', '#b8a6ff'], text: ['#3d2799', '#e9e2ff'], card: ['#dcd2ff', '#43329a'] },
   rest: { mark: ['#7c7c82', '#a6a6ac'], text: ['#1d1d1f', '#f5f5f7'], card: ['#ffffff', '#2a2a2f'] },
 };
 const muted: Pair = ['#5f5f65', '#b4b4ba'], line: Pair = ['rgb(0 0 0 / .16)', 'rgb(255 255 255 / .2)'];
-const toneOf = (m: Mood): Tone => (m === 'need' || m === 'work' || m === 'good' || m === 'fail' ? m : 'rest');
+const toneOf = (m: Mood): Tone => (m === 'idle' || m === 'off' || m === 'planned' ? 'rest' : m);
 const family = '-apple-system, BlinkMacSystemFont, system-ui, sans-serif';
 const bold = (n: number) => `600 ${n}px ${family}`, thin = (n: number) => `400 ${n}px ${family}`;
 
@@ -50,16 +53,23 @@ function sign(g: CanvasRenderingContext2D, mood: Mood, x: number, y: number, r: 
   g.lineCap = g.lineJoin = 'round';
   g.fillStyle = g.strokeStyle = c;
   g.beginPath();
+  const empty = mood === 'idle' || mood === 'off' || mood === 'planned';
   if (mood === 'fail') g.roundRect(x - r, y - r, 2 * r, 2 * r, r * 0.4); else g.arc(x, y, r, 0, 7);
-  if (mood === 'idle' || mood === 'off' || mood === 'planned') { g.lineWidth = 1.4; if (mood === 'planned') g.setLineDash([2, 2]); g.stroke(); g.setLineDash([]); } else g.fill();
-  g.strokeStyle = g.fillStyle = mood === 'need' || mood === 'work' || mood === 'good' || mood === 'fail' ? ink : c;
+  if (empty) { g.lineWidth = 1.4; if (mood === 'planned') g.setLineDash([2, 2]); g.stroke(); g.setLineDash([]); } else g.fill();
+  g.strokeStyle = g.fillStyle = empty ? c : ink;
   g.lineWidth = Math.max(1.3, r * 0.3);
   g.beginPath();
   if (mood === 'need') { g.moveTo(x, y - r * 0.5); g.lineTo(x, y + r * 0.08); g.stroke(); g.beginPath(); g.arc(x, y + r * 0.5, r * 0.17, 0, 7); g.fill(); }
   else if (mood === 'work') { for (const k of [-1, 0, 1]) { g.beginPath(); g.arc(x + k * r * 0.48, y, r * 0.19, 0, 7); g.fill(); } }
   else if (mood === 'good') { g.moveTo(x - r * 0.42, y + r * 0.02); g.lineTo(x - r * 0.1, y + r * 0.36); g.lineTo(x + r * 0.46, y - r * 0.34); g.stroke(); }
   else if (mood === 'fail') { g.moveTo(x - r * 0.38, y - r * 0.38); g.lineTo(x + r * 0.38, y + r * 0.38); g.moveTo(x + r * 0.38, y - r * 0.38); g.lineTo(x - r * 0.38, y + r * 0.38); g.stroke(); }
-  else if (mood === 'idle') { g.moveTo(x - r * 0.36, y); g.lineTo(x + r * 0.36, y); g.stroke(); }
+  // As in icons.tsx: one that hangs on another, sand that runs, and what can be started.
+  else if (mood === 'waits') { g.lineWidth = Math.max(1, r * 0.18); g.moveTo(x - r * 0.3, y); g.lineTo(x + r * 0.3, y); g.stroke(); g.beginPath(); g.arc(x - r * 0.42, y, r * 0.2, 0, 7); g.arc(x + r * 0.42, y, r * 0.26, 0, 7); g.fill(); }
+  else if (mood === 'limit') { g.moveTo(x - r * 0.42, y - r * 0.5); g.lineTo(x + r * 0.42, y - r * 0.5); g.lineTo(x - r * 0.42, y + r * 0.5); g.lineTo(x + r * 0.42, y + r * 0.5); g.closePath(); g.fill(); }
+  else if (mood === 'planned') { g.moveTo(x - r * 0.24, y - r * 0.4); g.lineTo(x + r * 0.42, y); g.lineTo(x - r * 0.24, y + r * 0.4); g.closePath(); g.fill(); }
+  else if (mood === 'idle') { for (const k of [-1, 1]) { g.moveTo(x + k * r * 0.26, y - r * 0.36); g.lineTo(x + k * r * 0.26, y + r * 0.36); } g.stroke(); }
+  // A plug that is out.
+  else if (mood === 'off') { g.lineWidth = Math.max(1, r * 0.2); for (const k of [-1, 1]) { g.moveTo(x + k * r * 0.7, y); g.lineTo(x + k * r * 0.24, y); g.moveTo(x + k * r * 0.24, y - r * 0.36); g.lineTo(x + k * r * 0.24, y + r * 0.36); } g.stroke(); }
 }
 function body(g: CanvasRenderingContext2D, w: number, h: number, tone: Tone, d: 0 | 1, strong = false, dashed = false) {
   g.beginPath();
@@ -81,7 +91,7 @@ function bar(g: CanvasRenderingContext2D, x: number, y: number, w: number, p: { 
 }
 /** Those that need something first. At rest and away count as one. */
 function inOrder(c: Counts): [Mood, number][] {
-  const all: [Mood, number][] = [['need', c.need ?? 0], ['fail', c.fail ?? 0], ['work', c.work ?? 0], ['good', c.good ?? 0], ['idle', (c.idle ?? 0) + (c.off ?? 0)], ['planned', c.planned ?? 0]];
+  const all: [Mood, number][] = [['need', c.need ?? 0], ['fail', c.fail ?? 0], ['limit', c.limit ?? 0], ['work', c.work ?? 0], ['waits', c.waits ?? 0], ['good', c.good ?? 0], ['idle', (c.idle ?? 0) + (c.off ?? 0)], ['planned', c.planned ?? 0]];
   return all.filter(([, n]) => n);
 }
 const countsWide = (all: [Mood, number][], size: number) => all.reduce((n, [, k]) => n + size + 4 + width(String(k), bold(size)) + 7, 0) - (all.length ? 7 : 0);
@@ -176,7 +186,7 @@ export function sheet(a: AgentView, w: number, dark: boolean, near: boolean): Pa
   };
 }
 
-/** Over a room or on the roof of a building. */
+/** Over a room or a building. */
 // Reserve space at the end, even when the name has to be shortened.
 export function title(v: PlaceView, font: string, most: number): string {
   const extra = v.standing ? `  +${v.standing}` : '';
@@ -208,7 +218,7 @@ export function board(v: PlaceView, o: { most: number; size: number; dark: boole
   };
 }
 
-/** From afar, beside a roof: the name in one line, and how many wait. All else is on the card that opens. */
+/** From afar, beside a building: the name in one line, and how many wait. All else is on the card that opens. */
 export function plate(v: PlaceView, most: number, dark: boolean): Part {
   const d = dark ? 1 : 0, need = needsHelp(v), fail = v.counts.fail ?? 0, tone: Tone = need ? 'need' : fail ? 'fail' : 'rest', hot = tone !== 'rest', busy = !hot && (v.counts.work ?? 0) > 0;
   const size = 11.5, x = hot ? beaconWide : busy ? 20 : 7, many = hot && (need || fail) > 1 ? String(need || fail) : '', chip = many ? width(many, bold(10.5)) + 10 : 0;

@@ -4,23 +4,37 @@ import { distance } from '@acc/campus/engine/reach';
 import type { Target } from '@acc/campus/engine/types';
 import type { AgentView, Counts, Mood } from '@acc/campus/scene';
 import { deskId, sizes, theMap, townId, type BuildingPlace, type CampusConfig, type Point, type TownPlace, type World } from '@acc/campus/world';
-import { bucketLabel, projectOf, storedProject, type Bucket } from './model.ts';
+import { countOf, projectOf, storedProject, type Standing } from './model.ts';
 import { urgency, type Frame } from './scene.ts';
 
 type Shown = Pick<CampusConfig, 'towns' | 'buildings' | 'desks'>;
-export const isOpen = (t: TownPlace) => !t.closed && !t.hidden;
+export const isOpen = (p: TownPlace | BuildingPlace) => !p.closed && !p.hidden;
 /** The world of a project, as it is shown in the list. The map if it has no town, or none that the user wants to see. */
 export const worldOf = (c: Shown, project: string | null): string =>
   project === null ? theMap : c.towns.find((t) => t.id === townId(storedProject(project)) && isOpen(t))?.id ?? theMap;
 /** The project in view while this world is. Null: all. */
 export const projectIn = (c: Shown, place: string): string | null => { const t = c.towns.find((x) => x.id === place); return t ? projectOf(t) : null; };
 
-/** The world in which a building or an agent is. Null: in none, because its town is hidden or it has no desk. */
+/** The world in which a building or an agent is. Null: in none, because it or its town is hidden, or it has no desk. */
 export function placeOf(c: Shown, target: Target): string | null {
   if (target.kind === 'town') return theMap;
   const id = target.kind === 'building' ? target.id : target.kind === 'agent' ? c.desks.find((d) => d.agent === target.key)?.building : undefined;
-  const b = c.buildings.find((x) => x.id === id && !x.closed);
+  const b = c.buildings.find((x) => x.id === id && isOpen(x));
   return !b ? null : b.town === theMap || c.towns.some((t) => t.id === b.town && isOpen(t)) ? b.town : null;
+}
+
+const signOf = (p: TownPlace | BuildingPlace) => p.label ?? ('project' in p ? projectOf(p) : p.name);
+const bySign = (a: TownPlace | BuildingPlace, b: TownPlace | BuildingPlace) => signOf(a).localeCompare(signOf(b), undefined, { sensitivity: 'base', numeric: true });
+export interface Hideable { id: string; name: string; hidden: boolean }
+/** All that can be hidden and is open: each project with its tasks. With a query, what matches it, under its project. `count`: how many tasks there are in all. */
+export function hideable(c: Pick<CampusConfig, 'towns' | 'buildings'>, query = ''): (Hideable & { count: number; tasks: (Hideable & { prefix: string })[] })[] {
+  const words = query.trim().toLowerCase().split(/\s+/), fits = (...names: string[]) => words.every((w) => names.join(' ').toLowerCase().includes(w));
+  const line = (p: TownPlace | BuildingPlace): Hideable => ({ id: p.id, name: signOf(p), hidden: !!p.hidden });
+  return c.towns.filter((t) => !t.closed).sort(bySign).flatMap((t) => {
+    const all = c.buildings.filter((b) => b.town === t.id && b.prefix && !b.closed).sort(bySign), own = [signOf(t), projectOf(t)];
+    const tasks = fits(...own) ? all : all.filter((b) => fits(...own, signOf(b), b.name, b.prefix));
+    return tasks.length || fits(...own) ? [{ ...line(t), count: all.length, tasks: tasks.map((b) => ({ ...line(b), prefix: b.prefix })) }] : [];
+  });
 }
 
 /** The town that one would go into from here. */
@@ -28,9 +42,12 @@ export const nearestTown = (world: World, at: Point): string | undefined => worl
 
 export const label = (a: AgentView) => [a.code, a.name].filter(Boolean).join(' · ');
 export const details = (a: AgentView) => [a.role === 'manager' ? 'Orchestrator' : a.role === 'guide' ? 'Project conversation' : '', a.harnessName, a.model, a.status].filter(Boolean).join(' · ');
-const buckets: [Mood, Bucket | null][] = [['fail', 'fail'], ['need', 'need'], ['work', 'work'], ['good', 'review'], ['idle', 'idle'], ['off', 'idle'], ['planned', null]];
-/** Such as "1 needs you · 2 working · 1 not started". */
-export const tally = (c: Counts) => buckets.flatMap(([mood, bucket]) => { const n = c[mood]; return n ? [bucket ? bucketLabel(bucket, n) : `${n} not started`] : []; }).join(' · ');
+/** What the dashboard calls each state of the picture, most urgent first. */
+export const kindOf = { fail: 'fail', need: 'need', limit: 'limit', work: 'work', waits: 'wait', good: 'good', idle: 'idle', off: 'off', planned: 'planned' } as const satisfies Record<Mood, Standing['kind']>;
+/** Each state that somebody is in, with how many. */
+export const counted = (c: Counts) => Object.entries(kindOf).flatMap(([mood, kind]) => { const n = c[mood as Mood]; return n ? [{ kind, says: countOf(kind, n) }] : []; });
+/** Such as "1 waits for you · 2 working · 1 not started". */
+export const tally = (c: Counts) => counted(c).map((x) => x.says).join(' · ');
 
 export interface Result {
   target: Target;
@@ -48,17 +65,17 @@ export function directory({ state, scene, members }: Frame): Result[] {
   const { towns, buildings, desks } = state.campus!, all: [Result[], Result[], Result[]] = [[], [], []], placed = new Set<string>(), seated = new Set(desks.map((d) => d.agent));
   const add = (list: 0 | 1 | 2, target: Target, name: string, path: string, more: (string | null | undefined)[], extra: Partial<Result> = {}) =>
     all[list].push({ target, name, path, match: [name, path, ...more].join(' ').toLowerCase(), ...extra });
-  const says = (id: string) => tally(scene.places.get(id)?.counts ?? {}), signOf = (id: string, name: string) => scene.places.get(id)?.name ?? name;
+  const says = (id: string) => tally(scene.places.get(id)?.counts ?? {}), nameOf = (id: string, name: string) => scene.places.get(id)?.name ?? name;
   for (const t of [...towns.filter((x) => !x.closed).sort((a, b) => projectOf(a).localeCompare(projectOf(b), undefined, { sensitivity: 'base' })), null]) {
-    const town = t ? signOf(t.id, projectOf(t)) : '', place = t?.id ?? theMap;
+    const town = t ? nameOf(t.id, projectOf(t)) : '', place = t?.id ?? theMap;
     if (t) add(0, { kind: 'town', id: t.id }, town, [t.hidden ? 'Hidden' : 'Project', says(t.id)].filter(Boolean).join(' · '), [t.project, t.landmark.replaceAll('-', ' ')]);
     for (const b of buildings) if (!b.closed && b.town === place) {
-      const name = signOf(b.id, b.name), known = [t?.project, b.name];
-      // A building of a hidden town cannot be gone to, but its agents can still be talked to.
-      if (!t?.hidden) add(1, { kind: 'building', id: b.id }, name, [town || 'For all projects', b.prefix, says(b.id)].filter(Boolean).join(' · '), known, { place });
+      const name = nameOf(b.id, b.name), known = [t?.project, b.name], off = !!(t?.hidden || b.hidden);
+      // What is hidden cannot be gone to, but its agents can still be talked to.
+      if (!t?.hidden) add(1, { kind: 'building', id: b.id }, name, [b.hidden ? 'Hidden' : '', town || 'For all projects', b.prefix, says(b.id)].filter(Boolean).join(' · '), known, { place, ...(off ? { away: true } : {}) });
       for (const a of members.get(b.id) ?? []) {
         placed.add(a.key);
-        add(2, { kind: 'agent', key: a.key }, label(a), [town, name].filter(Boolean).join(' › '), [...known, details(a), a.mood, a.needs, a.doing, a.key], { who: a, place, ...(t?.hidden || !seated.has(a.key) ? { away: true } : {}) });
+        add(2, { kind: 'agent', key: a.key }, label(a), [town, name].filter(Boolean).join(' › '), [...known, details(a), a.mood, a.needs, a.doing, a.key], { who: a, place, ...(off || !seated.has(a.key) ? { away: true } : {}) });
       }
     }
   }

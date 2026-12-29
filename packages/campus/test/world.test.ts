@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { allocate, buildingId, edit, emptyConfig, freePlots, generate, Ground, sizes, theMap, townId, wellFormed, type CampusConfig, type Entities, type Point, type Rect, type World } from '../src/world/index.ts';
 import { dice, hash } from '../src/world/chance.ts';
-import { apart, plotAt, plotRect } from '../src/world/land.ts';
+import { apart, below, gap, layout, plotKey, square, things } from '../src/world/land.ts';
 import { crowd, invented } from './world-invented.ts';
 
 const town = townId('shop'), task = buildingId('shop', 'T0');
@@ -59,6 +59,75 @@ function check(w: World) {
   }
 }
 
+/** Whatever stands in a world, with the site for the next one. The land of each is its own. */
+const lands = (w: World) => [...w.buildings.map((b) => ({ id: b.id, at: b.rect, land: b.plot })), ...w.towns.map((t) => ({ id: t.id, at: t.rect, land: t.plot }))];
+const meet = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** No more than a street between neighbours, and nobody on the land of another. */
+function close(w: World, c: CampusConfig) {
+  const all = lands(w), rows = Map.groupBy(all, (b) => b.at.x), xs = [...rows.keys(), w.vacant!.rect.x - 3].sort((a, b) => a - b);
+  for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) assert.ok(!meet(a.land, b.land), `${a.id} on the land of ${b.id}`);
+  for (const a of all) assert.ok(!meet(a.land, w.vacant!.rect), `${a.id} on the site`);
+  for (const [i, x] of xs.entries()) if (i) assert.ok(x === xs[i - 1] || x - xs[i - 1]! === 16 + gap, `${x - xs[i - 1]! - 16} between two columns`);
+  // Up and down there is a street too, and only the square before the middle and the main street take more.
+  for (const [x, column] of rows) {
+    column.sort((a, b) => a.at.y - b.at.y);
+    for (const [i, b] of column.entries()) if (i) {
+      const above = column[i - 1]!, between = b.at.y - above.at.y - above.at.h, site = w.vacant!.rect;
+      const has = site.x === x + 3 && site.y > above.at.y && site.y < b.at.y;
+      assert.ok(between === gap || above.at.y + above.at.h === 1 && between === square + below || has, `${between} between ${above.id} and ${b.id} in ${w.place} of ${c.seed}`);
+    }
+  }
+}
+
+test('one, five, twenty and a hundred buildings stand close together, and still do when they grow', (t) => {
+  for (const many of [1, 5, 20, 100]) for (let seed = 0; seed < 12; seed++) {
+    const e = crowd(0, many), d = dice(hash('grow', many, seed)), sites = many > 20 ? 3 : 8;
+    let c = start(e, String(seed)), before = generate(c, town);
+    check(before);
+    close(before, c);
+    for (let i = 0; i < sites; i++) {
+      const prefix = `T${d.below(many)}`, id = buildingId('shop', prefix), n = d.pick([2, 5, 9, 20]);
+      e.agents = [...e.agents.filter((a) => a.prefix !== prefix), ...Array.from({ length: n }, (_, j) => ({ key: `${prefix}/${j}`, project: 'shop', prefix, createdAt: j, busy: false }))];
+      c = allocate(c, e);
+      const w = generate(c, town), at = (w: World, id: string) => w.buildings.find((b) => b.id === id)!, a = at(before, id), b = at(w, id);
+      check(w);
+      close(w, c);
+      // Nothing moves to the side, and those in other columns not at all. Those in the same one all move by as much as it has grown, or stay.
+      const by = b.rect.h - a.rect.h;
+      for (const x of w.buildings) {
+        const was = at(before, x.id);
+        assert.equal(x.doors[0]!.x, was.doors[0]!.x);
+        const moved = x.doors[0]!.y - was.doors[0]!.y;
+        if (x.rect.x !== b.rect.x) assert.equal(moved, 0);
+        else assert.ok(moved === 0 || Math.abs(moved) === Math.abs(by), `moved by ${moved}`);
+      }
+      before = w;
+    }
+    if (!seed) t.diagnostic(`${many} buildings: ${before.bounds.w} × ${before.bounds.h} tiles`);
+  }
+});
+
+test('all places keep their order when others close, open, grow or move', () => {
+  const e = crowd(60, 24), c = start(e), order = (c: CampusConfig) => layout(things(c, town)).map((x) => x.cells.map((y) => plotKey(y.plot)));
+  const all = order(c).flat();
+  e.tasks = e.tasks.filter((_, i) => i % 3);
+  const some = allocate(c, e), left = new Set(order(some).flat());
+  assert.deepEqual(order(some).flat(), all.filter((k) => left.has(k)));
+  assert.deepEqual(order(allocate(some, crowd(60, 24))).flat(), all);
+});
+
+test('every free plot is another place, with the land that one gets there', () => {
+  for (const many of [1, 5, 20]) {
+    const c = start(crowd(40, many)), free = freePlots(c, town);
+    assert.equal(new Set(free.map((f) => JSON.stringify(f.rect))).size, free.length);
+    for (const f of free) {
+      const moved = generate(edit(c, [{ type: 'move', id: task, plot: f.plot }]), town);
+      assert.ok(moved.buildings.some((b) => b.id === task));
+      close(moved, c);
+    }
+  }
+});
+
 test('same world after other visits, also when input lists are reversed', () => {
   const c = start(invented(20, 300)), before = generate(c);
   generate(c, town);
@@ -94,17 +163,17 @@ test('neighbours are distinctive and the same landmark stands in both worlds', (
     assert.notEqual(a.hue, b.hue);
   }
   for (const t of generate(c).towns) assert.equal(generate(c, t.id).landmark?.kind, t.landmark);
-  for (const b of c.towns) assert.deepEqual(plotAt(c.seed, plotRect(c.seed, b.plot!).x, plotRect(c.seed, b.plot!).y), b.plot);
 });
 
-test('doors and desk tiles are identical in all larger sizes, and only lost chairs are reassigned', () => {
+/** Where the desks are, counted from the door. */
+const fromDoor = (b: World['buildings'][number]) => b.desks.map((d) => [d.id, d.facing, ...[d.at, d.seat, d.stand].flatMap((p) => [p.x - b.doors[1]!.x, p.y - b.doors[1]!.y])]);
+test('seen from the door, the desks are at the same place in all larger sizes, and only lost chairs are reassigned', () => {
   let c = start(crowd(0)), prev = generate(c, town);
   for (let n = 1; n <= 22; n++) {
     c = allocate(c, crowd(n));
     const w = generate(c, town), building = (world: World) => world.buildings.find((b) => b.id === task)!;
     const a = building(prev), b = building(w);
-    assert.deepEqual(b.doors, a.doors);
-    for (const [i, d] of a.desks.entries()) assert.deepEqual({ ...b.desks[i], agent: d.agent }, d);
+    assert.deepEqual(fromDoor(b).slice(0, a.desks.length), fromDoor(a));
     prev = w;
   }
   const e = crowd(20);
@@ -154,15 +223,11 @@ test('320 independent histories of opening, closing, finishing, returning, growi
       if (j % 8 === 0) {
         const map = generate(next);
         check(map);
-        for (const t of map.towns) {
-          const old = c.towns.find((p) => p.id === t.id);
-          if (old?.plot) assert.deepEqual(t.plot, plotRect(c.seed, old.plot));
-        }
+        close(map, next);
       }
       c = next;
     }
-    check(generate(c));
-    for (const t of c.towns) if (!t.closed) check(generate(c, t.id));
+    for (const w of [generate(c), ...c.towns.filter((t) => !t.closed).map((t) => generate(c, t.id))]) { check(w); close(w, c); }
   }
 });
 
@@ -190,8 +255,8 @@ test('a map of 60 towns, 40 tasks with 500 agents, and one more at an existing d
 test('the plot and desk numbers in version 2 keep their meaning', () => {
   // A change here would put people elsewhere on opening a saved file.
   const w = generate(start(crowd(20), 'golden'), town);
-  const places = w.buildings.map((b) => [b.id, b.plot, b.doors, b.desks.map((d) => [d.id, d.at, d.seat, d.stand])]);
-  assert.equal(hash(JSON.stringify(places)).toString(36), '1be4pid');
+  const places = w.buildings.map((b) => [b.id, fromDoor(b)]);
+  assert.equal(hash(JSON.stringify(places)).toString(36), '5qtqh2');
 });
 
 test('moving and swapping buildings changes just their plots, and all the desks go with them', () => {

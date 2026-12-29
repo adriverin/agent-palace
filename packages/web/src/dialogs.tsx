@@ -9,7 +9,7 @@ import { least, Meter, shortly } from './limits.tsx';
 import { ModelField } from './models.tsx';
 import { agentName, duration, projectFolders, visible } from './model.ts';
 
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, heading = title, onClose, children }: { title: string; /** In place of the title in words. */ heading?: ReactNode; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current!.showModal();
@@ -19,7 +19,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   return (
     <dialog ref={ref} onClose={onClose} aria-label={title} onClick={(e) => e.target === ref.current && ref.current.close()}>
       <div className="body">
-        <div className="row"><h2>{title}</h2><span className="spring" /><IconButton label="Close" onClick={() => ref.current?.close()}>{icons.close}</IconButton></div>
+        <div className="row"><h2>{heading}</h2><span className="spring" /><IconButton label="Close" onClick={() => ref.current?.close()}>{icons.close}</IconButton></div>
         {children}
       </div>
     </dialog>
