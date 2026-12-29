@@ -392,26 +392,32 @@ export const createEngine: CreateEngine = async (o) => {
   const hero_ = (z: number): Rect => (z < 0.7 ? { x: me.x * T * z - 13, y: me.y * T * z - 42, w: 26, h: 42 } : { x: (me.x * T - 9) * z, y: (me.y * T - 26) * z, w: 18 * z, h: 28 * z });
   /** The zoom that we are on the way to, in steps, so that the cards do not change twice on the way. */
   const goal_ = () => 2 ** (Math.floor(Math.log2(camera.goal) * 5 + 1e-6) / 5);
+  /** The buildings whose cards are laid out: all from afar, and close up, where each agent has its own, those in view and well around it. */
+  function around_(z: number): House[] {
+    if (z < 0.93) return map.houses;
+    const v = box(480 / z);
+    return map.houses.filter(({ box: b }) => b.x < v.x1 && b.x + b.w > v.x0 && b.y < v.y1 && b.y + b.h > v.y0);
+  }
   /** Writes the cards for this level. Only when something about them changed. */
   function write() {
-    const z = camera.zoom, level = levelAt(z), step = Math.round(Math.log2(z) * (z < indoors ? 5 : 3)), key = [level, step, z >= 0.31, z >= 0.48, z >= 1.5, dark, near, selected, hover, on.onHover && held, z < indoors && [over, by, goal_()]].join('|');
-    if (stale || key !== written) { cards = compose(level, z); written = key; stale = false; placedAt = 0; }
+    const z = camera.zoom, houses = around_(z), level = levelAt(z), step = Math.round(Math.log2(z) * (z < indoors ? 5 : 3)), key = [level, step, z >= 0.31, z >= 0.48, z >= 1.5, dark, near, selected, hover, on.onHover && held, z < indoors && [over, by, goal_()], z >= 0.93 && houses.map((h) => h.index)].join('|');
+    if (stale || key !== written) { cards = compose(level, z, houses); written = key; stale = false; placedAt = 0; }
     if (placedAt === z) return;
     // From afar everything makes room for the pin. Close up only what is large does: the rest pales, or it would jump while one walks.
-    const what = taken(level, z), hero: Taken = { ...hero_(z), weight: 12 };
+    const what = taken(z, houses), hero: Taken = { ...hero_(z), weight: 12 };
     placed = place(cards, z, 3, z < indoors ? [...what, hero] : what);
     what.push(hero);
     for (const c of large) placed = lay(placed, c, z, what);
     placedAt = z;
   }
   /** What no card should cover: whoever needs the user above all, then the others, and from afar rooms and landmarks. */
-  function taken(level: Level, z: number): Taken[] {
+  function taken(z: number, houses: readonly House[]): Taken[] {
     const out: Taken[] = [], add = (x: number, y: number, w: number, h: number, weight: number, more: Partial<Taken> = {}) => void out.push({ x: x * z, y: y * z, w: w * z, h: h * z, weight, ...more });
     for (const t of world.towns) add(t.rect.x*T, t.rect.y*T, t.rect.w*T, t.rect.h*T, 12, { part: true });
     for (const r of [...world.towns.map(t => t.landmarkAt), ...(world.landmark ? [world.landmark.at] : [])]) add(r.x*T, (r.y+r.h)*T-88, r.w*T, 88, 6);
     if (world.vacant) add(world.vacant.sign.x*T-12,world.vacant.sign.y*T-20,40,30,10);
     if (z < indoors) {
-      for (const { place: p, box: b } of map.houses) {
+      for (const { place: p, box: b } of houses) {
         // Without its front wall: there may be the sign of the next one in the street.
         add(b.x, b.y, b.w, b.h - 20, 14, { part: true });
         // Right above a building, a card would be taken for the one of that. The street below it belongs to the next.
@@ -420,7 +426,7 @@ export const createEngine: CreateEngine = async (o) => {
       return out;
     }
     const size = Math.max(20 * z, 26);
-    for (const s of crowd.seats) {
+    for (const h of houses) for (const s of crowd.byHouse[h.index]!) {
       if (!s.key) {
         add(s.desk.at.x*T, s.desk.at.y*T-12, 2*T, 22, 8);
         continue;
@@ -441,7 +447,7 @@ export const createEngine: CreateEngine = async (o) => {
       ...[0.5, 0.2, 0.8].flatMap((k): Spot[] => [[-w - 3, -high / 2, 0, b.h * k], [3, -high / 2, b.w, b.h * k]]), ...[0.5, 0, 1].map((k): Spot => [-w * k, 3, b.w * k, b.h]),
     ];
   }
-  function compose(level: Level, z: number): Card[] {
+  function compose(level: Level, z: number, houses: readonly House[]): Card[] {
     large = [];
     const out: Card[] = [], px = T * z;
     const outside = (p: Building | typeof world.towns[number], b: Rect) => {
@@ -469,7 +475,7 @@ export const createEngine: CreateEngine = async (o) => {
       const r = t.rect;
       outside(t, { x: r.x*T, y: r.y*T-8, w: r.w*T, h: r.h*T+8 });
     }
-    for (const h of map.houses) {
+    for (const h of houses) {
       const p = h.place;
       if (z < indoors) {
         outside(p, h.box);

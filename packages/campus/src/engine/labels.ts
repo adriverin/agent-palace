@@ -58,7 +58,25 @@ function loss(r: Rect, taken: readonly Taken[], id?: string): number {
   }
   return n;
 }
-const later = 0.04;
+const later = 0.04, size = 160;
+/** The squares of a grid that a rectangle lies in. */
+function* squares(r: Rect, air = 0): Generator<number> {
+  for (let j = Math.floor((r.y - air) / size); j <= Math.floor((r.y + r.h + air) / size); j++) for (let i = Math.floor((r.x - air) / size); i <= Math.floor((r.x + r.w + air) / size); i++) yield j * 65536 + i;
+}
+/** Finds what lies near a rectangle without a look at the whole town. What is large, like a building, is looked at each time. */
+function nearby(taken: readonly Taken[]): (r: Rect) => Taken[] {
+  const large: number[] = [], grid = new Map<number, number[]>();
+  for (const [i, t] of taken.entries()) {
+    if (t.w > 4 * size || t.h > 4 * size) { large.push(i); continue; }
+    for (const k of squares(t)) { const l = grid.get(k); if (l) l.push(i); else grid.set(k, [i]); }
+  }
+  return (r) => {
+    const found = new Set(large);
+    for (const k of squares(r)) for (const i of grid.get(k) ?? []) found.add(i);
+    // In the order of the list, so that a sum of the same parts is always the same number.
+    return [...found].sort((a, b) => a - b).map((i) => taken[i]!).filter((t) => meets(t, r));
+  };
+}
 
 /**
  * Finds a place for each, the most urgent first, so that no two overlap and what is taken stays in sight. What
@@ -66,12 +84,8 @@ const later = 0.04;
  * nothing jumps or blinks.
  */
 export function place(cards: readonly Card[], zoom: number, air = 3, taken: readonly Taken[] = []): Placed[] {
-  const out: Placed[] = [], size = 160, grid = new Map<number, Placed[]>();
-  const cells = (r: Rect) => {
-    const list: number[] = [];
-    for (let j = Math.floor((r.y - air) / size); j <= Math.floor((r.y + r.h + air) / size); j++) for (let i = Math.floor((r.x - air) / size); i <= Math.floor((r.x + r.w + air) / size); i++) list.push(j * 65536 + i);
-    return list;
-  };
+  const out: Placed[] = [], grid = new Map<number, Placed[]>(), near = nearby(taken);
+  const blocked = (r: Rect) => { for (const n of squares(r, air)) for (const p of grid.get(n) ?? []) if (meets(r, boxOf(p), air)) return true; return false; };
   const order = cards.map((_, i) => i).sort((a, b) => cards[b]!.rank - cards[a]!.rank || (cards[a]!.id < cards[b]!.id ? -1 : 1));
   for (const i of order) {
     const c = cards[i]!;
@@ -80,11 +94,11 @@ export function place(cards: readonly Card[], zoom: number, air = 3, taken: read
       // The small one only if the whole one would cover somebody.
       if (least < 1) break;
       const card = small ? { ...c, ...c.small } : c, all = card.spots.map(([dx, dy, ax = 0, ay = 0]) => ({ x: (c.x + ax) * zoom + dx, y: (c.y + ay) * zoom + dy, w: card.w, h: card.h }));
-      const x = Math.min(...all.map((r) => r.x)), y = Math.min(...all.map((r) => r.y)), around: Rect = { x, y, w: Math.max(...all.map((r) => r.x)) + card.w - x, h: Math.max(...all.map((r) => r.y)) + card.h - y }, close = taken.filter((t) => meets(t, around));
+      const x = Math.min(...all.map((r) => r.x)), y = Math.min(...all.map((r) => r.y)), around: Rect = { x, y, w: Math.max(...all.map((r) => r.x)) + card.w - x, h: Math.max(...all.map((r) => r.y)) + card.h - y }, close = near(around);
       first ??= { card, x: all[0]!.x, y: all[0]!.y, loss: 99 };
       for (const [k, r] of all.entries()) {
         const before = k * later + (small ? 0.5 : 0);
-        if (before >= least || cells(r).some((n) => grid.get(n)?.some((p) => meets(r, boxOf(p), air)))) continue;
+        if (before >= least || blocked(r)) continue;
         const n = before + loss(r, close, c.id);
         if (n < least) { least = n; best = { card, x: r.x, y: r.y, loss: n }; }
       }
@@ -93,7 +107,7 @@ export function place(cards: readonly Card[], zoom: number, air = 3, taken: read
     if (!best && c.must) best = first;
     if (!best) continue;
     out.push(best);
-    for (const k of cells(boxOf(best))) { const l = grid.get(k); if (l) l.push(best); else grid.set(k, [best]); }
+    for (const k of squares(boxOf(best), air)) { const l = grid.get(k); if (l) l.push(best); else grid.set(k, [best]); }
   }
   return out;
 }
