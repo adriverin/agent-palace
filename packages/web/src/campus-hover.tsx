@@ -106,7 +106,9 @@ export function Hover({ engine, pointing, place, focus, children }: {
       if (away < now.away - 1) now.nearing = performance.now();
       if (Math.abs(away - now.away) > 1) now.away = away;
     }, early);
-    document.documentElement.addEventListener('pointerleave', () => within(false), early);
+    // Out of the window. This also hears of each element that is left, such as a button that moves away under a pointer at rest.
+    const root = document.documentElement;
+    root.addEventListener('pointerleave', (e) => { if (e.target === root) within(false); }, early);
     addEventListener('pointerdown', (e) => {
       if (card.current?.contains(e.target as Node)) return;
       Object.assign(now, { before: now.shown?.key ?? '', x: e.clientX, y: e.clientY });
@@ -127,7 +129,7 @@ export function Hover({ engine, pointing, place, focus, children }: {
   useEffect(() => { if (now.shown) show(null); }, [place]);
 
   /** Beside what it is about: on the right if there is room, else on the left, below or above. If it is as large as the view, beside the pointer. */
-  const placed = useRef<{ of: Shown; y: number } | null>(null);
+  const placed = useRef<{ of: Shown; y: number; h: number; /** It is above what it is about. */ above: boolean } | null>(null);
   useLayoutEffect(() => {
     const el = card.current, room = wrap.current;
     if (!el || !room || !shown) return void (placed.current = null);
@@ -138,13 +140,18 @@ export function Hover({ engine, pointing, place, focus, children }: {
       el.style.maxHeight = `${Math.max(180, h - 2 * edge)}px`;
       const cw = el.offsetWidth, ch = el.offsetHeight, most = Math.max(edge, h - edge - ch), fit = (y: number) => Math.max(edge, Math.min(most, y));
       const under = b.y + b.h + gap, right = left + b.w + gap, before = left - gap - cw, across = Math.max(edge, Math.min(w - edge - cw, left + b.w / 2 - cw / 2));
-      let x = shown.below ? null : right + cw <= w - edge ? right : before >= edge ? before : null, y = fit(b.y - 8);
+      let x = shown.below ? null : right + cw <= w - edge ? right : before >= edge ? before : null, y = fit(b.y - 8), above = false;
       if (x === null && (shown.below || under + ch <= h - edge)) [x, y] = [across, under];
-      else if (x === null && b.y - gap - ch >= edge) [x, y] = [across, b.y - gap - ch];
+      else if (x === null && b.y - gap - ch >= edge) [x, y, above] = [across, b.y - gap - ch, true];
       else if (x === null) { const px = from.x - room.offsetLeft, beside = px + 18; x = Math.max(edge, beside + cw <= w - edge ? beside : px - 18 - cw); y = fit(from.y - 40); }
-      // Something new on it must not move it, as long as it has room.
-      if (placed.current?.of === shown) y = Math.min(placed.current.y, most);
-      placed.current = { of: shown, y };
+      // More or less on it does not move it, as long as it has room. Its lower edge stays if else it would come over what it is about, or the pointer would no longer be on it.
+      const last = placed.current;
+      if (last?.of === shown) {
+        above = last.above;
+        y = Math.min(last.y, most);
+        if (above || (now.inside && spot().y > y + ch)) y = Math.max(edge, Math.min(most, last.y + last.h - ch));
+      }
+      placed.current = { of: shown, y, h: ch, above };
       Object.assign(el.style, { left: `${Math.round(x)}px`, top: `${Math.round(y)}px` });
     };
     lay();

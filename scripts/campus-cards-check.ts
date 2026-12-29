@@ -1,6 +1,7 @@
 // The cards beside what the pointer is on, in the campus: what stands on them, what their buttons do, and when they come and go.
 // With scripted agents. Pass --shots <folder> to keep pictures, and --only <words> to run only the checks with these words in their name.
 import assert from 'node:assert/strict';
+import type { Locator } from 'playwright-core';
 import { generate, townId, theMap, type CampusConfig } from '@acc/campus/world';
 import { handsOn } from './campus-hands.ts';
 import { openDemo } from './chrome.ts';
@@ -76,6 +77,76 @@ try {
     await until(() => session(keys.finished).taskState === 'needs_review');
     await seen(card.getByRole('button', { name: 'Mark as done' }));
     await away();
+  });
+
+  /** Two seconds later the card is still there, and the pointer is on it. */
+  const stays = async (name: string) => {
+    await wait(2000);
+    assert.equal(await about(name).count(), 1, `the card of ${name} is still there`);
+    const p = await page.evaluate(() => (window as unknown as { spot: { x: number; y: number } }).spot), b = (await over.boundingBox())!;
+    assert(p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height, `the pointer is on it: ${JSON.stringify({ p, b })}`);
+    assert(b.y >= 0 && b.y + b.height <= 900 - 90, `it fits: ${JSON.stringify(b)}`);
+  };
+  const press = async (of: Locator) => { const b = (await of.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2; await page.mouse.move(x, y, { steps: 15 }); await wait(400); await page.mouse.down(); await page.mouse.up(); };
+
+  const follow = () => page.evaluate(() => { const w = window as unknown as { spot: object }; addEventListener('pointermove', (e) => (w.spot = { x: e.clientX, y: e.clientY }), true); });
+
+  await check('More, Less and the pencil leave the card open, under the pointer', async () => {
+    await follow();
+    const shop = session(keys.finished), name = 'Write the long manual';
+    for (const [lines, what] of [[14, 'there is room for all of it'], [90, 'it is higher than the page']] as const) {
+      const id = demo.hub.chain.plan({ cwd: shop.cwd, project: 'shop', name, task: 'Write the manual', adapter: 'claude', prompt: Array.from({ length: lines }, (_, i) => `Line ${i + 1} of the manual.`).join('\n'), after: [] });
+      await until(() => layout().desks.some((d) => d.agent === id));
+      const card = about(name);
+      await point(await to(id));
+      await seen(card);
+      const small = (await over.boundingBox())!;
+      await press(card.getByRole('button', { name: 'More' }));
+      await seen(card.getByRole('button', { name: 'Less' }));
+      await stays(name);
+      assert((await over.boundingBox())!.height > small.height + 80, what);
+      await shot(`card-more-${lines}`);
+      await card.getByRole('button', { name: 'Less' }).scrollIntoViewIfNeeded();
+      await press(card.getByRole('button', { name: 'Less' }));
+      await seen(card.getByRole('button', { name: 'More' }));
+      await stays(name);
+      await press(card.getByRole('button', { name: 'Rename the agent' }));
+      await stays(name);
+      await page.keyboard.press('Escape');
+      await stays(name);
+      await away();
+      demo.hub.chain.unplan(id);
+      await until(() => !layout().desks.some((d) => d.agent === id));
+    }
+  });
+
+  await check('More, Less and the pencil do the same on the card of a building, also for all that waits in it', async () => {
+    await follow();
+    const task = 'Load test', { cwd } = session(keys.finished), all: string[] = [];
+    demo.hub.addTask('shop', task, { about: Array.from({ length: 12 }, (_, i) => `Goal ${i + 1} of the test.`).join('\n') });
+    for (let i = 1; i <= 7; i++) all.push(await demo.hub.launch('claude', { cwd, project: 'shop', task, name: `Load ${i}`, prompt: 'ask' }));
+    await until(() => all.every((k) => session(k).execution !== 'working' && layout().desks.some((d) => d.agent === k)));
+    await page.getByRole('group', { name: 'Zoom' }).getByRole('button', { name: 'Town' }).click();
+    const b = world('shop').buildings.find((x) => x.name === task)!, card = about(task);
+    await away();
+    await point(await locate(b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2));
+    await seen(card);
+    const waits = card.locator('.campus-waiting li');
+    await press(card.getByRole('button', { name: '4 more' }));
+    await stays(task);
+    assert.equal(await waits.count(), 7);
+    await shot('card-building-more');
+    await press(card.getByRole('button', { name: 'Less' }));
+    await stays(task);
+    assert.equal(await waits.count(), 3);
+    await press(card.getByRole('button', { name: 'More', exact: true }));
+    await stays(task);
+    await press(card.getByRole('button', { name: 'Rename the task' }));
+    await stays(task);
+    await page.keyboard.press('Escape');
+    await stays(task);
+    await away();
+    for (const k of all) demo.hub.edit(k, { taskState: 'done' });
   });
 
   await check('a request shows all that would be allowed, and Allow once answers it', async () => {

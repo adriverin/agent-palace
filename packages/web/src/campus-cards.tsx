@@ -140,13 +140,13 @@ export function Summary({ of, brief, about, whole = false }: { of: { project: st
 }
 
 /** Who waits for the user there, and what for. */
-function Waiting({ all, open, more }: { all: AgentView[]; open: (key: string) => void; more: () => void }) {
-  const waiting = all.filter((a) => a.needs).sort((a, b) => urgency(a) - urgency(b)), most = 3;
+function Waiting({ all, open }: { all: AgentView[]; open: (key: string) => void }) {
+  const waiting = all.filter((a) => a.needs).sort((a, b) => urgency(a) - urgency(b)), most = 3, [whole, setWhole] = useState(false);
   if (!waiting.length) return null;
   return (
     <Fact name="Waits for you">
-      <ul className="campus-waiting">{waiting.slice(0, most).map((a) => <li key={a.key}><button title={details(a)} onClick={() => open(a.key)}><Sign tone={kindFor(a)} size={18} /><span><strong>{label(a)}</strong><small>{a.line || a.status}</small></span></button></li>)}</ul>
-      {waiting.length > most && <button className="link" onClick={more}>{waiting.length - most} more</button>}
+      <ul className="campus-waiting">{(whole ? waiting : waiting.slice(0, most)).map((a) => <li key={a.key}><button title={details(a)} onClick={() => open(a.key)}><Sign tone={kindFor(a)} size={18} /><span><strong>{label(a)}</strong><small>{a.line || a.status}</small></span></button></li>)}</ul>
+      {waiting.length > most && <button type="button" className="link" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? 'Less' : `${waiting.length - most} more`}</button>}
     </Fact>
   );
 }
@@ -168,7 +168,7 @@ function Building({ b, frame: { scene, members }, finger, close, open, look, add
         <button onClick={then(() => look(b.id, !!task))}>{task ? <>{icons.past}History</> : <>{icons.info}About</>}</button>
       </>}>
       {all.length ? <Tally counts={view?.counts ?? {}} /> : <p className="why">{marks.was ? 'Everybody in it is done.' : 'Nobody is here yet.'}</p>}
-      <Waiting all={all} open={(key) => { close(); open(key); }} more={then(() => look(b.id))} />
+      <Waiting all={all} open={(key) => { close(); open(key); }} />
       {task?.about && !brief && <Fact name="Description"><Long lines={3}>{task.about}</Long></Fact>}
       {task && <Summary of={{ project: task.project, task: task.name }} brief={brief} about={on} />}
       {task?.about && brief && <Fact name="Description"><Long lines={2}>{task.about}</Long></Fact>}
@@ -190,7 +190,7 @@ function Town({ town, frame: { scene, members }, finger, close, open, look, ente
         <IconButton label={`Summary and history of ${sign}`} onClick={then(() => look(town.id, true))}>{icons.past}</IconButton>
       </>}>
       {all.length ? <Tally counts={view?.counts ?? {}} /> : <p className="why">Nobody is there yet.</p>}
-      <Waiting all={all} open={(key) => { close(); open(key); }} more={then(() => look(town.id))} />
+      <Waiting all={all} open={(key) => { close(); open(key); }} />
       {town.project && <Summary of={{ project: town.project }} brief={projectBrief(town.project, state.briefs)} about={all.flatMap((a) => state.sessions.get(a.key)?.session ?? [])} />}
     </Card>
   );
