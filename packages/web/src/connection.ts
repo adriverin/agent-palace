@@ -314,6 +314,8 @@ export class Connection {
         return this.set({ projects: c.projects });
       case 'devices':
         return this.set({ devices: c.devices });
+      case 'adapters':
+        return this.set({ adapters: c.adapters });
       case 'health':
         return this.set({ adapters: adapters.map((a) => (a.id === c.adapterId ? { ...a, health: c.health } : a)) });
       case 'usage':

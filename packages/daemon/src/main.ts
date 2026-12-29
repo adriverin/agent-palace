@@ -5,7 +5,7 @@ import { ClaudeAdapter } from '@acc/adapter-claude';
 import { CodexAdapter } from '@acc/adapter-codex';
 import { askOnMac, chooseFilesOnMac, chooseOnMac } from './ask.ts';
 import { Client } from './client.ts';
-import { hookSocket, setUp } from './config.ts';
+import { hookSocket, setUp, type Config } from './config.ts';
 import { Hub } from './hub.ts';
 import { stayAwake } from './network.ts';
 import { serve } from './server.ts';
@@ -45,17 +45,28 @@ const store = (() => {
     process.exit(1);
   }
 })();
-const hub = new Hub(store, [...config.claude.map((a) => new ClaudeAdapter({ ...a, socket: hookSocket(home, a.id) })), ...(config.codex ? [new CodexAdapter()] : []), ...(config.acp ?? []).map((a) => new AcpAdapter(a))], { info });
+const claude = (a: Config['claude'][number]) => new ClaudeAdapter({ ...a, socket: hookSocket(home, a.id) });
+const hub = new Hub(store, [...config.claude.map(claude), ...(config.codex ? [new CodexAdapter()] : []), ...(config.acp ?? []).map((a) => new AcpAdapter(a))], { info });
 const server = await serve(hub, { port: config.port, token, web: process.env.ACC_WEB ?? path.resolve(import.meta.dirname, '../../web/dist'), ...(process.platform === 'darwin' ? { ask: (number) => askOnMac(number), choose: chooseOnMac, chooseFiles: chooseFilesOnMac, network: { awake: stayAwake } } : {}) }).catch((e) => {
   console.error(e.code === 'EADDRINUSE' ? `Port ${config.port} is in use. Set another one in ${path.join(home, 'config.json')}.` : e.message);
   process.exit(1);
 });
 fs.writeFileSync(info, JSON.stringify({ port: server.port, pid: process.pid }), { mode: 0o600 });
 
+/** Another Claude account may come while the app runs, for days. */
+const looking = setInterval(() => {
+  try {
+    for (const a of setUp().config.claude) if (!hub.has(a.id)) void hub.add(claude(a)).then(() => console.log(`  ${a.id}: a new Claude account`));
+  } catch {
+    // Somebody is writing the config by hand. Look again later.
+  }
+}, 10_000);
+
 let stopping = false;
 const stop = async () => {
   if (stopping) return;
   stopping = true;
+  clearInterval(looking);
   await hub.stop();
   await server.close();
   store.close();

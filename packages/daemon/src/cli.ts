@@ -5,7 +5,7 @@ import { knownAgents } from '@acc/adapter-acp';
 import { apply, plan, settingsFile } from '@acc/adapter-claude';
 import { chosenTask, codeOf, leftText, type Command, type Session } from '@acc/core';
 import { Client } from './client.ts';
-import { accounts, appHome, hookSocket, setAgent, setUp } from './config.ts';
+import { accounts, appHome, hookSocket, setAccount, setAgent, setUp } from './config.ts';
 import type { Planned } from './hub.ts';
 import type { Link, Task } from './store.ts';
 import { hasDesktop, linkText, openPage } from './system.ts';
@@ -44,6 +44,9 @@ const usage = `npm run acc -- <command>
   agents                            other agents that can be added, such as Cursor or Gemini CLI
   agents add <agent> [command...]   the command only for one that is not in the list
   agents remove <agent>
+  accounts                          the Claude accounts in use; new ones in ~/.claude-… are found by themselves
+  accounts add <folder>             one that is somewhere else, or that you took out before
+  accounts remove <account>         the app leaves it out from its next start; its files stay as they are
   hooks [--full]                    whether your Claude terminals report here, and what installing would change
   hooks install | uninstall [account]  changes that account's Claude settings, or all of them
 
@@ -68,9 +71,10 @@ const fail = (message: string): never => {
   console.error(message);
   process.exit(1);
 };
-if (command === 'hooks' || command === 'agents') {
+if (command === 'hooks' || command === 'agents' || command === 'accounts') {
   try {
     if (command === 'hooks') hooks(args[0], args[1]);
+    else if (command === 'accounts') claudeAccounts(args[0], args[1]);
     else agents(rest); // as typed: options belong to the agent's command
   } catch (e) {
     fail((e as Error).message);
@@ -269,6 +273,13 @@ function agents([action, id = '', program, ...more]: string[]) {
   if (action) fail(usage);
   const added = setUp().config.acp ?? [];
   table([...added, ...knownAgents.filter((k) => !added.some((a) => a.id === k.id))].map((a) => [a.id, added.some((x) => x.id === a.id) ? 'added' : '', installed(a.command) ? 'installed' : 'not installed', [a.command, ...a.args].join(' ')]));
+}
+
+function claudeAccounts(action?: string, which = '') {
+  if (action === 'add' && which) return console.log(`Added ${setAccount({ add: which })}. If the app runs, it appears there within seconds.`);
+  if (action === 'remove' && which) return console.log(`Took out ${setAccount({ remove: which })}. It takes effect when you start the app again.`);
+  if (action) fail(usage);
+  table(accounts().map((a) => [a.id, a.configDir ?? '~/.claude']));
 }
 
 /** Works while the app is stopped, too. Changes a file only when told to. */

@@ -45,6 +45,7 @@ export type Change =
   | { type: 'inbox_closed'; key: string; reason: string }
   | { type: 'health'; adapterId: string; health: AdapterHealth }
   | { type: 'usage'; adapterId: string; usage: Usage }
+  | { type: 'adapters'; adapters: ReturnType<Hub['adapterList']> }
   | { type: 'placed'; positions: Position[] }
   | { type: 'unplaced'; key: string }
   | { type: 'linked'; link: Link }
@@ -185,7 +186,7 @@ export class Hub {
     this.files = new Files(o.info ? path.dirname(o.info) : path.join(os.tmpdir(), 'agent-control-centre'));
     this.limits = new Limits(adapters, { tell: (adapterId, usage) => (store.saveUsage(adapterId, usage), this.tell({ type: 'usage', adapterId, usage })), watched: () => this.clients.size > 0, ...(o.limits ? { ages: o.limits } : {}) });
     this.adapters = new Map(adapters.map((a) => [a.id, a]));
-    this.guidance = new Guidance(() => adapters.filter((a) => this.health.get(a.id)?.ok));
+    this.guidance = new Guidance(() => [...this.adapters.values()].filter((a) => this.health.get(a.id)?.ok));
     this.boards = new Boards((b) => this.boardChanged(b));
     this.copies = new Copies(store.beside('conversations'), this.adapters, () => this.sessions.values());
   }
@@ -228,14 +229,7 @@ export class Hub {
     // What somebody has seen on the board can still stand there, and is not news. Neither is what an agent asked there that is done.
     for (const [key, question] of askedOnBoard) this.asked.set(key, question);
     for (const s of sessions) if (s.taskState === 'done') this.asked.set(s.key, this.boardQuestion(s.key) ?? '');
-    await Promise.all([...this.adapters.values()].map(async (a) => {
-      const follow = sessions.filter((s) => s.adapterId === a.id && attached.includes(s.key)).map((s) => s.nativeId);
-      try {
-        await a.start({ event: (e) => this.receive(a, e), health: (h) => this.setHealth(a.id, h), usage: (u) => this.limits.heard(a.id, u) }, follow);
-      } catch (e) {
-        this.setHealth(a.id, { ok: false, note: (e as Error).message });
-      }
-    }));
+    await Promise.all([...this.adapters.values()].map((a) => this.begin(a, sessions.filter((s) => s.adapterId === a.id && attached.includes(s.key)).map((s) => s.nativeId))));
     for (const key of attached) {
       const s = this.sessions.get(key);
       if (!s || s.connection === 'live') continue;
@@ -255,6 +249,26 @@ export class Hub {
     this.copies.start();
     // From before these were kept.
     for (const s of this.sessions.values()) if (!s.prompt && s.cwd && s.connection !== 'live' && s.origin === 'app') this.readLater(s.key);
+  }
+
+  private async begin(a: ProviderAdapter, follow: string[]) {
+    try {
+      await a.start({ event: (e) => this.receive(a, e), health: (h) => this.setHealth(a.id, h), usage: (u) => this.limits.heard(a.id, u) }, follow);
+    } catch (e) {
+      this.setHealth(a.id, { ok: false, note: (e as Error).message });
+    }
+  }
+  has(adapterId: string): boolean {
+    return this.adapters.has(adapterId);
+  }
+  /** An account that was found while the app runs. */
+  async add(a: ProviderAdapter) {
+    if (this.stopped || this.has(a.id)) return;
+    this.adapters.set(a.id, a);
+    this.limits.add(a);
+    // Before its sessions, so that the pages know whose they are.
+    this.tell({ type: 'adapters', adapters: this.adapterList() });
+    await this.begin(a, []);
   }
 
   async stop() {
@@ -726,9 +740,12 @@ export class Hub {
 
   // --- commands ---------------------------------------------------------
 
+  adapterList() {
+    return [...this.adapters.values()].map((a) => ({ id: a.id, provider: a.provider, canAsk: a.canAsk ?? true, canAutomatic: !!a.setApprovals, canModel: !!a.setModel, adopts: !!a.adopt, ...(a.oneOff ? { summaries: a.oneOffModel ?? a.id } : {}), ...(this.limits.usage.has(a.id) ? { usage: this.limits.usage.get(a.id)! } : {}), health: this.health.get(a.id) ?? { ok: false, note: 'Starting.' } }));
+  }
   snapshot() {
     return {
-      adapters: [...this.adapters.values()].map((a) => ({ id: a.id, provider: a.provider, canAsk: a.canAsk ?? true, canAutomatic: !!a.setApprovals, canModel: !!a.setModel, adopts: !!a.adopt, ...(a.oneOff ? { summaries: a.oneOffModel ?? a.id } : {}), ...(this.limits.usage.has(a.id) ? { usage: this.limits.usage.get(a.id)! } : {}), health: this.health.get(a.id) ?? { ok: false, note: 'Starting.' } })),
+      adapters: this.adapterList(),
       sessions: [...this.sessions.values()].map((session) => ({ session, can: this.can(session) })),
       inbox: [...this.inbox.values()],
       layout: [...this.layout.values()],
