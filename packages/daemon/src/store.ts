@@ -111,9 +111,9 @@ export const migrations = [
   `ALTER TABLE sessions ADD COLUMN effort TEXT NOT NULL DEFAULT '';`,
 ];
 
-/** Where the campus is in that list. An app from before it cannot open the database any more, so a copy is made first. */
-const campusStep = migrations.findIndex((m) => m.includes('CREATE TABLE campus '));
-const townStep = migrations.findIndex((m) => m.includes('CREATE TABLE campus_v2 '));
+/** An app from before one of these steps cannot open the database any more, so a copy is made first, which is named after it. */
+const landmarks = ([['before-campus', 'CREATE TABLE campus '], ['before-campus-v2', 'CREATE TABLE campus_v2 '], ['before-usage-and-effort', 'ADD COLUMN effort ']] as const)
+  .map(([name, sql]) => ({ name, step: migrations.findIndex((m) => m.includes(sql)) }));
 
 /** What subtasks were until 28 December 2026: notes in a task that nothing could start. See from-subtasks.ts. */
 export interface OldSubtask {
@@ -265,7 +265,8 @@ export class Store {
       const version = (this.db.prepare('PRAGMA user_version').get() as any).user_version as number;
       if (version > migrations.length) throw new Error(`${file} was written by a newer version of this app.`);
       // Before the first step, so that the copy is what the app before this one can open. A new database has nothing to keep.
-      if (version > 0 && version <= townStep) this.keepOld(version <= campusStep ? 'before-campus' : 'before-campus-v2');
+      const next = landmarks.find((l) => version <= l.step);
+      if (version > 0 && next) this.keepOld(next.name);
       for (let v = version; v < migrations.length; v++) this.db.exec(`BEGIN; ${migrations[v]} PRAGMA user_version = ${v + 1}; COMMIT;`);
     } catch (e) {
       this.db.close(); // which also takes back a step that was not finished
@@ -276,7 +277,7 @@ export class Store {
     try {
       this.backUp(name);
     } catch (e) {
-      throw new Error(`The app did not start, and your data was left as it is. It needs a new form for the campus, and the copy that is made first could not be written to ${path.join(path.dirname(this.file), 'backups')}: ${(e as Error).message}. Is the disk full, or is something in the way there?`);
+      throw new Error(`The app did not start, and your data was left as it is. It needs a new form, and the copy that is made first could not be written to ${path.join(path.dirname(this.file), 'backups')}: ${(e as Error).message}. Is the disk full, or is something in the way there?`);
     }
   }
 

@@ -351,6 +351,13 @@ test('version one is copied intact and its choices and old prefixes survive conv
   }
 });
 
+test('a database with towns is copied, too, before it learns about usage and effort', () => {
+  const { file, at, all, rows } = older('effort', migrations.findIndex((m) => m.includes('CREATE TABLE usage ')));
+  new Store(file).close();
+  new Store(file).close();
+  assert.deepEqual([all(), rows(at('before-usage-and-effort.db')), rows(file)[0]], [['before-usage-and-effort.db'], [migrations.length - 2, 300, 'ok', 1], migrations.length]);
+});
+
 test('unreadable legacy campus cannot stop the app, and a seat edit can immediately follow a launch', async () => {
   const { file } = older('damaged', step + 1), db = new DatabaseSync(file);
   db.exec("INSERT INTO campus VALUES (1, 'not JSON')");
