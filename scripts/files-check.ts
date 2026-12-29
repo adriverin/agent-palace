@@ -134,7 +134,7 @@ try {
     await paste(field, [image]);
     await until('it to arrive', async () => (await chips(dock).locator('progress').count()) === 0 && (await names(dock)).length === 1);
     await shot('files-8-dock');
-    await dock.getByRole('button', { name: 'Send the message' }).click();
+    await dock.getByRole('button', { name: 'Send', exact: true }).click();
     await until('it to be sent', async () => (await last(keys.ask)).images === 1);
     await until('the bar to be empty', async () => (await dock.getByRole('list', { name: 'Files' }).count()) === 0);
   });

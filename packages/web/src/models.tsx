@@ -41,16 +41,14 @@ export function effortsOf(all: ModelChoice[] | null, model: string): { levels: s
   const m = all?.find((x) => (model ? isModel(x, model) : x.usual));
   return { levels: m?.efforts ?? [], usual: m?.effort ?? '' };
 }
-/** What stands first in the list if no level is named. */
-const unnamed = (usual: string, whose: string) => `${whose} default${usual ? `: ${effortName(usual).toLowerCase()}` : ''}`;
 
 /** The choice of effort in a row above a prompt. `now`: the level that goes on if none is chosen. Nothing is shown for a model without one. */
-export function EffortSelect({ of: { levels, usual }, value, now = '', disabled, className, onChange }: { of: ReturnType<typeof effortsOf>; value: string; now?: string; disabled?: boolean; className?: string; onChange: (effort: string) => void }) {
+export function EffortSelect({ of: { levels }, value, now = '', disabled, className, onChange }: { of: ReturnType<typeof effortsOf>; value: string; now?: string; disabled?: boolean; className?: string; onChange: (effort: string) => void }) {
   if (!levels.length) return null;
   const stays = levels.includes(now) ? now : '';
   return (
-    <select aria-label="Effort" title="How much it reasons" className={className} value={levels.includes(value) ? value : ''} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{stays ? `${effortName(stays)} effort` : `${unnamed(usual, 'Its')} effort`}</option>
+    <select aria-label="Effort" title="How much it reasons" className={className} value={levels.includes(value) && value !== stays ? value : ''} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{stays ? effortName(stays) : 'Default'} effort</option>
       {levels.filter((l) => l !== stays).map((l) => <option key={l} value={l}>{effortName(l)} effort</option>)}
     </select>
   );
@@ -66,7 +64,7 @@ export function EffortField({ agent, model, value, onChange }: { agent: string; 
     <div className="model">
       <label htmlFor={id}>Effort</label>
       <select id={id} value={gone ? '' : value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{unnamed(usual, 'Your')}</option>
+        <option value="">Default{usual && `: ${effortName(usual).toLowerCase()}`}</option>
         {levels.map((l) => <option key={l} value={l}>{effortName(l)}</option>)}
       </select>
     </div>
@@ -85,7 +83,7 @@ export function ModelField({ agent, value, onChange, label = 'Model' }: { label?
     <div className="model">
       <label htmlFor={id}>{label}</label>
       <select id={id} value={typing ? another : value} onChange={(e) => { const own = e.target.value === another; setTyping(own); onChange(own ? '' : e.target.value); }}>
-        <option value="">Your default</option>
+        <option value="">Default</option>
         {value && !typing && !chosen && <option value={value}>{value}</option>}
         <ModelOptions all={all ?? []} />
         <option value={another}>Another one…</option>

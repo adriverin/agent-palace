@@ -1,4 +1,5 @@
 // What one does to talk to an agent, in real Chrome with scripted agents.
+import type { Locator } from 'playwright-core';
 import { openDemo } from './chrome.ts';
 
 const ui = await openDemo(), { demo, keys, page, panel, dock, card, seen, gone, signIn, check, quiet, end } = ui;
@@ -20,17 +21,17 @@ try {
   await check('agent, model and effort stand above the text', async () => {
     await seen(panel.getByLabel('Effort'));
     const at = async (label: string) => (await panel.getByLabel(label, { exact: true }).boundingBox())!;
-    const [who, model, effort, text] = [await at('Continue with'), await at('Model'), await at('Effort'), await at('Prompt')];
-    if (![who, model, effort].every((b) => b.y + b.height <= text.y)) throw new Error('not above');
+    const [who, effort, text] = [(await ui.answers(panel).boundingBox())!, await at('Effort'), await at('Prompt')];
+    if (![who, effort].every((b) => b.y + b.height <= text.y)) throw new Error('not above');
     is(await choices('Effort'), ['Medium effort', 'Low effort', 'High effort', 'Extra high effort', 'Max effort']);
   });
   await shot('talk-1-effort');
   await check('another model has other levels', async () => {
-    await panel.getByLabel('Model', { exact: true }).selectOption('haiku');
-    is(await choices('Effort'), ['Its default effort', 'Low effort', 'High effort']);
-    await panel.getByLabel('Model', { exact: true }).selectOption('claude-opus-5-5');
+    await ui.choose(panel, 'Model', 'Haiku 5.5');
+    is(await choices('Effort'), ['Default effort', 'Low effort', 'High effort']);
+    await ui.choose(panel, 'Model', 'Opus 5.5');
     await gone(panel.getByLabel('Effort'));
-    await panel.getByLabel('Model', { exact: true }).selectOption('');
+    await ui.choose(panel, 'Model', 'Opus 5.6');
   });
   await check('it holds from the next prompt on, and stays', async () => {
     await panel.getByLabel('Effort').selectOption('high');
@@ -44,7 +45,7 @@ try {
     demo.codex.offers = all.map(({ efforts: _, effort: __, ...m }) => m);
     await page.reload();
     await card('Format the landing page').click();
-    await seen(panel.getByLabel('Model', { exact: true }));
+    await ui.offers(panel, 'Model');
     if (await panel.getByLabel('Effort').count()) throw new Error('there is one');
     demo.codex.offers = all;
     await page.reload();
@@ -92,6 +93,13 @@ try {
     await seen(cleared.nth(1));
     is(await panel.getByRole('button', { name: 'Clear context' }).count(), 0);
   });
+  await check('the message bar and the conversation look the same', async () => {
+    const look = (at: Locator) => at.locator('xpath=descendant-or-self::*[contains(concat(" ", @class, " "), " writer ")]').evaluate((w) => ['', '.send', '.attach', 'textarea', '.engine-now', '.writer-row'].map((q) => {
+      const s = getComputedStyle(q ? w.querySelector(q)! : w);
+      return [q, s.borderRadius, s.padding, s.fontSize, s.lineHeight, ...(q === '.send' || q === '.attach' ? [s.width, s.height, s.backgroundColor] : [])].join(' ');
+    }));
+    is(await look(panel), await look(dock));
+  });
   await check('the message bar has the same above its text', async () => {
     await page.keyboard.press('Escape');
     await message.click();
@@ -131,7 +139,7 @@ try {
     await until('the card', () => [...demo.hub.chain.planned.values()].some((p) => p.effort === 'xhigh'));
     await card('say ready').click();
     is(await panel.getByLabel('Effort').inputValue(), 'xhigh');
-    await panel.getByLabel('Model', { exact: true }).selectOption('haiku');
+    await ui.choose(panel, 'Model', 'Haiku 5.5');
     await until('a level that the model has', () => [...demo.hub.chain.planned.values()].every((p) => !p.effort));
     await panel.getByLabel('Effort').selectOption('high');
     await until('the level', () => [...demo.hub.chain.planned.values()].some((p) => p.effort === 'high'));

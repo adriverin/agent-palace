@@ -6,7 +6,7 @@ import type { Helper } from '../packages/daemon/src/helper.ts';
 import { canvas, overlaps } from './canvas.ts';
 import { openDemo } from './chrome.ts';
 
-const { folder, demo, page, agents, inbox, panel, seen, gone, shot, signIn, show, tab, view, filter, check, quiet, phone, end } = await openDemo();
+const { folder, demo, page, agents, inbox, panel, seen, gone, shot, signIn, choose, show, tab, view, filter, check, quiet, phone, end } = await openDemo();
 const { board, node, plan, boxes, plans, fit } = canvas(page), { hub } = demo, shop = path.join(folder, 'shop'), dialog = page.getByRole('dialog'), film = 'Miss Fortune guide';
 const card = (title: string) => agents.getByRole('article', { name: title, exact: true }), lane = agents.getByRole('region', { name: `Task ${film}` }), column = (name: string) => lane.getByRole('region', { name, exact: true });
 const session = (name: string) => [...hub.sessions.values()].find((s) => s.name === name), planned = (name: string) => [...hub.chain.planned.values()].find((p) => p.name === name);
@@ -90,10 +90,10 @@ try {
     await prompt.fill(`${long}\nName the patch and its date.`);
   });
   await check('its agent and model are chosen there, and the state of the address survives a reload', async () => {
-    await panel.getByLabel('Agent', { exact: true }).selectOption('codex');
+    await choose(panel, 'Agent', 'Codex');
     await until('Codex', () => planned('Research the climb')!.adapterId === 'codex');
-    await panel.getByLabel('Agent', { exact: true }).selectOption('claude');
-    await panel.getByLabel('Model', { exact: true }).selectOption({ label: 'Sonnet 5.6' });
+    await choose(panel, 'Agent', 'Claude');
+    await choose(panel, 'Model', 'Sonnet 5.6');
     await until('its model', () => planned('Research the climb')!.model === 'sonnet');
     await panel.getByLabel('Name', { exact: true }).fill('Research the climb to the top');
     await panel.getByLabel('Name', { exact: true }).press('Enter');

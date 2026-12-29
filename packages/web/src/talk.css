@@ -1,15 +1,12 @@
 /* Talking to agents: who answers, how much it thinks, files, large fields, and the files with instructions. */
 
 /* --- who answers, above the text --- */
-.lists { flex-wrap: wrap; }
-.composer .lists select { field-sizing: content; height: 30px; padding-block: 0; border-radius: 10px; font-size: 13px; }
-.composer .row .why { flex: 1 1 0; min-width: 0; }
-.dock-row.choices { align-items: center; padding: 7px 7px 0; }
-.dock-row.choices + .dock-row { padding-top: 3px; }
-.dock-row.choices :is(.to, .engine-now) { height: 30px; min-height: 0; }
-.dock-row.choices .engine { flex: 0 1 auto; min-width: 0; }
-.dock-row.choices .engine-now { max-width: 100%; min-width: 0; }
-.dock-row.choices .fold { width: 30px; height: 30px; min-height: 0; }
+.writer-row.choices { align-items: center; padding: 7px 7px 0; }
+.writer-row.choices + .writer-row { padding-top: 3px; }
+.writer-row.choices :is(.to, .engine-now) { height: 30px; min-height: 0; }
+.writer-row.choices .engine { flex: 0 1 auto; min-width: 0; }
+.writer-row.choices .engine-now { max-width: 100%; min-width: 0; }
+.writer-row.choices .icon { width: 30px; height: 30px; min-height: 0; }
 .engine-effort { flex: 0 1 auto; min-width: 0; width: auto; field-sizing: content; height: 30px; padding-block: 0; border: 0; background-color: transparent; color: var(--muted); font-size: 13px; font-weight: 450; text-overflow: ellipsis; }
 .engine-effort:hover { background-color: var(--fill); }
 .engine-effort:has(option:not(:first-child):checked) { color: var(--text); background-color: var(--fill); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
@@ -17,7 +14,6 @@
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: start; }
 
 /* --- the same agent with an empty context --- */
-.lists .erase { margin-left: auto; width: 30px; height: 30px; min-height: 0; }
 .conversation .cut { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 6px; margin: 12px 0; color: var(--muted); font-size: 13px; text-align: center; }
 .conversation .cut::before, .conversation .cut::after { content: ''; flex: 1 1 24px; min-width: 24px; height: 1px; background: var(--line); }
 .details .confirm { margin-top: 14px; }
@@ -26,6 +22,7 @@
 /* --- a field for a long text --- */
 .big { display: grid; gap: 6px; font-weight: 500; }
 .long { position: relative; display: block; }
+.writer .long { flex: 1; min-width: 0; }
 .long textarea { padding-right: 40px !important; }
 .long .enlarge { position: absolute; top: 5px; right: 5px; width: 28px; height: 28px; min-height: 0; color: var(--muted); }
 .long .enlarge:hover { color: var(--text); }
@@ -52,14 +49,13 @@ dialog:has(.long.large) { width: min(980px, calc(100vw - 32px)); }
 .files .icon svg { width: 14px; height: 14px; }
 .files > .bad { max-width: 100%; background: var(--fail-tint); }
 .files.given > li { padding-right: 10px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
-.dock > .files { padding: 9px 12px 0; }
+.writer > .files { padding: 9px 12px 0; }
 
-.composer .attach { flex: none; width: 32px; height: 32px; min-height: 0; margin: 0 auto 0 -6px; color: var(--muted); }
-.dock .attach { flex: none; width: 34px; height: 34px; min-height: 0; color: var(--muted); }
+.writer .attach { flex: none; width: 34px; height: 34px; min-height: 0; color: var(--muted); }
 .attach:is(:hover, [aria-expanded=true]) { color: var(--text); }
 .attach.wide { justify-self: start; margin-top: -6px; padding: 5px 12px 5px 8px; font-size: 13px; }
 .attach-more { display: grid; gap: 8px; min-width: 0; padding: 8px; border-radius: 14px; background: var(--sunken); }
-.dock > .attach-more { margin: 9px 9px 0; }
+.writer > .attach-more { margin: 9px 9px 0; }
 .attach-more .row { flex-wrap: nowrap; justify-content: flex-start; gap: 6px; }
 .attach-more .row > button:not(.icon) { min-width: 0; padding: 5px 12px 5px 8px; font-size: 13px; }
 .attach-more .icon { width: 28px; height: 28px; min-height: 0; }
@@ -116,31 +112,16 @@ dialog:has(.guides) { width: min(1000px, calc(100vw - 32px)); }
 .guides .sent { display: inline-flex; align-items: center; gap: 4px; margin-right: auto; color: var(--good-text); }
 
 @media (max-width: 760px) {
-  .composer .lists { flex-wrap: nowrap; }
-  .composer .lists select { height: 36px; flex: 0 1 auto; min-width: 0; max-width: 45%; padding: 0 4px 0 10px; font-size: 16px; }
-  .composer .lists select:first-child:not(:last-child) { flex: 1 1 0; max-width: none; }
-  .composer .row .why { flex: none; }
-  .lists .erase { display: none; } /* under Details, and /clear */
-  .dock-row.choices :is(.to, .engine-now, .engine-effort) { height: 36px; }
-  .dock-row.choices { gap: 4px; }
-  .dock-row.choices .to { flex: 0 3 auto; min-width: 84px; max-width: 45%; }
-  .dock-row.choices .engine { flex: 0 0 auto; }
-  .dock-row.choices .engine-now { padding-inline: 6px; }
-  .dock-row.choices .engine-now > svg:last-child { display: none; }
+  .writer-row.choices :is(.to, .engine-now, .engine-effort) { height: 36px; }
+  .writer-row.choices { gap: 4px; }
+  .writer-row.choices .to { flex: 0 3 auto; min-width: 84px; max-width: 45%; }
+  .writer-row.choices .engine { flex: 0 0 auto; }
+  .writer-row.choices .engine-now { padding-inline: 6px; }
+  .writer-row.choices .engine-now > svg:last-child { display: none; }
   .engine-effort { flex: 0 0 auto; max-width: 40%; font-size: 16px; appearance: none; padding-inline: 5px; background-image: none; }
   .pair { grid-template-columns: minmax(0, 1fr); }
-  /* The button, the field and Send in one row; what was added above them. */
-  .composer { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .composer > textarea { grid-column: 2; order: 2; }
-  .composer .attach { order: 1; margin: 0 -4px 0 0; }
-  .composer .row > .primary { order: 3; }
-  .composer .row > .why { order: 4; }
-  .composer > .problem { order: 5; }
-  .composer.first > .long { grid-column: 1 / -1; }
-  .composer.first .row > .primary { grid-column: 2 / -1; }
-  .composer.first .row > .why { order: 0; }
-  .composer .attach-more .row { display: flex; }
-  .composer .attach, .dock .attach { width: 40px; height: 40px; }
+  .writer .attach { width: 40px; height: 40px; }
+  .composer .choices > .icon { display: none; } /* clearing is under Details, and /clear */
   .files .icon { width: 36px; height: 36px; }
   .files > li { max-width: 100%; }
   .attach-more .row > button:not(.icon) { min-height: 40px; }

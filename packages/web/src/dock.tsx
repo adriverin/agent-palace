@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Session } from '@acc/core';
 import { clearing, clears } from '@acc/core/finished';
-import { AttachButton, AttachMore, Chips, moveFiles, useFiles } from './attach.tsx';
+import { moveFiles, useFiles } from './attach.tsx';
 import { Code, IconButton, Problem, useActs, useCode, useStore } from './bits.tsx';
 import { clearable } from './clear.tsx';
 import { useCommands } from './commands.tsx';
@@ -12,6 +12,7 @@ import { Avatar, Bubble, Hub, icons } from './icons.tsx';
 import { byTask, chatOf, chatScope, chatTarget, delivery, groups, isLead, isWorker, receivers, targetName, taskTarget, visible, type Item, type Target } from './model.ts';
 import { draftOf, setDraft } from './drafts.ts';
 import { Talk, talkName } from './talk.tsx';
+import { Writer } from './writer.tsx';
 
 const nameOf = (i: Item) => i.session.name || 'Untitled';
 const list = (names: string[]) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', '));
@@ -44,7 +45,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
   const [sent, setSent] = useState('');
   const [problem, setProblem] = useState('');
   const field = useRef<HTMLTextAreaElement>(null), box = useRef<HTMLFormElement>(null), area = useRef<HTMLDivElement>(null);
-  const files = useFiles('dock', box), [adding, setAdding] = useState(false), nothing = !text.trim() && !files.list.length;
+  const files = useFiles('dock', box), nothing = !text.trim() && !files.list.length;
   useEffect(() => { setDraft('dock', text); if (!text && !files.list.length) onEmpty?.(); }, [text, files.list.length]);
   const [agent, setAgent] = useAgent();
   /** What the user chose for this conversation, or, without a key, for the one that begins next. */
@@ -80,7 +81,6 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
   /** What was said about the last message is not true of other receivers. */
   const change = (t: Target[]) => { setSent(''); setProblem(''); setUnsure(null); onTo(t); };
   useEffect(() => { if (focus) { setSent(''); setProblem(''); field.current?.focus(); } }, [focus]);
-  useEffect(() => { if (field.current) { field.current.style.height = 'auto'; field.current.style.height = `${Math.min(field.current.scrollHeight, 180)}px`; } }, [text]);
   useEffect(() => {
     if (!picking) return;
     const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setPicking(false);
@@ -196,7 +196,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
       else field.current?.blur();
     }}>
     {showing && <Talk project={about} item={chat} asked={asked} agent={engine.agent} onAsk={(q) => void ask(q)} onClose={() => onTalk(false)} />}
-    <form className="dock" ref={box} aria-label="Message agents" {...files.props} onSubmit={(e) => void send(e)}>
+    <form className="dock writer" ref={box} aria-label="Message agents" {...files.props} onSubmit={(e) => void send(e)}>
       {picking && (
         <div className="picker">
           {supportsChat && <ul aria-label="Projects as a whole">{[...new Set([scope, ''])].map(talkRow)}</ul>}
@@ -215,34 +215,30 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
         </div>
       )}
       {!picking && commands.items}
-      {(problem || sent || unsure || hint || (about === null && chosen.length > 0 && barred.length > 0)) && (
-        <div className="dock-note" role="status">
-          {sent && <p className="sent">{icons.check}{sent}</p>}
-          <Problem>{problem}</Problem>
-          {unsure && <><p>{unsure.note}</p><button type="button" onClick={() => setUnsure(null)}>Cancel</button><button type="button" disabled={busy} onClick={() => void (unsure.clear ? clear(unsure.clear) : ask(unsure.message, true))}>{unsure.clear ? 'Clear context' : 'Go on here'}</button></>}
-          {hint && !unsure && !problem && <><p className="of">{hint}</p><button type="button" onClick={() => onTalk(true)}>Show</button></>}
-          {!sent && !problem && about === null && barred.length > 0 && <p>{chosen.length > 1 ? `Reaches ${ready.length} of ${chosen.length}. Not ${list(barred.map((n) => `${nameOf(n.item)} (${n.why})`))}.` : `${nameOf(barred[0]!.item)} ${barred[0]!.why}.`}</p>}
-          {open1 && <button type="button" onClick={() => { setDraft(open1.session.key, text); moveFiles('dock', open1.session.key); setText(''); onTo(null); open(open1.session.key); }}>Open it</button>}
-        </div>
-      )}
-      <div className="dock-row choices">
-        <button type="button" className="to" aria-haspopup="true" aria-expanded={picking} onClick={() => setPicking(!picking)} aria-label={`To: ${title}`}>
-          {about !== null ? (chat ? <Avatar session={chat.session} size={24} /> : <Bubble size={24} />) : chosen.length === 1 && !group ? <Avatar session={chosen[0]!.session} size={24} /> : <span className="many">{chosen.length || icons.plus}</span>}{about === null && chosen.length === 1 && !group && <Code>{code(chosen[0]!.session)}</Code>}<span className="to-name">{title}</span>{icons.down}
-        </button>
-        {can.length > 0 && <EnginePicker session={subject} agents={can} value={engine} near={near} onChoose={chooseEngine} />}
-        <span className="spring" />
-        {chat && !beside && <IconButton className="fold" label={showing ? 'Fold the conversation' : 'Show the conversation'} aria-expanded={showing} onClick={() => onTalk(!showing)}>{icons.down}</IconButton>}
-      </div>
-      <Chips files={files} />
-      {adding && <AttachMore files={files} cwd={chosen.length === 1 ? chosen[0]!.session.cwd : ''} onClose={() => { setAdding(false); field.current?.focus(); }} />}
-      <div className="dock-row">
-        <AttachButton open={adding} onOpen={setAdding} />
-        <textarea ref={field} rows={1} aria-label="Message" {...commands.props} value={text} onFocus={() => { setNear(true); if (about !== null && !chat) onTalk(true); }} onChange={(e) => { setText(e.target.value); setSent(''); }}
-          placeholder={all.length === 1 && all[0]!.d.how === 'answer' ? 'Answer its question' : about !== null ? `Ask about ${about || 'all projects'}` : chosen.length === 1 && chosen[0]!.session.directs !== null ? 'Tell it what you want done' : 'Write a message'}
-          onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
-        {!text && <kbd aria-hidden="true">⌘K</kbd>}
-        <button className="send" aria-label="Send the message" disabled={busy || nothing || files.waits || (about === null ? chosen.length > 0 && !ready.length : barred.length > 0)}>{icons.up}</button>
-      </div>
+      <Writer files={files} cwd={chosen.length === 1 ? chosen[0]!.session.cwd : ''} onSend={() => void send()} hint={!text && <kbd aria-hidden="true">⌘K</kbd>}
+        send={{ label: 'Send', off: busy || nothing || files.waits || (about === null ? chosen.length > 0 && !ready.length : barred.length > 0) }}
+        text={{
+          label: 'Message', field, commands, value: text, onChange: (t) => { setText(t); setSent(''); }, onFocus: () => { setNear(true); if (about !== null && !chat) onTalk(true); },
+          placeholder: all.length === 1 && all[0]!.d.how === 'answer' ? 'Answer its question' : about !== null ? `Ask about ${about || 'all projects'}` : chosen.length === 1 && chosen[0]!.session.directs !== null ? 'Tell it what you want done' : 'Write a message',
+        }}
+        note={(problem || sent || unsure || hint || (about === null && chosen.length > 0 && barred.length > 0)) && (
+          <div className="writer-note" role="status">
+            {sent && <p className="sent">{icons.check}{sent}</p>}
+            <Problem>{problem}</Problem>
+            {unsure && <><p>{unsure.note}</p><button type="button" onClick={() => setUnsure(null)}>Cancel</button><button type="button" disabled={busy} onClick={() => void (unsure.clear ? clear(unsure.clear) : ask(unsure.message, true))}>{unsure.clear ? 'Clear context' : 'Go on here'}</button></>}
+            {hint && !unsure && !problem && <><p className="of">{hint}</p><button type="button" onClick={() => onTalk(true)}>Show</button></>}
+            {!sent && !problem && about === null && barred.length > 0 && <p>{chosen.length > 1 ? `Reaches ${ready.length} of ${chosen.length}. Not ${list(barred.map((n) => `${nameOf(n.item)} (${n.why})`))}.` : `${nameOf(barred[0]!.item)} ${barred[0]!.why}.`}</p>}
+            {open1 && <button type="button" onClick={() => { setDraft(open1.session.key, text); moveFiles('dock', open1.session.key); setText(''); onTo(null); open(open1.session.key); }}>Open it</button>}
+          </div>
+        )}
+        choices={<>
+          <button type="button" className="to" aria-haspopup="true" aria-expanded={picking} onClick={() => setPicking(!picking)} aria-label={`To: ${title}`}>
+            {about !== null ? (chat ? <Avatar session={chat.session} size={24} /> : <Bubble size={24} />) : chosen.length === 1 && !group ? <Avatar session={chosen[0]!.session} size={24} /> : <span className="many">{chosen.length || icons.plus}</span>}{about === null && chosen.length === 1 && !group && <Code>{code(chosen[0]!.session)}</Code>}<span className="to-name">{title}</span>{icons.down}
+          </button>
+          {can.length > 0 && <EnginePicker session={subject} agents={can} value={engine} near={near} onChoose={chooseEngine} />}
+          <span className="spring" />
+          {chat && !beside && <IconButton className="fold" label={showing ? 'Fold the conversation' : 'Show the conversation'} aria-expanded={showing} onClick={() => onTalk(!showing)}>{icons.down}</IconButton>}
+        </>} />
     </form>
     </div>
   );

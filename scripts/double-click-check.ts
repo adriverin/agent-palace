@@ -17,7 +17,7 @@ const settled = (p = page) => p.waitForTimeout(700);
 const twice = (at: Point, p = page) => p.mouse.dblclick(at.x, at.y, { delay: 60 });
 const taps = async (p: Page, at: Point, n: number) => { for (let i = 0; i < n; i++) { if (i) await p.waitForTimeout(130); await p.touchscreen.tap(at.x, at.y); } };
 /** What a click at this point would reach. */
-const under = (at: Point, p = page) => p.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent ?? '', at);
+const under = (at: Point, p = page) => p.evaluate(({ x, y }) => { const b = document.elementFromPoint(x, y)?.closest('button'); return b?.textContent || b?.getAttribute('aria-label') || ''; }, at);
 
 const board = (p: Page) => p.locator('.board'), cardOf = (p: Page, name: string) => board(p).locator('.react-flow__node').filter({ hasText: name }).first();
 /** Moves the canvas until the middle of a card is there. */
@@ -195,15 +195,21 @@ try {
     await tab('Notifications');
     await page.locator('.inbox .entry').filter({ hasText: 'Choose a font' }).locator('button.from').click();
     await panel.getByLabel('Prompt').fill('Take the second one');
+    // In a panel that is this narrow, the button that agrees comes up where the arrow was.
+    const edge = panel.getByRole('separator', { name: 'Width of this panel' }), e = (await edge.boundingBox())!;
+    await page.mouse.move(e.x + e.width / 2, 300);
+    await page.mouse.down();
+    await page.mouse.move(1440 - 470, 300, { steps: 5 });
+    await page.mouse.up();
     await settled();
-    // Its left edge is where the end of the button that agrees will be.
     const send = (await panel.getByRole('button', { name: 'Take over and send' }).boundingBox())!, at = { x: send.x + 5, y: send.y + send.height / 2 };
     await twice(at);
     await settled();
     await seen(panel.getByRole('alertdialog'));
     assert.equal(live(), false);
-    assert.equal(await under(at), 'Close it there and send', 'the button is somewhere else, so this shows nothing');
+    assert.equal(await under(at), 'Close it there and send', `the button is somewhere else, so this shows nothing: ${JSON.stringify([at, await panel.getByRole('button', { name: 'Close it there and send' }).boundingBox()])}`);
     await panel.getByRole('button', { name: 'Cancel' }).click();
+    await edge.dblclick();
     await page.keyboard.press('Escape');
     await gone(panel);
   });

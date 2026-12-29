@@ -66,6 +66,26 @@ export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOption
       await p.locator('.more').getByRole('button', { name, exact: true }).click();
     },
     dock: page.getByRole('form', { name: 'Message agents' }),
+    /** The button above a field: who answers, and with which model. */
+    answers: (at: Locator) => at.getByRole('button', { name: /^Answers: / }),
+    /** All that its menu offers, once this is among it. What is chosen comes with a mark. */
+    async offers(at: Locator, part: 'Agent' | 'Model', known?: string | RegExp): Promise<string[]> {
+      await all.answers(at).click();
+      const rows = at.getByRole('region', { name: part, exact: true }).getByRole('button', { includeHidden: true });
+      await (known ? rows.filter({ hasText: known }) : rows).first().waitFor({ state: 'attached' });
+      const found = await rows.evaluateAll((l) => l.map((b) => `${b.getAttribute('aria-pressed') === 'true' ? '✓' : ''}${[...b.querySelectorAll('.of')].map((x) => [...x.childNodes].map((n) => n.textContent).join(': ')).join()}`));
+      await all.answers(at).click();
+      return found;
+    },
+    async choose(at: Locator, part: 'Agent' | 'Model', name: string) {
+      await all.answers(at).click();
+      const row = at.getByRole('region', { name: part, exact: true }).getByRole('button', { includeHidden: true }).filter({ hasText: new RegExp(`^${name.replace(/[()]/g, '\\$&')}(Used up)?$`) });
+      await row.waitFor({ state: 'attached' });
+      if (!(await row.isVisible())) await at.getByText('Earlier models').click();
+      await row.click();
+      // After an agent it stays open for the model.
+      if (part === 'Agent') await all.answers(at).click();
+    },
     signIn: async () => page.goto((await (await demo.client()).call('login_link')).url),
     /** A link that lets a phone in. */
     async invite(): Promise<string> {

@@ -6,7 +6,7 @@ import { openDemo } from './chrome.ts';
 
 const { folder, demo, keys, page, agents, panel, entry, card, seen, gone, shot, signIn, show, tab, view, dock, filter, more, check, quiet, end } = await openDemo();
 const session = (key: string) => demo.hub.sessions.get(key)!;
-const to = dock.getByRole('button', { name: /^To: / }), message = dock.getByRole('textbox'), send = dock.getByRole('button', { name: 'Send the message' });
+const to = dock.getByRole('button', { name: /^To: / }), message = dock.getByRole('textbox'), send = dock.getByRole('button', { name: 'Send', exact: true });
 const project = (name: string) => agents.getByRole('region', { name, exact: true });
 const shop = path.join(folder, 'shop');
 
@@ -302,7 +302,7 @@ try {
     await seen(project('Orchestrator').getByText('Working on it'));
     await to.click();
     await dock.locator('.picker').getByRole('button', { name: 'Everyone', exact: true }).click();
-    const reach = /Reaches (\d+) of (\d+)/.exec((await dock.locator('.dock-note').textContent())!)!;
+    const reach = /Reaches (\d+) of (\d+)/.exec((await dock.locator('.writer-note').textContent())!)!;
     return Number(reach[2]) === [...demo.hub.sessions.values()].filter((s) => s.directs === null).length;
   });
   await check('on the canvas, a line leads from it to those it directed', async () => {

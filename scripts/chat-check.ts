@@ -109,7 +109,7 @@ try {
   await check('chat: writing a file asks there, and nowhere else', async () => {
     await message.fill('edit reports/status.md');
     // The answer can be there a moment before the bar has heard that its prompt was taken, and until then it sends nothing.
-    await dock.getByRole('button', { name: 'Send the message' }).click({ trial: true });
+    await dock.getByRole('button', { name: 'Send', exact: true }).click({ trial: true });
     await message.press('Enter');
     const allow = talk.getByRole('button', { name: 'Allow once' });
     await seen(allow);
@@ -122,12 +122,12 @@ try {
     await talk.getByRole('button', { name: 'Hide the conversation' }).click();
     await gone(talk);
     await hub.send(chats()[0]!.key, 'say The tests are green.');
-    await seen(dock.locator('.dock-note').getByText('The tests are green.'));
+    await seen(dock.locator('.writer-note').getByText('The tests are green.'));
     await page.getByRole('button', { name: 'Show the conversation' }).click();
     await seen(talk);
     await page.keyboard.press('Escape');
     await gone(talk);
-    if (await dock.locator('.dock-note').getByText('The tests are green.').count()) throw new Error('it is still announced');
+    if (await dock.locator('.writer-note').getByText('The tests are green.').count()) throw new Error('it is still announced');
   });
   await check('chat: it opens at the side, with what it changed', async () => {
     await page.getByRole('button', { name: 'Show the conversation' }).click();

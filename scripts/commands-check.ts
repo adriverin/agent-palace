@@ -1,7 +1,7 @@
 // Slash commands and what is left of each plan, in real Chrome with scripted agents.
 import { openDemo } from './chrome.ts';
 
-const ui = await openDemo(), { demo, keys, page, panel, dock, card, seen, gone, signIn, check, quiet, end } = ui;
+const ui = await openDemo(), { demo, keys, page, panel, dock, card, choose, offers, seen, gone, signIn, check, quiet, end } = ui;
 /** Once the list has faded in. */
 const shot = async (name: string) => { await page.waitForTimeout(250); await ui.shot(name); };
 const session = (key: string) => demo.hub.sessions.get(key)!, limits = page.getByRole('region', { name: 'Limits' }), list = page.getByRole('listbox', { name: 'Commands' }), option = (name: string) => list.getByRole('option').filter({ hasText: name });
@@ -97,48 +97,46 @@ try {
     await page.keyboard.type('the tests');
     if ((await prompt.inputValue()) !== '/review the tests') throw new Error(await prompt.inputValue());
   });
-  await check('the choice of an agent says what is left', async () => {
-    const who = panel.getByLabel('Continue with');
-    const all = await who.locator('option').allTextContents();
-    if (!/^Claude · 5 hours: 20% left$/.test(all[0]!) || !all.includes('Codex · Week: 6% left') || !/^Claude \(account2\) · used up until/.test(all.at(-1)!)) throw new Error(all.join(' | '));
+  await check('the choice of an agent says who is used up, and no other limits', async () => {
+    const all = await offers(panel, 'Agent');
+    if (all.join(' | ') !== '✓Claude | Codex | Claude (account2): Used up') throw new Error(all.join(' | '));
+    const bar = (await offers(dock, 'Agent')).toSorted();
+    if (bar.join() !== all.toSorted().join()) throw new Error(bar.join(' | '));
   });
   await check('for another account it offers what that one understands, for another kind nothing', async () => {
     await prompt.fill('/');
-    await panel.getByLabel('Continue with').selectOption('claude-account2');
+    await choose(panel, 'Agent', 'Claude (account2)');
+    await prompt.focus();
     await seen(list);
-    await panel.getByLabel('Continue with').selectOption('codex');
+    await choose(panel, 'Agent', 'Codex');
+    await prompt.focus();
     await gone(list);
     await prompt.fill('');
   });
   await check('the model of a conversation is changed from a list, with the next prompt', async () => {
-    const model = panel.getByLabel('Model', { exact: true }), options = () => model.locator('option').allTextContents(), who = panel.getByLabel('Continue with');
-    await who.selectOption('');
-    await seen(model);
-    await model.locator('option', { hasText: 'Opus 5.6' }).waitFor({ state: 'attached' });
-    // The one in use stands first, under its name, and is not offered again.
-    if ((await options()).join() !== 'Opus 5.6,Sonnet 5.6,Haiku 5.5,Opus 5.5') throw new Error((await options()).join());
+    const is = async (known: string, all: string) => { const now = (await offers(panel, 'Model', known)).join(); if (now !== all) throw new Error(now); };
+    await choose(panel, 'Agent', 'Claude');
+    await is('Opus 5.6', '✓Opus 5.6,Sonnet 5.6,Haiku 5.5,Opus 5.5');
     const open = [...demo.hub.sessions.values()].find((s) => location(page.url()) === s.key)!, calls = demo.claude.calls.filter((x) => x.startsWith('model')).length;
-    await model.selectOption({ label: 'Sonnet 5.6' });
+    await choose(panel, 'Model', 'Sonnet 5.6');
     await shot('commands-3-model');
     if (session(open.key).model !== 'claude-opus-5-6') throw new Error('nothing changes before the prompt');
     await prompt.fill('say with another one');
     await prompt.press('Enter');
     await seen(panel.getByText('with another one', { exact: true }));
-    await model.locator('option', { hasText: 'Opus 5.6' }).nth(0).waitFor({ state: 'attached' });
-    if (session(open.key).model !== 'claude-sonnet-5-6' || (await model.inputValue()) !== '' || (await options())[0] !== 'Sonnet 5.6') throw new Error(`${session(open.key).model}: ${(await options()).join()}`);
+    if (session(open.key).model !== 'claude-sonnet-5-6') throw new Error(session(open.key).model);
+    await is('Opus 5.6', 'Opus 5.6,✓Sonnet 5.6,Haiku 5.5,Opus 5.5');
     await prompt.fill('say the same');
     await prompt.press('Enter');
     await seen(panel.getByText('the same', { exact: true }));
     if (demo.claude.calls.filter((x) => x.startsWith('model')).length !== calls + 1) throw new Error('it is set once');
     // Another account gets the whole conversation and with it the model. An agent of another kind has its own.
-    await who.selectOption('claude-account2');
-    await model.locator('option', { hasText: 'Haiku 5.5' }).waitFor({ state: 'attached' });
-    if ((await options()).join() !== 'Sonnet 5.6,Opus 5.6,Haiku 5.5,Opus 5.5') throw new Error((await options()).join());
-    await who.selectOption('codex');
-    await model.locator('option', { hasText: 'GPT-6-Luna' }).waitFor({ state: 'attached' });
-    if ((await options()).join() !== 'Its default model,GPT-6.3-Astra,GPT-6-Luna') throw new Error((await options()).join());
+    await choose(panel, 'Agent', 'Claude (account2)');
+    await is('Haiku 5.5', 'Opus 5.6,✓Sonnet 5.6,Haiku 5.5,Opus 5.5');
+    await choose(panel, 'Agent', 'Codex');
+    await is('GPT-6-Luna', '✓Default,GPT-6.3-Astra,GPT-6-Luna');
     await shot('commands-4-both');
-    await who.selectOption('');
+    await choose(panel, 'Agent', 'Claude');
   });
   await page.keyboard.press('Escape');
   await check('an agent whose plan is used up says until when', async () => {

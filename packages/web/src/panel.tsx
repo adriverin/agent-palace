@@ -3,19 +3,19 @@ import type { Session } from '@acc/core';
 import { clears } from '@acc/core/finished';
 import { clock, usedUp } from '@acc/core/limits';
 import { Code, Editable, IconButton, Problem, StatusLine, StepsBar, useActs, useAction, useCode, useNow, useStore } from './bits.tsx';
-import { AttachButton, AttachMore, Chips, useFiles } from './attach.tsx';
+import { useFiles } from './attach.tsx';
 import { Changes } from './changes.tsx';
 import { useCommands } from './commands.tsx';
 import { clearable, ClearContext } from './clear.tsx';
 import { connection } from './connection.ts';
 import { Conversation } from './conversation.tsx';
 import { Details } from './details.tsx';
+import { EnginePicker, type Engine } from './engine.tsx';
 import { draftOf, setDraft } from './drafts.ts';
 import { Avatar, icons } from './icons.tsx';
-import { shortly } from './limits.tsx';
-import { EffortSelect, effortsOf, ModelOptions, useModels } from './models.tsx';
-import { agentName, compose, goOn, handing, modelName, progress, successors, type Item } from './model.ts';
+import { agentName, compose, goOn, handing, progress, successors, type Item } from './model.ts';
 import { meant, Request } from './request.tsx';
+import { Writer } from './writer.tsx';
 
 export type Tab = 'conversation' | 'changes' | 'details';
 const tabs: [Tab, string][] = [['conversation', 'Conversation'], ['changes', 'Changes'], ['details', 'Details']];
@@ -70,27 +70,19 @@ export function Panel({ item, tab, onTab, onClose, children }: { item: Item; tab
 function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; onSent: () => void; ref: Ref<{ mention: (place: string) => void }> }) {
   const { session: s } = item, { open } = useActs(), { adapters } = useStore(), now = useNow();
   const c = compose(item), others = s.cwd ? successors(s, adapters, now) : [];
-  const [chosen, choose] = useState(''), next = others.find((o) => o.id === chosen), hand = next && handing(s, next);
   // Like another agent, another model is for the next prompt and what follows it.
-  const reach = next ? next.id : c.mode === 'off' || c.mode === 'wait' ? '' : s.adapterId, canModel = !!adapters.find((a) => a.id === reach)?.canModel;
-  const models = useModels(!canModel ? null : next ? { adapter: next.id } : { key: s.key }), [model, setModel] = useState(''), [effort, setEffort] = useState('');
-  /** The model belongs to the conversation, so another account that gets all of it goes on with the same one. */
-  const same = !next || next.whole;
-  const efforts = effortsOf(models, model || (same ? s.model : '')), kept = same && efforts.levels.includes(s.effort ?? '') ? s.effort : '';
-  /** What holds from this prompt on. With another model, some agents would go back to its default, although the list says that the level stays. */
-  const engine = () => { const level = efforts.levels.includes(effort) ? effort : model ? kept : ''; return { ...(model ? { model } : {}), ...(level ? { effort: level } : {}) }; };
-  const asBefore = () => { setModel(''); setEffort(''); };
+  const [wanted, setWanted] = useState<Engine | null>(null), engine = wanted && [s.adapterId, ...others.map((o) => o.id)].includes(wanted.agent) ? wanted : { agent: s.adapterId, model: '', effort: '' };
+  const next = others.find((o) => o.id === engine.agent), hand = next && handing(s, next), shut = !next && c.mode === 'off';
+  const choice = () => ({ ...(engine.model ? { model: engine.model } : {}), ...(engine.effort ? { effort: engine.effort } : {}) });
   const [text, setText] = useState(() => draftOf(s.key));
-  const form = useRef<HTMLFormElement>(null), files = useFiles(s.key, form, '.panel'), [adding, setAdding] = useState(false);
+  const form = useRef<HTMLFormElement>(null), files = useFiles(s.key, form, '.panel');
   const [asking, setAsking] = useState(false), [clearing, setClearing] = useState(false);
   const { run, busy, error } = useAction();
   const field = useRef<HTMLTextAreaElement>(null);
   // An agent of another kind gets the prompt with all that was said before, so for it this is text.
   const commands = useCommands({ of: !next ? { key: s.key } : next.whole ? { adapter: next.id, cwd: s.cwd } : null, text, setText, field });
-  const plan = (id: string) => shortly(adapters.find((a) => a.id === id)?.usage, now), spent = usedUp(adapters.find((a) => a.id === s.adapterId)?.usage, now);
-  const label = (id: string, name: string) => [name, plan(id)].filter(Boolean).join(' · ');
+  const spent = usedUp(adapters.find((a) => a.id === s.adapterId)?.usage, now);
   useEffect(() => setDraft(s.key, text), [text, s.key]);
-  useEffect(() => { if (field.current) { field.current.style.height = 'auto'; field.current.style.height = `${Math.min(field.current.scrollHeight, 220)}px`; } }, [text]);
 
   useImperativeHandle(ref, () => ({
     mention(place) {
@@ -106,25 +98,25 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
     if (off) return;
     if (c.mode === 'confirm' && !confirmed) return setAsking(true);
     setAsking(false);
-    if (!await run(() => connection.call('send', { key: s.key, text, confirmed, ...engine(), ...files.given() }))) return;
+    if (!await run(() => connection.call('send', { key: s.key, text, confirmed, ...choice(), ...files.given() }))) return;
     files.sent();
     setText((now) => (now === text ? '' : now)); // the next one may have been begun
-    asBefore();
+    setWanted(null);
     onSent();
   };
   const copy = async () => {
     setAsking(false);
-    await run(async () => { const { key } = await launchCopy(s, text, { ...(kept ? { effort: kept } : {}), ...engine(), ...files.given() }); files.sent(); open(key); });
+    await run(async () => { const { key } = await launchCopy(s, text, { ...(s.effort && !engine.model ? { effort: s.effort } : {}), ...choice(), ...files.given() }); files.sent(); open(key); });
     setText('');
   };
   const pass = async () => {
-    if (off || !await run(() => connection.call('continue_with', { key: s.key, adapter: next!.id, text: text.trim() || goOn, ...engine(), ...files.given() }))) return;
+    if (off || !await run(() => connection.call('continue_with', { key: s.key, adapter: next!.id, text: text.trim() || goOn, ...choice(), ...files.given() }))) return;
     files.sent();
     setText((now) => (now === text ? '' : now));
-    choose('');
-    asBefore();
+    setWanted(null);
     onSent();
   };
+  const note = hand ? hand.note : c.mode === 'confirm' ? '' : c.mode === 'copy' ? `${c.note} A copy gets this instead.` : c.note || (spent ? `The plan of ${agentName(s.adapterId)} is used up${spent.until ? ` until ${clock(spent.until, now)}` : ''}.${others.some((o) => !o.spent) ? ' Another agent can go on.' : ''}` : '');
   const go = () => void (next ? pass() : c.mode === 'copy' && !clears(text) ? (text.trim() || files.paths.length) && !off && copy() : send());
   return (
     <form className="composer" ref={form} {...meant} {...files.props} onSubmit={(e) => { e.preventDefault(); go(); }}>
@@ -140,31 +132,17 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
       ) : (
         <>
           {commands.items}
-          <span className="lists">
-            {others.length > 0 && (
-              <select aria-label="Continue with" title="Another agent can go on with this conversation" value={next?.id ?? ''} disabled={busy} onChange={(e) => { choose(e.target.value); asBefore(); }}>
-                <option value="">{spent ? `${agentName(s.adapterId)} · used up` : label(s.adapterId, agentName(s.adapterId))}</option>
-                {others.map((o) => <option key={o.id} value={o.id}>{label(o.id, o.name)}</option>)}
-              </select>
-            )}
-            {!!models?.length && (
-              <select aria-label="Model" title="From the next prompt on" value={model} disabled={busy} onChange={(e) => setModel(e.target.value)}>
-                <option value="">{same ? modelName(models, s.model) || 'Model as before' : 'Its default model'}</option>
-                <ModelOptions all={models} {...(same ? { inUse: s.model } : {})} />
-              </select>
-            )}
-            <EffortSelect of={efforts} value={effort} now={kept} disabled={busy} onChange={setEffort} />
-            {clearable(s) && <IconButton className="erase" label="Clear context" title="Clear context: the same agent, but it forgets the conversation" disabled={busy || !online} onClick={() => setClearing(true)}>{icons.erase}</IconButton>}
-          </span>
-          <Chips files={files} />
-          <textarea ref={field} rows={1} aria-label="Prompt" {...commands.props} placeholder={next ? goOn : s.execution === 'working' && c.mode === 'send' ? 'Redirect it' : 'Write a prompt'} value={text} disabled={!next && c.mode === 'off'}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
-          {adding && <AttachMore files={files} cwd={s.cwd} onClose={() => { setAdding(false); field.current?.focus(); }} />}
-          <div className="row">
-            <AttachButton open={adding} onOpen={setAdding} disabled={!next && c.mode === 'off'} />
-            <p className="why">{hand ? hand.note : c.mode === 'confirm' ? '' : c.note || (spent ? `The plan of ${agentName(s.adapterId)} is used up${spent.until ? ` until ${clock(spent.until, now)}` : ''}.${others.some((o) => !o.spent) ? ' Another agent can go on.' : ''}` : '')}</p>
-            <button className="primary" disabled={off || (!next && !text.trim() && !files.list.length)}>{next ? (busy ? 'Changing' : 'Continue') : c.label}</button>
+          <div className="writer">
+            <Writer files={files} cwd={s.cwd} shut={shut} onSend={go}
+              send={{ label: next ? 'Continue' : c.label, off: off || (!next && !text.trim() && !files.list.length) }}
+              text={{ label: 'Prompt', field, commands, value: text, onChange: setText, placeholder: next ? goOn : s.execution === 'working' && c.mode === 'send' ? 'Redirect it' : 'Write a prompt' }}
+              note={note && <div className="writer-note"><p>{note}</p></div>}
+              choices={<>
+                {/* An agent of another kind begins with its usual model. */}
+                <EnginePicker near session={s} agents={[s.adapterId, ...others.map((o) => o.id)]} value={engine} fixed={c.mode === 'off' || c.mode === 'wait'} disabled={busy} onChoose={(e) => setWanted(e.agent === engine.agent ? e : { agent: e.agent, model: '', effort: '' })} />
+                <span className="spring" />
+                {clearable(s) && <IconButton label="Clear context" title="Clear context: the same agent, but it forgets the conversation" disabled={busy || !online} onClick={() => setClearing(true)}>{icons.erase}</IconButton>}
+              </>} />
           </div>
         </>
       )}

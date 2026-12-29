@@ -6,7 +6,7 @@ import { Store } from '@acc/daemon';
 import { openDemo } from './chrome.ts';
 import { startDemo } from './demo.ts';
 
-const ui = await openDemo();
+const ui = await openDemo(), { choose, offers } = ui;
 const { folder, file, keys, port, browser, page, inbox, agents, panel, entry, card, seen, gone, shot, signIn, show, tab, filter, check, quiet, end } = ui;
 let { demo } = ui;
 const session = (key: string) => demo.hub.sessions.get(key)!;
@@ -189,10 +189,9 @@ try {
     return session(key).adapterId === 'claude' && demo.hub.sessions.size === cards;
   });
   await check('the next prompt can go to an agent of another kind, which is told what was said', async () => {
-    const who = panel.getByLabel('Continue with');
-    await who.selectOption('claude-account2');
+    await choose(panel, 'Agent', 'Claude (account2)');
     await seen(panel.getByText('It gets the whole conversation.'));
-    await who.selectOption('codex');
+    await choose(panel, 'Agent', 'Codex');
     await seen(panel.getByText('It is told what was said and done so far'));
     await panel.getByLabel('Prompt').fill('say from Codex');
     await shot('4-continue-with');
@@ -207,7 +206,7 @@ try {
     await shot('4-continued');
     await panel.getByRole('button', { name: 'Conversation', exact: true }).click();
     // The choice was for one prompt. Now it has the conversation, so it is the one that is written to.
-    return (await who.inputValue()) === '' && (await who.locator('option').first().textContent()) === 'Codex · Week: 6% left' && session(keys.failed).name === 'Compress images';
+    return (await offers(panel, 'Agent'))[0] === '✓Codex' && session(keys.failed).name === 'Compress images';
   });
   await check('launching: folder suggestions, errors and the new conversation', async () => {
     await page.getByRole('button', { name: 'New agent', exact: true }).click();
@@ -231,7 +230,7 @@ try {
     const listed = (name: string) => model.locator('option', { hasText: name }).first().waitFor({ state: 'attached' });
     await d.getByRole('radio', { name: 'Claude', exact: true }).check();
     await listed('Sonnet 5.6');
-    if ((await model.inputValue()) !== '' || (await all()).join() !== 'Your default,Opus 5.6,Sonnet 5.6,Haiku 5.5,Opus 5.5,Another one…') throw new Error((await all()).join());
+    if ((await model.inputValue()) !== '' || (await all()).join() !== 'Default,Opus 5.6,Sonnet 5.6,Haiku 5.5,Opus 5.5,Another one…') throw new Error((await all()).join());
     if ((await model.locator('optgroup[label="Earlier models"] option').allTextContents()).join() !== 'Opus 5.5') throw new Error('the earlier one stands apart');
     await model.selectOption({ label: 'Haiku 5.5' });
     await seen(d.getByText('Fastest for quick answers'));
@@ -259,8 +258,7 @@ try {
     await d.getByRole('button', { name: 'Launch' }).click();
     await seen(panel.getByText('named', { exact: true }));
     // It is not in the list, so it is shown as the agent calls it.
-    await seen(panel.getByLabel('Model', { exact: true }));
-    return [...demo.hub.sessions.values()].find((s) => s.said === 'named')!.model === 'my-own-model' && (await panel.getByLabel('Model', { exact: true }).locator('option').first().textContent()) === 'my-own-model';
+    return [...demo.hub.sessions.values()].find((s) => s.said === 'named')!.model === 'my-own-model' && (await offers(panel, 'Model'))[0] === '✓my-own-model';
   });
   await check('past conversations can be searched and opened', async () => {
     await ui.more('Past conversations');

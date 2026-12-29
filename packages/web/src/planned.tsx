@@ -4,20 +4,19 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Planned } from '@acc/daemon/hub';
 // The same rule as for an import. Unlike the rest of the daemon, this file needs nothing of Node.
 import { visible } from '../../daemon/src/unseen.ts';
-import { AttachButton, AttachMore, Chips, useCardFiles } from './attach.tsx';
-import { Code, Editable, IconButton, Problem, StatusLine, useAction, useActs, useCode, useNow, useStore } from './bits.tsx';
+import { useCardFiles } from './attach.tsx';
+import { Code, Editable, IconButton, Problem, StatusLine, useAction, useActs, useCode, useStore } from './bits.tsx';
 import { useCommands } from './commands.tsx';
 import { connection, here } from './connection.ts';
 import { Part } from './details.tsx';
 import { draftOf, setDraft } from './drafts.ts';
-import { LongText } from './field.tsx';
+import { EnginePicker, type Engine } from './engine.tsx';
 import { Avatar, icons } from './icons.tsx';
-import { shortly } from './limits.tsx';
-import { EffortSelect, effortsOf, ModelOptions, useModels } from './models.tsx';
 import { agentName, before, plannedRule, standing } from './model.ts';
 import { WaitsFor } from './next.tsx';
 import { Brought } from './record.tsx';
 import { meant } from './request.tsx';
+import { Writer } from './writer.tsx';
 
 /** Its outline is broken as long as there is no agent behind it. */
 export function PlannedCard({ planned: p, selected }: { planned: Planned; selected: boolean }) {
@@ -105,7 +104,7 @@ const pause = 600;
 
 /** The prompt, ready to be sent. Often it is a long text, so here Enter makes a new line: sending half of it could not be undone. */
 function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all of it, however long it is. */ foreign: boolean }) {
-  const { adapters, link } = useStore(), now = useNow(), models = useModels({ adapter: p.adapterId });
+  const { adapters, link } = useStore();
   const { run, busy, error } = useAction(), saving = useAction();
   const [text, setText] = useState(() => draftOf(p.key) || p.prompt), field = useRef<HTMLTextAreaElement>(null);
   const commands = useCommands({ of: { adapter: p.adapterId, cwd: p.cwd }, text, setText, field });
@@ -129,7 +128,7 @@ function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all o
   useEffect(() => () => { if (latest.current.changed) void connection.call('replan', { key: p.key, prompt: latest.current.text }).catch(() => {}); }, [p.key]);
   const hidden = foreign ? visible(text).hidden : 0;
 
-  const form = useRef<HTMLFormElement>(null), [adding, setAdding] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const files = useCardFiles(p.key, form, p.files ?? [], (all) => void saving.run(() => connection.call('replan', { key: p.key, files: all })));
   const off = busy || link !== 'online' || p.state === 'starting' || !text.trim() || files.waits;
   const send = async () => {
@@ -138,39 +137,23 @@ function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all o
     files.keep(files.paths);
     if (!await run(() => connection.call('start_planned', { key: p.key, prompt: text, files: files.paths }))) setDraft(p.key, changed ? text : '');
   };
-  const setAgent = (adapter: string) => {
-    const of = (id: string) => adapters.find((a) => a.id === id), same = of(adapter)?.provider === of(p.adapterId)?.provider && of(adapter)?.provider !== 'acp';
+  const setEngine = ({ agent, model, effort }: Engine) => {
+    const of = (id: string) => adapters.find((a) => a.id === id), same = of(agent)?.provider === of(p.adapterId)?.provider && of(agent)?.provider !== 'acp';
+    if (agent === p.adapterId) return void run(() => connection.call('replan', { key: p.key, model, effort }));
     // Accounts of one provider have the same models. For another agent the name means nothing.
-    void run(() => connection.call('replan', { key: p.key, adapter, ...(same ? {} : { model: '', effort: '' }), ...(p.approvals === 'ask' && !of(adapter)?.canAsk ? { approvals: 'native' } : {}) }));
+    void run(() => connection.call('replan', { key: p.key, adapter: agent, ...(same ? {} : { model: '', effort: '' }), ...(p.approvals === 'ask' && !of(agent)?.canAsk ? { approvals: 'native' } : {}) }));
   };
-  // A level that the other model does not have would mean nothing.
-  const setModel = (model: string) => void run(() => connection.call('replan', { key: p.key, model, ...(p.effort && !effortsOf(models, model).levels.includes(p.effort) ? { effort: '' } : {}) }));
   return (
     <form className="composer first" ref={form} {...files.props} onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {commands.items}
       {foreign && <p className="origin" role="note">This prompt came with a campus file, so somebody else may have written it. Read it to the end before you start the agent.{hidden > 0 && <strong> It has {hidden} {hidden === 1 ? 'character' : 'characters'} in it that you cannot see, but the agent can.</strong>}</p>}
-      <span className="lists">
-        <select aria-label="Agent" value={p.adapterId} disabled={busy} onChange={(e) => setAgent(e.target.value)}>
-          {adapters.filter((a) => a.health.ok || a.id === p.adapterId).map((a) => <option key={a.id} value={a.id}>{[agentName(a.id), a.health.ok ? shortly(a.usage, now) : 'not available'].filter(Boolean).join(' · ')}</option>)}
-        </select>
-        {(!!models?.length || p.model) && (
-          <select aria-label="Model" value={p.model} disabled={busy} onChange={(e) => setModel(e.target.value)}>
-            <option value="">Its default model</option>
-            {p.model && !models?.some((m) => m.id === p.model) && <option value={p.model}>{p.model}</option>}
-            <ModelOptions all={models ?? []} />
-          </select>
-        )}
-        <EffortSelect of={effortsOf(models, p.model)} value={p.effort ?? ''} disabled={busy} onChange={(effort) => void run(() => connection.call('replan', { key: p.key, effort }))} />
-      </span>
-      <LongText field={field} up whole={foreign} rows={4} aria-label="Prompt" {...commands.props} placeholder="What should it do?" value={text} onChange={(e) => setText(e.target.value)} onBlur={save}
-        onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
-      <Chips files={files} />
-      {adding && <AttachMore files={files} cwd={p.cwd} onClose={() => { setAdding(false); field.current?.focus(); }} />}
-      <div className="row">
-        <AttachButton open={adding} onOpen={setAdding} disabled={p.state === 'starting'} />
-        <p className="why">This is its first prompt. Changes are kept. Sending it{here && ' (⌘↩)'} starts the agent.</p>
-        <button className="primary" disabled={off}>{p.state === 'starting' || busy ? 'Starting' : 'Send and start'}</button>
+      <div className="writer">
+        <Writer files={files} cwd={p.cwd} shut={p.state === 'starting'} onSend={() => void send()} send={{ label: p.state === 'starting' || busy ? 'Starting' : 'Send and start', off }}
+          text={{ label: 'Prompt', placeholder: 'What should it do?', field, commands, value: text, onChange: setText }}
+          long={{ whole: foreign, onBlur: save }}
+          choices={<EnginePicker near session={undefined} agents={adapters.filter((a) => a.health.ok || a.id === p.adapterId).map((a) => a.id)} value={{ agent: p.adapterId, model: p.model, effort: p.effort ?? '' }} disabled={busy} onChoose={setEngine} />} />
       </div>
+      <p className="why">Sending it{here && ' (⌘↩)'} starts the agent.</p>
       <Problem>{error || saving.error}</Problem>
     </form>
   );
