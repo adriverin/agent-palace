@@ -147,6 +147,8 @@ dialog:has(.guides) { width: min(1000px, calc(100vw - 32px)); }
   .attach-more input[type=text] { font-size: 16px; }
   .attach-more .found button { min-height: 40px; align-items: center; }
   .large-picture { max-width: 100vw; max-height: 100dvh; border-radius: 0; width: 100vw; height: 100dvh; }
+  .long .enlarge { top: 2px; right: 2px; width: 38px; height: 38px; }
+  .long textarea { padding-right: 42px !important; }
   dialog:has(.guides), dialog:has(.long.large) { width: 100vw; }
   .guides { grid-template-columns: minmax(0, 1fr); }
   .guides .edit { scroll-margin-top: 14px; }

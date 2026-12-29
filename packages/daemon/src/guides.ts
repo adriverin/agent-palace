@@ -46,7 +46,9 @@ async function look(file: string): Promise<State> {
   try {
     // Its first character can be a mark that says how it is written. It stays.
     const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), ends = raw.split('\n').length - 1, crlf = ends > 0 && raw.split('\r\n').length - 1 > ends / 2;
-    return { exists: true, text: raw.replaceAll('\r\n', '\n'), version: versionOf(bytes), ...target, crlf, ...(link && !guideNames.includes(path.basename(real)) ? { locked: `It is a link to a file with another name. ${only}` } : {}) };
+    // What it says is nobody's business here.
+    if (link && !guideNames.includes(path.basename(real))) return { ...none, ...target, exists: true, locked: `It is a link to a file with another name. ${only}` };
+    return { exists: true, text: raw.replaceAll('\r\n', '\n'), version: versionOf(bytes), ...target, crlf };
   } catch {
     return { ...none, ...target, exists: true, locked: 'It is not written as UTF-8, so it cannot be shown.' };
   }

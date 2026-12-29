@@ -80,6 +80,7 @@ test('nothing else can be written', async () => {
   fs.symlinkSync('package.json', w.at('CLAUDE.md'));
   const f = await w.file('project:CLAUDE.md');
   assert.match(f.locked!, /another name/);
+  assert.equal(f.text, '', 'nor read');
   await assert.rejects(w.g.save(w.folder, f.id, 'x', f.version), /another name/);
   fs.symlinkSync(path.join(w.home, 'gone/AGENTS.md'), w.at('AGENTS.md'));
   assert.match((await w.file('project:AGENTS.md')).locked!, /not there/);
