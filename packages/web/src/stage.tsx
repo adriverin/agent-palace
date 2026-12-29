@@ -57,6 +57,8 @@ export function Stage({ project, view, onView, selected, covered, bar, kept }: {
   useLayoutEffect(() => {
     const el = stage.current!;
     if (kept.current.project === project) el.scrollTop = kept.current.scroll;
+    // Another project is seen from its beginning. On a small screen all of it scrolls together with what is around it.
+    else el.scrollTop = el.closest('main')!.scrollTop = 0;
     return () => { Object.assign(kept.current, { project, scroll: el.scrollTop }); };
   }, [project]);
   const [created, setCreated] = useState('');

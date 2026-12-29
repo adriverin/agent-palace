@@ -87,12 +87,11 @@ function Happened({ of, all, begin, open, children }: { of: { project: string; t
 
 /** The top of a sheet: what it is, how far it is, and what it is about. */
 function Head({ frame: { state, scene, members }, id, what, about, children }: { frame: Frame; id: string; what: string; about?: string | undefined; children?: ReactNode }) {
-  const view = scene.places.get(id), all = members.get(id) ?? [], later = all.filter((a) => a.mood === 'planned').length;
+  const view = scene.places.get(id), all = members.get(id) ?? [];
   return <>
     <div className="row">{children}<small>{what}</small><span className="spring" />{view?.progress && <TaskProgress {...view.progress} />}</div>
     {about && <Long lines={4}>{about}</Long>}
-    <Split sessions={all.flatMap((a) => (view?.progress && a.role !== 'worker' ? [] : state.sessions.get(a.key)?.session ?? []))} />
-    {later > 0 && <p className="why">{later} not started</p>}
+    <Split sessions={all.flatMap((a) => (view?.progress && a.role !== 'worker' ? [] : state.sessions.get(a.key)?.session ?? state.planned.get(a.key) ?? []))} />
   </>;
 }
 

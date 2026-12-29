@@ -110,7 +110,23 @@ try {
     await show('studio', p);
     for (const [name, , words] of expected) await seen(p.getByRole('article', { name, exact: true }).locator('.status').getByText(words, { exact: typeof words === 'string' }));
     await shot('states-5-phone', p);
+    // Another project is seen from its beginning, however far down one was.
+    const top = p.getByRole('main');
+    await top.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+    if (await top.evaluate((e) => e.scrollTop < 100)) throw new Error('there was nothing to scroll');
+    await show('shop', p);
+    const at = await top.evaluate((e) => e.scrollTop);
+    if (at) throw new Error(`it is seen from ${at}`);
     await p.close();
+  });
+  await check('the notifications do not say that a failed agent waits for the user', async () => {
+    const list = page.getByRole('region', { name: 'Notifications' }), under = (title: string) => list.locator('h2').filter({ hasText: title }).locator('xpath=following-sibling::ul[1]');
+    await ui.tab('Notifications');
+    await seen(under('Stopped').getByText('Render in 4K'));
+    await seen(under('Stopped').getByText('Translate the subtitles'));
+    await seen(under('Waits for you').getByText('Pick the music'));
+    if (await under('Waits for you').getByText('Render in 4K').count()) return false;
+    await ui.tab('Projects');
   });
   await check('once the plan is full again, it waits for the user, who lets it go on with one press', async () => {
     second.plan = { limits: [] };

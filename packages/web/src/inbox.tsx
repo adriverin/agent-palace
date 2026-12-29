@@ -8,16 +8,19 @@ import { KanvasLink } from './board.tsx';
 import { NextButtons } from './next.tsx';
 import { meant, Questions, Request } from './request.tsx';
 
-/** What waits for the user, and below it what has been finished. */
+/** What waits for the user, then who has stopped, and below it what has been finished. */
 export function Inbox() {
-  const { inbox } = useStore();
+  const state = useStore(), now = useNow(), { inbox, sessions } = state;
   const { blocking, results } = sortInbox([...inbox.values()]);
+  // One that failed or whose plan is used up waits for nobody. It is counted apart, as everywhere else.
+  const stopped = blocking.filter((i) => { const s = sessions.get(i.sessionKey)?.session; return !!s && i.kind === 'failed' && ['fail', 'limit'].includes(standing(s, state, now).kind); }), waits = blocking.filter((i) => !stopped.includes(i));
   const { run, busy } = useAction();
   return (
     <section className="inbox" aria-label="Notifications">
       {!blocking.length && !results.length && <p className="empty">Nothing waits for you. Questions, permissions and results appear here.</p>}
-      {blocking.length > 0 && <h2>Waits for you <span className="count">{blocking.length}</span></h2>}
-      <ul aria-live="polite">{blocking.map((i) => <Entry key={i.key} item={i} />)}</ul>
+      {waits.length > 0 && <h2>Waits for you <span className="count">{waits.length}</span></h2>}
+      <ul aria-live="polite">{waits.map((i) => <Entry key={i.key} item={i} />)}</ul>
+      {stopped.length > 0 && <><h2>Stopped <span className="count quiet">{stopped.length}</span></h2><ul aria-live="polite">{stopped.map((i) => <Entry key={i.key} item={i} />)}</ul></>}
       {results.length > 0 && (
         <>
           <h2>Finished <span className="count quiet">{results.length}</span><button className="link" disabled={busy} onClick={() => void run(() => Promise.all(results.map((i) => connection.call('dismiss', { item: i.key }))))}>Clear all</button></h2>
