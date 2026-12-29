@@ -66,8 +66,8 @@
 .task-form .folder-field .why { margin-top: 0; overflow-wrap: anywhere; }
 
 /* What stands behind the name of a task: its summary, over everything else. */
-.task-head h4:has(.task-name) { margin-right: 0; overflow: visible; }
-.task-name { display: block; max-width: 100%; padding: 3px 8px; margin: 0 0 0 -8px; font: inherit; letter-spacing: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 8px; }
+.task-head h4:has(.task-name) { overflow: visible; }
+.task-name { display: block; max-width: calc(100% + 16px); padding: 3px 8px; margin: 0 -8px; font: inherit; letter-spacing: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 8px; }
 .task-name:is(:hover, [aria-expanded='true']):not(:disabled) { background: var(--fill); }
 .frame .task-name { cursor: inherit; }
 .about-task { position: fixed; inset: auto; margin: 0; width: min(420px, calc(100vw - 24px)); max-height: min(70vh, 560px); overflow: auto; border: 0; border-radius: 16px; padding: 14px 16px 12px; background: var(--surface); color: var(--text); box-shadow: var(--floating); font-size: 13.5px; line-height: 1.5; cursor: auto; }

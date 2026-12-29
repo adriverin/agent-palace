@@ -244,8 +244,7 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side)
 .with-panel.wide main:has(.changes) { grid-template-columns: minmax(300px, 1fr) minmax(440px, 60%); }
 /* The column lies over a canvas. The right panel is as wide with it as without it, so that nothing moves when it opens or closes. */
 .over main { position: relative; }
-/* Always a layer of its own. The browser would else make one each time that something under it moves, such as a card
-   under the pointer, and for a moment the canvas would show through where the column is not drawn yet. */
+/* Always a layer of its own, whatever moves on the canvas under it. */
 .over .side { position: absolute; inset: 0 auto 0 0; width: var(--side); z-index: 6; background: var(--bg); box-shadow: var(--floating); will-change: transform; }
 .over .side ~ .middle { --cover: var(--side); }
 .over .side ~ .middle .stage > :not(.board) { margin-left: calc(var(--side) + 20px); }
@@ -622,7 +621,8 @@ dialog .commands { position: static; margin-top: -8px; max-height: 220px; backgr
 .room footer small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .room footer button { flex: none; padding: 3px 11px 3px 7px; font-size: 12.5px; }
 .room footer svg { width: 15px; height: 15px; }
-.link-from { opacity: 0; width: 26px; height: 26px; border: 0; display: grid; place-items: center; background: var(--ink); color: var(--on-ink); box-shadow: var(--card); cursor: pointer; pointer-events: all; z-index: 2; transition: opacity .12s, scale .15s var(--ease); }
+/* It is there at once. To fade it in, the browser would sort all layers of the page anew each time the pointer comes to a card, and the column over the canvas would be missing for a moment. */
+.link-from { opacity: 0; width: 26px; height: 26px; border: 0; display: grid; place-items: center; background: var(--ink); color: var(--on-ink); box-shadow: var(--card); cursor: pointer; pointer-events: all; z-index: 2; transition: none; }
 .link-from svg { pointer-events: none; width: 15px; }
 .react-flow__node:hover .link-from, .link-from.connecting, .link-from:focus-visible { opacity: 1; }
 .link-from:hover { scale: 1.15; background: var(--accent); }

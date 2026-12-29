@@ -58,6 +58,16 @@ try {
     return new Set([...kinds.values()].map((l) => l[2])).size === kinds.size && new Set(colours).size === colours.length;
   });
   await check('an orchestrator says for whom it waits', async () => seen(card('Producer').getByText('Waits for UTV-01')));
+  await check('and is violet, as no other card is', async () => {
+    const colours = await page.evaluate(() => {
+      const el = Object.assign(document.createElement('i'), { style: 'background: var(--lead-card)' });
+      document.body.append(el);
+      const violet = getComputedStyle(el).backgroundColor;
+      el.remove();
+      return [...document.querySelectorAll('.stage .tile')].filter((t) => getComputedStyle(t.querySelector('.card')!).backgroundColor === violet).map((t) => t.getAttribute('aria-label'));
+    });
+    if (colours.join() !== 'Producer') throw new Error(`violet: ${colours.join()}`);
+  });
   await check('the reason of a failure stands on the card', async () => seen(card('Render in 4K').getByText('The disk is full: 12 GB are missing.')));
   const counts = (where: string) => page.getByRole('group', { name: `How it stands in ${where}` });
   await check('the project in the list on the left counts them, and a click shows only those', async () => {

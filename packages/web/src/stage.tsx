@@ -6,7 +6,7 @@ import { Canvas } from './canvas.tsx';
 import { connection } from './connection.ts';
 import { show, toggle, useShown } from './filter.ts';
 import { icons, Sign } from './icons.tsx';
-import { agentName, byTask, isChat, isLead, projectFolders, projectOf, sortInbox, storedProject, visible, visiblePlan, workOn, type Filter, type Item } from './model.ts';
+import { agentName, byTask, isChat, isLead, projectFolders, projectOf, sortInbox, standing, storedProject, visible, visiblePlan, workOn, type Filter, type Item } from './model.ts';
 import { Lead, Overview, Tasks, useOpenAgents, WriteToAll } from './overview.tsx';
 import { Story } from './story.tsx';
 
@@ -48,8 +48,10 @@ export function Stage({ project, view, onView, selected, covered, bar, kept }: {
   const overviewTasks = project === null && filter === 'open' ? [...new Set(tasks.map(projectOf))].filter((p) => byTask(p, [], tasks, everyone, true, [], query).length) : [];
   const count = (f: Filter) => here.filter((i) => visible(i.session, f, '', '', state, now)).length + later.filter((p) => visiblePlan(p, f, '', state, '', now)).length;
   // The inbox and not the state: what was dismissed needs nobody any more.
-  const need = new Set(sortInbox([...inbox.values()]).blocking.map((i) => i.sessionKey)).size, work = here.filter((i) => atWork(i.session)).length, done = count('good');
-  const title = need ? plural(need, 'waits for you', 'wait for you') : work ? plural(work, 'is working', 'are working') : done ? plural(done, 'has finished', 'have finished') : 'All quiet';
+  // One that failed or whose plan is used up has an entry there, too, but does not wait for the user.
+  const asks = (key: string) => { const s = sessions.get(key)?.session; return !!s && !['fail', 'limit'].includes(standing(s, state, now).kind); };
+  const need = new Set(sortInbox([...inbox.values()]).blocking.map((i) => i.sessionKey).filter(asks)).size, failed = count('fail'), work = here.filter((i) => atWork(i.session)).length, done = count('good');
+  const title = need ? `${plural(need, 'waits for you', 'wait for you')}${failed ? `, ${failed} failed` : ''}` : failed ? plural(failed, 'has failed', 'have failed') : work ? plural(work, 'is working', 'are working') : done ? plural(done, 'has finished', 'have finished') : 'All quiet';
   const canvas = project !== null && view === 'canvas' && !!onView, empty = kanban ? !groups.length : !overviewTasks.length && !items.length && !plans.length && !groups.length && !(canvas && leads.length);
   const stage = useRef<HTMLElement>(null);
   useLayoutEffect(() => {

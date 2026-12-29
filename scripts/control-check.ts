@@ -178,11 +178,11 @@ try {
     await panel.getByText('2 of 3').click();
     await seen(panel.getByRole('listitem').filter({ hasText: 'Run them' }));
     await panel.getByRole('button', { name: 'Update summary' }).click();
-    await seen(panel.getByText('Test the checkout is under way.'));
+    await seen(panel.getByText('The first half of Test the checkout is there', { exact: false })); // the longer text
     await shot('control-4-panel');
     // The card has the summary already. Above the conversation, it would only take its place.
     await panel.getByRole('button', { name: 'Conversation', exact: true }).click();
-    await gone(panel.getByText('Test the checkout is under way.'));
+    await gone(panel.getByText('The first half of Test the checkout is there', { exact: false }));
     const [all, head, log] = await panel.evaluate((e) => [e, e.querySelector(':scope > header')!, e.querySelector('.conversation')!].map((x) => x.getBoundingClientRect().height));
     const scrolls = await panel.locator(':scope > header').evaluate((e) => e.scrollHeight > e.clientHeight + 1);
     if (scrolls || head! > 120 || log! < all! * 0.6) throw new Error(`of ${all}px the header takes ${head} and the conversation ${log}${scrolls ? ', and the header scrolls' : ''}`);
@@ -242,11 +242,28 @@ try {
   await check('settings: who writes summaries, and whether by themselves', async () => {
     await more('Settings');
     const d = page.getByRole('dialog');
-    await d.getByRole('switch', { name: 'Keep project summaries up to date' }).check();
-    await d.getByRole('combobox').selectOption('codex');
+    await d.getByRole('switch', { name: 'Keep project and task summaries up to date' }).check();
+    await d.getByLabel('Summaries are written by').selectOption('codex');
+    await page.waitForTimeout(100);
+    return demo.hub.settings.autoSummaries && demo.hub.settings.summariesBy === 'codex';
+  });
+  await check('settings: with which model, for each provider that can come to write', async () => {
+    const d = page.getByRole('dialog'), codex = d.getByLabel('Model for summaries by Codex'), claude = d.getByLabel('Model for summaries by Claude'), chosen = () => JSON.stringify(demo.hub.settings.summaryModels);
+    if (await claude.count()) throw new Error('Claude writes none now');
+    await codex.locator('option', { hasText: 'GPT-6-Luna' }).waitFor({ state: 'attached' });
+    await codex.selectOption({ label: 'GPT-6-Luna' });
+    await page.waitForTimeout(150);
+    if (chosen() !== '{"codex":{"id":"gpt-6-luna","name":"GPT-6-Luna"}}') throw new Error(chosen());
+    await d.getByLabel('Summaries are written by').selectOption('');
+    await claude.locator('option', { hasText: 'Sonnet 5.6' }).waitFor({ state: 'attached' });
+    await claude.selectOption({ label: 'Sonnet 5.6' });
+    await shot('control-4-writers');
+    await codex.selectOption('');
+    await page.waitForTimeout(150);
+    if (chosen() !== '{"claude":{"id":"sonnet","name":"Sonnet 5.6"}}') throw new Error(chosen());
+    await d.getByLabel('Summaries are written by').selectOption('codex');
     await page.waitForTimeout(100);
     await page.keyboard.press('Escape');
-    return demo.hub.settings.autoSummaries && demo.hub.settings.summariesBy === 'codex';
   });
 
   // --- orchestrators ---

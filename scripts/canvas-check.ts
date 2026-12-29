@@ -254,6 +254,16 @@ try {
     const view = await open(), hidden = Object.entries(await boxes()).filter(([, b]) => !inside(b, [view.x, view.y, view.width, view.height]));
     if (hidden.length) throw new Error(`under the column: ${hidden.map(([n]) => n)}`);
   });
+  await check('canvas: pointing at cards makes no new layers, so the column over them never flickers', async () => {
+    const cdp = await page.context().newCDPSession(page), counts = new Set<number>(), all = Object.values(await boxes()).map(middle);
+    await page.mouse.move(700, 890);
+    await page.waitForTimeout(500);
+    cdp.on('LayerTree.layerTreeDidChange', (e) => { if (e.layers) counts.add(e.layers.length); });
+    await cdp.send('LayerTree.enable');
+    for (const p of all) { await page.mouse.move(p.x, p.y, { steps: 3 }); await page.waitForTimeout(120); }
+    await cdp.detach();
+    if (counts.size !== 1) throw new Error(`layers: ${[...counts].join()}`);
+  });
   await check('canvas: with a conversation or changes open, the controls stay reachable', async () => {
     await node('Run the full test suite').locator('.card').click();
     for (const tab of ['Changes', 'Conversation']) {

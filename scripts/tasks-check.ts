@@ -62,6 +62,23 @@ try {
     await seen(head('Ship version 2.4'));
     if ((await within('Ship version 2.4')) !== 'Release the shop package' || (await within('Refund total is off by a cent')) !== 'Find the refund rounding bug') throw new Error(await within('Ship version 2.4'));
   });
+  await check('tasks: pointing at the name shows its summary, or offers to write one; a press keeps it open', async () => {
+    const name = head('Refund total is off by a cent').getByRole('button', { name: 'Refund total is off by a cent', exact: true }), story = page.getByRole('dialog', { name: 'About the task Refund total is off by a cent' });
+    await name.hover();
+    await seen(story.getByText('It has no summary yet.'));
+    await story.getByRole('button', { name: 'Summarise' }).click();
+    await seen(story.getByText('Refund total is off by a cent is under way'));
+    await seen(story.getByText(/agents? are on Refund total/));
+    await shot('tasks-3-about');
+    await page.mouse.move(700, 880);
+    await gone(story);
+    await name.click();
+    await page.mouse.move(700, 880);
+    await page.waitForTimeout(500);
+    await seen(story);
+    await page.keyboard.press('Escape');
+    await gone(story);
+  });
   await check('tasks: a new one can be made before anyone works on it', async () => {
     await page.getByRole('button', { name: 'New task' }).click();
     if (await dialog.getByRole('checkbox').count() || await dialog.getByRole('button', { name: 'Create task' }).isEnabled()) return false;
