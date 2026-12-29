@@ -29,3 +29,25 @@ export function ahead(world: World, at: Point): { gate: string } | { building: s
 }
 /** Whether one is with this agent. */
 export const isWith = (world: World, agent: string, at: Point): boolean => world.buildings.some((b) => b.desks.some((d) => d.agent === agent && fromTile(d.stand, at) < beside));
+
+/** Something that stands somewhere, and its door. */
+export interface Anchor { id: string; door: Point }
+const anchors = (w: World) => [...w.buildings.map((b) => ({ id: b.id, door: b.doors.at(-1)!, land: b.plot })), ...w.towns.map((t) => ({ id: t.id, door: { x: t.gate.x + 1, y: t.gate.y }, land: t.plot }))];
+/**
+ * What stands nearest. Where a place is can change when its neighbours grow or close (world/land.ts), so a position only means something
+ * together with this. `also`: it has to be in this world too.
+ */
+export function anchorOf(world: World, at: Point, also = world): Anchor | null {
+  const there = also === world ? null : new Set([...also.buildings, ...also.towns].map((p) => p.id));
+  let best: Anchor | null = null, least = Infinity;
+  for (const { id, door, land } of anchors(world)) {
+    const d = there && !there.has(id) ? Infinity : distance(land, at);
+    if (d < least) { least = d; best = { id, door: { ...door } }; }
+  }
+  return best;
+}
+/** How far that has moved since. */
+export function moved(world: World, from: Anchor | null | undefined): Point {
+  const now = from && anchors(world).find((a) => a.id === from.id);
+  return now ? { x: now.door.x - from.door.x, y: now.door.y - from.door.y } : { x: 0, y: 0 };
+}

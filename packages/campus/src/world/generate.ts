@@ -3,15 +3,13 @@
 import { byText, deskId } from './allocate.ts';
 import { interiors, look, type PropKind } from './catalogue.ts';
 import { dice, hash, mix, mix2, noise } from './chance.ts';
-import { sizes, type BuildingPlace, type CampusConfig, type Plot, type TownPlace } from './config.ts';
-import { apart, around, district, freePlots, laneAt, middle, plotAt, plotKey, plotRect, riverAt, riverColumn, rowAt, streetAt, townSeed, wild } from './land.ts';
+import { sizes, type BuildingPlace, type CampusConfig, type TownPlace } from './config.ts';
+import { district, gap, heights, laneAt, layout, margin, middle, nextThing, plotKey, riverAt, riverLand, riverSide, samePlot, square, streetAt, things, townSeed, unclaimed, visible, wide, type Cell, type Column } from './land.ts';
 import { Ground, theMap, type Building, type Desk, type Point, type Prop, type Rect, type Town, type World } from './types.ts';
 
 const inside = (r: Rect, x: number, y: number) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 const grown = (r: Rect, by: number): Rect => ({ x: r.x - by, y: r.y - by, w: r.w + 2 * by, h: r.h + 2 * by });
 const byId = (a: { id: string }, b: { id: string }) => byText(a.id, b.id);
-const visible = (p: TownPlace | BuildingPlace) => !p.hidden && !p.closed;
-const margin = 10;
 
 let last: { key: string; world: World } | undefined;
 export function generate(config: CampusConfig, place = theMap): World {
@@ -21,12 +19,13 @@ export function generate(config: CampusConfig, place = theMap): World {
   const buildings = config.buildings.filter((b) => visible(b) && b.town === place).sort(byId);
   const towns = town ? [] : config.towns.filter(visible).sort(byId);
   const tasks = town ? new Map<string, BuildingPlace[]>() : Map.groupBy(config.buildings.filter((b) => visible(b) && b.prefix).sort(byId), (b) => b.town);
-  const miniatures = towns.map((t) => miniature(seed, t, tasks.get(t.id) ?? []));
-  const vacant = freePlots(config, place).find((f) => !f.kept)!;
+  const next = unclaimed(config, place)[0]!.plot, columns = layout([...things(config, place), nextThing(next, place)]);
+  const cells = new Map(columns.flatMap((c) => c.cells).map((c) => [plotKey(c.plot), c]));
+  const miniatures = towns.map((t) => miniature(cells.get(plotKey(t.plot!))!, t, tasks.get(t.id) ?? []));
   // An imported building can have its fields in a different order.
   const plans = buildings.map((b) => [b.id, b.prefix, b.name, b.label, b.plot!.col, b.plot!.row, b.size, b.style, b.motif, b.hue, b.dice]);
-  const key = JSON.stringify([2, seed, place, town?.landmark, town?.scenery, plans, miniatures, vacant.plot]);
-  const base = last?.key === key ? last.world : landscape(seed, place, town, buildings, towns, miniatures, vacant.plot);
+  const key = JSON.stringify([3, seed, place, town?.landmark, town?.scenery, plans, miniatures, next]);
+  const base = last?.key === key ? last.world : landscape(seed, place, town, buildings, miniatures, columns, cells.get(plotKey(next))!);
   const seats = Map.groupBy(config.desks, (d) => d.building);
   const full = base.buildings.map((b) => {
     const who = new Map(seats.get(b.id)?.map((d) => [d.spot, d.agent]));
@@ -46,49 +45,39 @@ export function generate(config: CampusConfig, place = theMap): World {
   return world;
 }
 
-function landscape(seed: string, place: string, town: TownPlace | undefined, buildings: BuildingPlace[], towns: TownPlace[], miniatures: Town[], vacant: Plot): World {
-  const plots = [...buildings.map((b) => b.plot!), ...towns.map((t) => t.plot!), vacant, middle];
-  const owned = new Set(plots.map(plotKey)), streets = network(plots);
-  const map = new Canvas(frame(streets.map((p) => plotRect(seed, p)), margin));
+function landscape(seed: string, place: string, town: TownPlace | undefined, buildings: BuildingPlace[], miniatures: Town[], columns: Column[], site: Cell): World {
+  const cells = columns.flatMap((c) => c.cells), main = cells.find((c) => samePlot(c.plot, middle))!, { x, y } = main;
+  const side = riverSide(seed), all = frame(cells.map((c) => c.rect), 0), scenery = town?.scenery ?? 'meadow';
+  const map = new Canvas({ x: all.x - (side < 0 ? riverLand : margin), y: all.y - margin, w: all.w + margin + (side ? riverLand : margin), h: all.h + 2 * margin });
   lay(map, seed);
-  for (const p of nearby(streets)) if (wild(seed, p) === 'lake' && !owned.has(plotKey(p))) lake(map, seed, plotRect(seed, p));
-  const ends = new Map<string, number[]>();
-  for (const [a, b] of links(streets)) {
-    const lane = avenue(map, seed, a, b);
-    for (const p of [a, b]) ends.set(plotKey(p), [...(ends.get(plotKey(p)) ?? []), lane]);
+  if (side) for (let j = map.bounds.y; j < map.bounds.y + map.bounds.h; j++) {
+    const [from, to] = riverAt(seed, side, side > 0 ? all.x + all.w : all.x, j);
+    for (let i = from; i <= to; i++) map.set(i, j, Ground.water);
   }
-  for (const p of streets) street(map, seed, p, ends.get(plotKey(p)) ?? []);
-  const main = plotRect(seed, middle), x = main.x + main.w / 2, y = main.y + main.h - 6;
-  const spawn = { x, y: y + 3 }, scenery = town?.scenery ?? 'meadow';
+  const wild = outskirts(map, seed, cells);
+  ways(map, seed, columns, side);
+  const spawn = { x, y: y + 3 };
   const exits = town ? [{ x: x + 4, y: y + 3, w: 3, h: 1 }] : [];
   const landmark = town ? { kind: town.landmark, at: { x: x - 8, y: y + 1, w: 4, h: 4 } } : null;
-  map.fill({ x: x - 9, y: y + 1, w: 18, h: 6 }, (i, j) => map.pave(i, j, Ground.plaza));
+  map.fill({ x: x - wide / 2, y: y + 1, w: wide, h: square }, (i, j) => map.pave(i, j, Ground.plaza));
   if (landmark) map.block(landmark.at);
   for (const t of miniatures) {
     map.block(t.rect);
     map.fill(t.gate, (i, j) => map.set(i, j, Ground.plaza));
-    walk(map, t.plot, t.stand.y);
   }
-  const site = plotRect(seed, vacant), rect = { x: site.x + 6, y: site.y + site.h - 12, w: 10, h: 7 };
-  const sign = { x: rect.x + 5, y: rect.y + rect.h - 1 }, stand = { x: sign.x, y: sign.y + 1 };
+  const rect = { x: site.x - 5, y: site.y - 6, w: 10, h: 7 };
   map.block(rect);
-  walk(map, site, stand.y);
-  const houses = buildings.map((b) => raise(map, seed, b, town?.project ?? '', scenery));
-  for (const p of streets) furniture(map, seed, p);
-  plant(map, seed, owned, scenery);
+  const houses = buildings.map((b) => raise(map, b, cells.find((c) => samePlot(c.plot, b.plot!))!, town?.project ?? ''));
+  for (const b of buildings) verge(map, b, cells.find((c) => samePlot(c.plot, b.plot!))!);
+  furniture(map, seed, columns);
+  plant(map, seed, columns, wild, scenery);
   return {
     revision: '', place, bounds: map.bounds, spawn, ground: map.ground, solid: map.solid, buildings: houses, towns: miniatures,
-    exits, landmark, vacant: { rect, sign, stand }, scenery, props: map.props,
+    exits, landmark, vacant: { rect, sign: { x: site.x, y: site.y }, stand: { x: site.x, y: site.y + 1 } }, scenery, props: map.props,
   };
 }
 
-/** The avenue at the middle of each plot always meets the street in front of it. */
-function walk(map: Canvas, r: Rect, start: number) {
-  map.fill({ x: r.x + r.w / 2 - 1, y: start, w: 3, h: r.y + r.h + 3 - start }, (x, y) => map.pave(x, y));
-}
-
-function miniature(seed: string, t: TownPlace, tasks: BuildingPlace[]): Town {
-  const plot = plotRect(seed, t.plot!), x = plot.x + plot.w / 2, y = plot.y + plot.h - 6;
+function miniature({ x, y, rect: plot }: Cell, t: TownPlace, tasks: BuildingPlace[]): Town {
   const rect = { x: x - 8, y: y - 12, w: 16, h: 13 }, gate = { x: x - 1, y, w: 2, h: 1 };
   const landmarkAt = { x: x - 2, y: y - 9, w: 4, h: 4 };
   const sites = [[-7, -9], [4, -8], [-6, -4], [4, -4], [-3, -12], [1, -12], [-7, -12], [5, -12]] as const;
@@ -169,46 +158,55 @@ class Canvas {
 
 // --- streets --------------------------------------------------------------
 
-/** One step nearer to the middle, always the same one. */
-function inward(p: Plot): Plot {
-  return around(p).filter((n) => apart(n, middle) < apart(p, middle)).sort((a, b) => Math.abs(a.row) - Math.abs(b.row) || Math.abs(a.col) - Math.abs(b.col) || a.col - b.col || a.row - b.row)[0]!;
-}
-/** The plots with a street: those with a building, and those on the way from there to the middle. So every street leads to all others. */
-function network(plots: Plot[]): Plot[] {
-  const all = new Map<string, Plot>([[plotKey(middle), middle]]);
-  for (let p of plots) for (; !all.has(plotKey(p)); p = inward(p)) all.set(plotKey(p), p);
-  return [...all.values()].sort((a, b) => a.col - b.col || a.row - b.row);
-}
-/** Neighbours that both have a street. */
-function links(streets: Plot[]): [Plot, Plot][] {
-  const there = new Set(streets.map(plotKey));
-  return streets.flatMap((p) => around(p).filter((n) => (n.col > p.col || (n.col === p.col && n.row > p.row)) && there.has(plotKey(n))).map((n): [Plot, Plot] => [p, n]));
-}
-/** Before a plot: from the door to the lanes that lead on from there, so that no street ends nowhere. */
-function street(map: Canvas, seed: string, p: Plot, lanes: number[]) {
-  const r = plotRect(seed, p), xs = lanes.map((l) => laneAt(seed, l, r.y + r.h));
-  xs.push(r.x + r.w / 2 - 1);
-  for (let x = Math.min(...xs); x < Math.max(...xs) + 3; x++) for (let i = 0, y = streetAt(seed, p, x); i < 3; i++) map.pave(x, y + i);
-}
-/** In the lane that two neighbours share, from the street of one to that of the other. Says which lane that is. */
-function avenue(map: Canvas, seed: string, a: Plot, b: Plot): number {
-  // Vary the long north-south streets. Avoid the far bank, which may be outside the frame.
-  const side = a.col === riverColumn(seed) ? 1 : hash(seed, 'side', a.col) & 1;
-  const lane = a.col === b.col ? a.col + side : Math.max(a.col, b.col);
-  const ys = [a, b].map((p) => { const r = plotRect(seed, p); return r.y + r.h; }).sort((x, y) => x - y);
-  for (let y = ys[0]!; y < ys[1]! + 4; y++) for (let i = 0, x = laneAt(seed, lane, y); i < 3; i++) map.pave(x + i, y);
-  return lane;
-}
-/** Lamps on alternating sides, a bench now and then. */
-function furniture(map: Canvas, seed: string, p: Plot) {
-  const r = plotRect(seed, p), s = hash(seed, 'lamps', p.col, p.row);
-  for (let x = r.x + 4, n = 0; x < r.x + r.w - 2; x += 9, n++) {
-    const y = streetAt(seed, p, x) + (n & 1 ? 3 : -1);
-    if (map.is(x, y + (n & 1 ? -1 : 1)) !== Ground.path) continue;
-    if (mix(s, n) % 5 === 0) map.put('bench', x, y, mix(s, n, 1) % 4);
-    else map.put('lamp', x, y, 0);
+/**
+ * Before each door there is a street, from one lane next to the column to the other. The lane between two columns reaches from the
+ * highest street of both to the lowest. So every street leads to all others, and none ends nowhere.
+ */
+function ways(map: Canvas, seed: string, columns: Column[], river: number) {
+  const main = { plot: middle, y: 0 }, lanes = columns.slice(1);
+  // With a single column, its lane is on the right.
+  const lone = { col: 1, x: columns[0]!.x + wide + gap };
+  if (!lanes.length) lanes.push({ ...lone, cells: [] });
+  for (const c of lanes) {
+    const i = columns.indexOf(c), doors = [...(columns[i < 0 ? 0 : i - 1]!.cells), ...c.cells], ends = doors.map((d) => streetAt(seed, d, c.x - wide / 2 - gap));
+    for (let y = Math.min(...ends); y < Math.max(...ends) + 3; y++) for (let i = 0, x = laneAt(seed, c, y); i < 3; i++) map.pave(x + i, y);
   }
-  for (const col of [p.col, p.col + 1]) { const x = laneAt(seed, col, r.y + r.h - 1) - 1; if (map.is(x + 1, r.y + r.h - 1) === Ground.path) map.put('signpost', x, r.y + r.h - 1, s % 4); }
+  columns.forEach((c, i) => {
+    const left = i ? c : null, right = columns[i + 1] ?? (columns.length === 1 ? lone : null);
+    for (const d of c.cells) {
+      const from = left ? laneAt(seed, left, d.y + 1) : d.x - 1, to = right ? laneAt(seed, right, d.y + 1) + 3 : d.x + 2;
+      for (let x = from; x < to; x++) for (let j = 0, y = streetAt(seed, d, x); j < 3; j++) map.pave(x, y + j);
+      map.fill({ x: d.x - 1, y: d.y + 1, w: 3, h: streetAt(seed, d, d.x) - d.y }, (x, y) => map.pave(x, y));
+    }
+  });
+  if (!river) return;
+  // The street nearest to the main one goes on over a bridge, to a place with a view.
+  const c = columns.at(river > 0 ? -1 : 0)!, d = c.cells.toSorted((a, b) => Math.abs(a.y - main.y - 4) - Math.abs(b.y - main.y - 4))[0]!, end = d.x + river * (wide / 2 + 14);
+  for (let x = Math.min(d.x, end); x <= Math.max(d.x, end); x++) for (let j = 0, y = streetAt(seed, d, x); j < 3; j++) map.pave(x, y + j);
+  const y = streetAt(seed, d, end), x = end + (river > 0 ? -2 : 1);
+  map.put('bench', x, y - 1, hash(seed, 'view') % 4);
+  for (const i of [-1, 2]) map.put('flowers', x + i, y - 1, 0);
+}
+/** Lamps and now and then a bench along the streets, and a signpost where a street meets a lane. */
+function furniture(map: Canvas, seed: string, columns: Column[]) {
+  columns.forEach((c, i) => {
+    for (const d of c.cells) {
+      const s = hash(seed, 'lamps', d.plot.col, d.plot.row);
+      if (i) { const x = laneAt(seed, c, d.y); for (const at of [x + 3, x - 1]) if (map.is(x + 1, d.y) === Ground.path && map.put('signpost', at, d.y, s % 4)) break; }
+      if (samePlot(d.plot, middle)) continue;
+      for (let x = d.x - wide / 2 + 1 + (s % 3), n = 0; x < d.x + wide / 2; x += 5, n++) {
+        const y = streetAt(seed, d, x), at = y > d.y + 1 ? y - 1 : y + 3;
+        if (map.is(x, y) !== Ground.path) continue;
+        if (mix(s, n) % 4 === 0) map.put('bench', x, at, mix(s, n, 1) % 4);
+        else if (n & 1) map.put('lamp', x, at, 0);
+      }
+    }
+  });
+}
+/** Along the front of a building, on either side of its door: what grows there is the same all along. */
+function verge(map: Canvas, b: BuildingPlace, { x, y }: Cell) {
+  const d = dice(mix(b.dice, 6)), kind = d.pick(['flowers', 'flowers', 'hedge', 'bush', null] as const);
+  if (kind) for (let i = 2; i < wide / 2; i++) for (const at of [x - i - 1, x + i]) if (d.chance(kind === 'bush' ? 0.4 : 0.85)) map.put(kind, at, y + 1, b.hue % 4);
 }
 
 // --- land -----------------------------------------------------------------
@@ -222,64 +220,64 @@ function lay(map: Canvas, seed: string) {
     if (gy !== last) for (let i = 0; i < cols; i++) row[i] = noise(s, (gx + i) * size, gy * size, 22);
     last = gy;
     for (let x = x0; x < x0 + w; x++) if (row[Math.floor(x / size) - gx]! + (mix2(s, x, y) & 15) / 130 > 0.68) map.ground[map.at(x, y)] = Ground.meadow;
-    const [from, to] = riverAt(seed, y);
-    for (let x = from; x <= to; x++) map.set(x, y, Ground.water);
   }
 }
-/** All plots that are in view of a street. */
-function nearby(streets: Plot[]): Plot[] {
-  const all = new Map(streets.flatMap((p) => [p, ...around(p)]).map((p) => [plotKey(p), p]));
-  return [...all.values()].sort((a, b) => a.col - b.col || a.row - b.row);
+interface Wild { kind: 'lake' | 'orchard' | 'stones' | 'rocks'; rect: Rect }
+/**
+ * Lakes, orchards and rings of stones to steer by, around what is built. They have their places on the land and stay there until a
+ * building needs it.
+ */
+function outskirts(map: Canvas, seed: string, cells: Cell[]): Wild[] {
+  const { bounds: b } = map, across = 26, down = 20, all: Wild[] = [], s = hash(seed, 'nature'), built = cells.map((c) => grown(c.rect, 2));
+  for (let j = Math.floor(b.y / down); j * down < b.y + b.h; j++) for (let i = Math.floor(b.x / across); i * across < b.x + b.w; i++) {
+    const n = mix(s, i, j), rect = { x: i * across + (n % 6), y: j * down + ((n >>> 4) % 5), w: 20, h: 15 }, kind = (['lake', 'lake', 'orchard', 'stones', 'rocks'] as const)[(n >>> 8) % 5]!;
+    if (rect.x < b.x || rect.y < b.y || rect.x + rect.w > b.x + b.w || rect.y + rect.h > b.y + b.h || built.some((r) => meet(r, rect))) continue;
+    let wet = false;
+    map.fill(grown(rect, 1), (x, y) => { wet ||= map.is(x, y) === Ground.water; });
+    if (wet) continue;
+    if (kind === 'lake') lake(map, seed, rect);
+    all.push({ kind, rect });
+  }
+  return all;
 }
+const meet = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 function lake(map: Canvas, seed: string, r: Rect) {
-  const s = hash(seed, 'lake', r.x, r.y), cx = r.x + r.w / 2, cy = r.y + r.h / 2 - 1, isle = s % 3 === 0;
-  map.fill(grown(r, -3), (x, y) => {
-    const far = Math.hypot((x - cx) / (r.w / 2 - 6), (y - cy) / (r.h / 2 - 6)) + (noise(s, x, y, 7) - 0.5) * 0.7;
-    if (far < 0.95 && !(isle && Math.hypot(x - cx - 5, (y - cy) * 1.3) < 5)) map.set(x, y, Ground.water);
+  const s = hash(seed, 'lake', r.x, r.y), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  map.fill(r, (x, y) => {
+    const far = Math.hypot((x - cx) / (r.w / 2 - 1), (y - cy) / (r.h / 2 - 1)) + (noise(s, x, y, 7) - 0.5) * 0.7;
+    if (far < 0.85) map.set(x, y, Ground.water);
   });
 }
 
 const treesOf: PropKind[][] = [['oak', 'birch', 'oak'], ['pine', 'pine', 'birch'], ['birch', 'cherry', 'cherry'], ['maple', 'oak', 'maple'], ['oak', 'willow', 'oak'], ['pine', 'maple', 'birch']];
 const lowOf: PropKind[][] = [['flowers', 'bush'], ['mushrooms', 'stump', 'rock'], ['flowers', 'flowers', 'bush'], ['mushrooms', 'log', 'bush'], ['bush', 'flowers', 'rock'], ['rock', 'boulder', 'stump']];
 
-/** Trees and smaller things, wherever there is still room: dense where nobody has built, in gardens only a few. */
-function plant(map: Canvas, seed: string, owned: ReadonlySet<string>, scenery: string) {
-  const { x: x0, y: y0, w, h } = map.bounds, s = hash(seed, 'trees'), step = 3;
-  interface Kind { trees: PropKind[]; low: PropKind[]; dense: number; wild: ReturnType<typeof wild>; rect: Rect }
-  const known = new Map<number, Kind>();
-  const kindAt = (col: number, y: number): Kind => {
-    const p = { col, row: rowAt(col, y) }, key = p.col * 4096 + p.row;
-    let k = known.get(key);
-    if (!k) {
-      const d = district(seed, p), own = owned.has(plotKey(p)), kind = own ? null : wild(seed, p);
-      k = { trees: kind === 'orchard' ? ['apple'] : kind === 'lake' ? ['willow', ...treesOf[d]!] : flora(scenery, d), low: kind === 'rocks' ? ['rock', 'boulder', 'bush'] : lowOf[d]!, dense: own ? 0.23 : kind === 'rocks' ? 0.12 : kind === 'forest' ? 0.8 : kind === 'stones' ? 0.16 : kind === 'lake' ? 0.3 : 0.55, wild: kind, rect: plotRect(seed, p) };
-      known.set(key, k);
-    }
-    return k;
-  };
-  const left = Math.ceil(x0 / step) * step, cols = Array.from({ length: Math.ceil(w / step) + 1 }, (_, i) => plotAt(seed, left + i * step, y0).col);
-  for (let y = Math.ceil(y0 / step) * step; y < y0 + h - 2; y += step) for (let x = left; x < x0 + w - 2; x += step) {
+/** Trees and smaller things, wherever there is still room: dense where nobody has built, and only a few between buildings. */
+function plant(map: Canvas, seed: string, columns: Column[], wild: Wild[], scenery: string) {
+  const { x: x0, y: y0, w, h } = map.bounds, s = hash(seed, 'trees'), step = 3, first = columns[0]!;
+  // From the first building of a column to its last, with a little around it.
+  const ends = columns.map((c) => [c.cells[0]!.rect.y - 3, c.cells.at(-1)!.rect.y + c.cells.at(-1)!.rect.h + 1] as const);
+  for (let y = Math.ceil(y0 / step) * step; y < y0 + h - 2; y += step) for (let x = Math.ceil(x0 / step) * step; x < x0 + w - 2; x += step) {
     if (map.taken[map.at(x, y)]) {
       if (map.is(x, y) === Ground.water) water(map, s, x, y);
       continue;
     }
-    const roll = mix2(s, x, y), k = kindAt(cols[(x - left) / step]!, y), here = inside(k.rect, x, y);
+    const roll = mix2(s, x, y), place = wild.find((r) => inside(r.rect, x, y));
     // In an orchard they stand in rows, and a ring of stones has nothing in the middle.
-    if (here && k.wild === 'orchard') {
+    if (place?.kind === 'orchard') {
       if (x % 6 === 0 && y % 6 === 0) map.put('apple', x, y, roll % 4);
       continue;
     }
-    if (here && k.wild === 'stones') {
-      const far = Math.hypot(x - k.rect.x - k.rect.w / 2, (y - k.rect.y - k.rect.h / 2) * 1.2);
-      if (far < 14) {
-        if (far > 9 && far < 13) map.put('menhir', x, y, roll % 4);
-        continue;
-      }
+    if (place?.kind === 'stones') {
+      const { rect: r } = place, far = Math.hypot(x - r.x - r.w / 2, (y - r.y - r.h / 2) * 1.35);
+      if (far > 6 && far < 10) map.put('menhir', x, y, roll % 4);
+      if (far < 11) continue;
     }
-    // Between plots the way stays open.
-    const dense = here ? k.dense : Math.min(k.dense, 0.28), clearing = k.dense > 0.3 ? noise(s, x, y, 17) : 0.5, p = (roll >>> 8) / 2 ** 24;
-    if (p < dense * (0.4 + 1.2 * clearing)) map.put(k.trees[roll % k.trees.length]!, x + (roll & 1), y + ((roll >> 1) & 1), (roll >>> 2) % 4);
-    else if (p > 0.9) map.put(k.low[roll % k.low.length]!, x + (roll & 1), y + ((roll >> 1) & 1), (roll >>> 2) % 4);
+    const col = Math.floor((x - first.x + wide / 2 + gap / 2) / (wide + gap)), end = ends[col], town = !!end && y >= end[0] && y < end[1], d = district(seed, x, y);
+    const trees = place?.kind === 'lake' ? ['willow' as const, ...treesOf[d]!] : flora(scenery, d), low = place?.kind === 'rocks' ? (['rock', 'boulder', 'bush'] as const) : lowOf[d]!;
+    const dense = town ? 0.15 : place?.kind === 'rocks' ? 0.1 : place?.kind === 'lake' ? 0.3 : 0.5, clearing = dense > 0.3 ? noise(s, x, y, 17) : 0.5, p = (roll >>> 8) / 2 ** 24;
+    if (p < dense * (0.4 + 1.2 * clearing)) map.put(trees[roll % trees.length]!, x + (roll & 1), y + ((roll >> 1) & 1), (roll >>> 2) % 4);
+    else if (p > (place?.kind === 'rocks' ? 0.6 : 0.88)) map.put(low[roll % low.length]!, x + (roll & 1), y + ((roll >> 1) & 1), (roll >>> 2) % 4);
   }
 }
 function water(map: Canvas, s: number, x: number, y: number) {
@@ -303,21 +301,18 @@ const spots = [
   ...desksInRow(3), ...desksInRow(4), ...desksInRow(5),
 ];
 
-function raise(map: Canvas, seed: string, b: BuildingPlace, project: string, scenery: string): Building {
-  const plot = plotRect(seed, b.plot!), x = plot.x + plot.w / 2, y = plot.y + plot.h - 6;
-  const doors = [{ x: x - 1, y }, { x, y }], width = (b.size ? 18 : 10) + (b.dice % 3) * 2;
-  const h = [7, 11, 15, 23][b.size]!, rect = { x: x - width / 2, y: y - h + 1, w: width, h };
+function raise(map: Canvas, b: BuildingPlace, { x, y, rect: plot }: Cell, project: string): Building {
+  const doors = [{ x: x - 1, y }, { x, y }], h = heights[b.size]!, rect = { x: x - wide / 2, y: y - h + 1, w: wide, h };
   // A raised centre gable or a stepped wing on one side. All setbacks are outside the desk aisles.
   const inset = (b.dice >> 2) & 3, left = inset & 1 ? 2 : 0, right = inset & 2 ? 2 : 0;
   const roofs = inset ? [
     { ...rect, y: rect.y + 1, h: h - 1 },
-    { x: rect.x + left, y: rect.y, w: width - left - right, h: 3 },
+    { x: rect.x + left, y: rect.y, w: wide - left - right, h: 3 },
   ] : [rect];
   const floors = roofs.map((r) => grown(r, -1));
   for (const r of roofs) map.fill(r, (i, j) => map.set(i, j, Ground.wall));
   for (const f of floors) map.fill(f, (i, j) => map.set(i, j, Ground.floor));
   for (const p of doors) map.set(p.x, p.y, Ground.door);
-  walk(map, plot, y + 1);
   const desks = spots.slice(0, sizes[b.size]).map(({ x: dx, y: dy }, i): Desk => {
     const at = { x: x + dx, y: y + dy }, seat = { x: at.x + Number(dx < 0), y: at.y + 1 };
     map.block({ ...at, w: 2, h: 1 });
@@ -330,31 +325,14 @@ function raise(map: Canvas, seed: string, b: BuildingPlace, project: string, sce
     const kind = d.pick(theme.wall);
     i += map.put(kind, i, back.y, d.below(4), Ground.floor) ? look(kind).w + Number(d.chance(0.25)) : 1;
   }
-  for (const i of [rect.x + 1, rect.x + rect.w - 3]) map.put(d.pick(theme.floor), i, y - 2, d.below(4), Ground.floor);
+  // In the corners by the door. From the third size on people sit beside them, and only what is narrow leaves them their way. The two smaller ones have space there for more.
+  for (const [i, j, slim] of b.size < 2 ? [[1, 2, 0], [wide - 3, 2, 0], [1, 4, 0], [wide - 3, 4, 0]] as const : [[1, 1, 1], [wide - 2, 1, 1]] as const) {
+    const kinds = theme.floor.filter((k) => !slim || look(k).w === 1), kind = d.pick(kinds.length ? kinds : ['plant' as const]);
+    map.put(kind, rect.x + i + (i > 1 && !slim && look(kind).w === 1 ? 1 : 0), y - j, d.below(4), Ground.floor);
+  }
   map.put('rug', x - 2, y - 2, b.hue, Ground.floor);
-  garden(map, b, plot, flora(scenery, district(seed, b.plot!)));
   return {
     id: b.id, kind: b.prefix ? 'task' : b.town === theMap ? 'castle' : 'hall', project, prefix: b.prefix, name: b.label ?? b.name,
     rect, plot, size: b.size, roofs, floors, doors, desks, hue: b.hue, style: b.style, motif: b.motif, sign: { x, y },
   };
-}
-
-/** The land behind a hut is its garden until the hut grows into it. */
-function garden(map: Canvas, b: BuildingPlace, plot: Rect, trees: PropKind[]) {
-  const d = dice(mix(b.dice, 6)), theme = d.pick(['flowers', 'beds', 'pond', 'picnic', 'sculpture', 'hedge'] as const);
-  for (let n = 0; n < 7; n++) {
-    const x = d.from(plot.x + 1, plot.x + plot.w - 7), y = d.from(plot.y + 2, plot.y + plot.h - 9);
-    if (theme === 'flowers' || theme === 'beds') {
-      const step = look(theme).w;
-      for (let i = 0; i < 6; i++) map.put(theme, x + step * (i % 3), y + 2 * (i >> 1), b.hue % 4);
-    } else if (theme === 'hedge') {
-      for (let i = 0; i < 5; i++) map.put('hedge', x + i, y, 1);
-      map.put('well', x + 1, y + 1, 0);
-    } else if (map.put(theme, x, y, d.below(4))) {
-      for (const i of [-1, look(theme).w]) map.put('flowers', x + i, y, b.hue % 4);
-    }
-  }
-  const kind = d.pick(trees), gap = d.from(3, 5);
-  for (let i = 0; i < plot.h - 4; i += gap) for (const x of [plot.x, plot.x + plot.w - 2]) if (d.chance(0.8)) map.put(kind, x, plot.y + i, d.below(4));
-  if (d.chance(0.5)) for (let i = 1; i < plot.w - 1; i++) map.put('hedge', plot.x + i, plot.y + plot.h - 1, b.hue % 4);
 }

@@ -58,6 +58,10 @@ export class Camera {
   }
   /** How far it is further out than it should be. */
   private over(): Point { const to = this.hold(this); return { x: this.x - to.x, y: this.y - to.y }; }
+  /** What it looks at has moved by so much, and it goes along at once. */
+  shift(dx: number, dy: number) {
+    for (const p of [this, this.free, this.rested, this.pin]) if (p) { p.x += dx; p.y += dy; }
+  }
   /** Stays where it is from now on. */
   stay() { this.free = { x: this.x, y: this.y }; }
   /** Goes to the character, and along with it. */

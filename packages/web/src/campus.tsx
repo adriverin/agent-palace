@@ -43,11 +43,11 @@ const rare = 20_000;
 const patience = 4000;
 const insets = (covered: boolean) => ({ top: 56, bottom: 128, left: covered ? column : 0, right: 0 });
 
-/** Where the user was last time, if that was in this world and one can still stand there. */
-function saved({ place, bounds: b, solid }: World): Viewpoint | undefined {
+/** Where the user was last time, if that was in this world. The engine finds the place again, also if something there has moved since. */
+function saved({ place }: World): Viewpoint | undefined {
   try {
-    const v: Viewpoint = JSON.parse(localStorage.getItem(position) ?? ''), x = Math.floor(v.at.x) - b.x, y = Math.floor(v.at.y) - b.y;
-    if (v.place === place && v.zoom > 0 && (!v.camera || Number.isFinite(v.camera.x + v.camera.y)) && x >= 0 && y >= 0 && x < b.w && y < b.h && !solid[y * b.w + x]) return v;
+    const v: Viewpoint = JSON.parse(localStorage.getItem(position) ?? '');
+    if (v.place === place && v.zoom > 0 && Number.isFinite(v.at.x + v.at.y) && (!v.camera || Number.isFinite(v.camera.x + v.camera.y))) return v;
   } catch { /* the first time */ }
 }
 

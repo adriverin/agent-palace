@@ -63,11 +63,13 @@ function sign(g: CanvasRenderingContext2D, mood: Mood, x: number, y: number, r: 
   else if (mood === 'work') { for (const k of [-1, 0, 1]) { g.beginPath(); g.arc(x + k * r * 0.48, y, r * 0.19, 0, 7); g.fill(); } }
   else if (mood === 'good') { g.moveTo(x - r * 0.42, y + r * 0.02); g.lineTo(x - r * 0.1, y + r * 0.36); g.lineTo(x + r * 0.46, y - r * 0.34); g.stroke(); }
   else if (mood === 'fail') { g.moveTo(x - r * 0.38, y - r * 0.38); g.lineTo(x + r * 0.38, y + r * 0.38); g.moveTo(x + r * 0.38, y - r * 0.38); g.lineTo(x - r * 0.38, y + r * 0.38); g.stroke(); }
-  // One that hangs on another, sand that runs, and what can be started: as in icons.tsx.
+  // As in icons.tsx: one that hangs on another, sand that runs, and what can be started.
   else if (mood === 'waits') { g.lineWidth = Math.max(1, r * 0.18); g.moveTo(x - r * 0.3, y); g.lineTo(x + r * 0.3, y); g.stroke(); g.beginPath(); g.arc(x - r * 0.42, y, r * 0.2, 0, 7); g.arc(x + r * 0.42, y, r * 0.26, 0, 7); g.fill(); }
   else if (mood === 'limit') { g.moveTo(x - r * 0.42, y - r * 0.5); g.lineTo(x + r * 0.42, y - r * 0.5); g.lineTo(x - r * 0.42, y + r * 0.5); g.lineTo(x + r * 0.42, y + r * 0.5); g.closePath(); g.fill(); }
   else if (mood === 'planned') { g.moveTo(x - r * 0.24, y - r * 0.4); g.lineTo(x + r * 0.42, y); g.lineTo(x - r * 0.24, y + r * 0.4); g.closePath(); g.fill(); }
-  else if (mood === 'idle') { g.moveTo(x - r * 0.36, y); g.lineTo(x + r * 0.36, y); g.stroke(); }
+  else if (mood === 'idle') { for (const k of [-1, 1]) { g.moveTo(x + k * r * 0.26, y - r * 0.36); g.lineTo(x + k * r * 0.26, y + r * 0.36); } g.stroke(); }
+  // A plug that is out.
+  else if (mood === 'off') { g.lineWidth = Math.max(1, r * 0.2); for (const k of [-1, 1]) { g.moveTo(x + k * r * 0.7, y); g.lineTo(x + k * r * 0.24, y); g.moveTo(x + k * r * 0.24, y - r * 0.36); g.lineTo(x + k * r * 0.24, y + r * 0.36); } g.stroke(); }
 }
 function body(g: CanvasRenderingContext2D, w: number, h: number, tone: Tone, d: 0 | 1, strong = false, dashed = false) {
   g.beginPath();

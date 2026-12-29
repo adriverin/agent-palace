@@ -3,7 +3,7 @@ import test from 'node:test';
 import { allocate, became, deskId, emptyConfig, wellFormed } from '../src/world/allocate.ts';
 import { edit } from '../src/world/edit.ts';
 import { sizes, type CampusConfig, type Entities } from '../src/world/config.ts';
-import { apart, freePlots, samePlot } from '../src/world/land.ts';
+import { apart, freePlots, samePlot, unclaimed } from '../src/world/land.ts';
 import { buildingId, castle, townHallId, townId } from '../src/world/types.ts';
 import { generate } from '../src/world/generate.ts';
 import { settle } from '../src/world/settle.ts';
@@ -87,7 +87,7 @@ test('closing and returning, on both levels, reserves only the last twelve plots
     for (let i = 0; i < 15; i++) { (map ? e.projects : e.tasks).shift(); c = allocate(c, e); }
     assert.equal(places(c).length, 16);
     assert.equal(places(c).filter((p) => !p.plot).length, 3);
-    const free = freePlots(c, scope), old = free.filter((p) => p.kept);
+    const free = unclaimed(c, scope), old = free.filter((p) => p.kept);
     assert.equal(old.length, 12);
     assert.ok(!free[0]!.kept);
     const moved = edit(c, [{ type: 'move', id: places(c).find((p) => !p.closed)!.id, plot: old[0]!.plot }]);

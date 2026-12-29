@@ -67,7 +67,7 @@ We chose plain WebGL2. The small graphics program in `gl.ts` keeps pixel edges s
 
 **No building has a roof**, on any level and also not in a town that one looks at from afar. One always sees the floor, the desks and who sits there. Only the cottages on the map have roofs, because they stand for a town and nobody sits in them. What tells buildings apart from above is the colour on top of their walls (`wallColour`, the hue mixed with that of the style), the outer wall of that style on the side of the street, the awning over the door and the floor. The castle has battlements and its four towers around the open hall. The label layout uses the pieces in `Building.roofs`, which is the outline of a building, to keep them in sight.
 
-**Words** are written once at the resolution of the display and then moved like everything else, so they are as sharp as on the rest of the page. The layout in `labels.ts` minimises a cost. Whatever should stay in sight has a weight. Each card has a list of possible places. The most urgent card chooses first and takes the place where it obscures the least.
+**Words** are written once at the resolution of the display and then moved like everything else, so they are as sharp as on the rest of the page. The layout in `labels.ts` minimises a cost. Whatever should stay in sight has a weight. Each card has a list of possible places. The most urgent card chooses first and takes the place where it obscures the least. From a zoom of 0.93, where agents have cards of their own, only the buildings in view and up to 480 screen pixels around it are laid out. Each card is only compared with what is near it.
 
 - What weighs most is the sign of somebody who waits for you, then that person, then the others and their desks. From afar it is the buildings and the landmarks, because one remembers a place by them, and the pin of the character.
 - A card that would cover too much becomes smaller, or is left out. Those who wait for you choose first, so they are the last to be left out.
@@ -77,6 +77,19 @@ We chose plain WebGL2. The small graphics program in `gl.ts` keeps pixel edges s
 The places depend on the zoom but not on the camera, so that nothing jumps while you walk. `stats().cards` says where each card is. The checks use that.
 
 **Paths** use a search called A*. Each step considers the distance already walked and a lower bound for the rest. We estimate the remaining cost from straight and diagonal steps at the cheapest tile price. Looking first at the smallest sum finds the cheapest route without exploring the entire world. A path costs a little less per step than grass, so the character favours roads when the detour is short.
+
+## Where buildings stand
+
+`world/land.ts` turns the stored plots into tiles. A plot says only in which column a place is, and what it is above and below of. What is free, closed or hidden takes up no land, so buildings stand as close together as they can at any size:
+
+- All buildings and towns are 16 tiles wide, and all columns are 4 tiles apart. So nothing ever moves to the side when something grows.
+- In a column there are 4 tiles between a building and the one below it: a street of three tiles that bends by one. This is also the space for the sign of the lower one, at the zoom of the overview. Below the square before the hall it is a little more.
+- Each column has two stacks. One grows upwards from the main street, the other downwards. Every other column is shifted, so that the streets do not run straight through.
+- Rivers, lakes, orchards and rings of stones lie around the town and not between buildings. A lake has its place on the land and stays until a building needs that.
+
+**What moves.** The middle never does, and all places keep their order and neighbours for good. When a building grows, shrinks, closes or opens, only those further out in its own stack make room or close up. A new building comes at the outside of a stack. The engine keeps the character and the picture with whatever stands nearest to each (`anchorOf` in `reach.ts`), so that what one looks at stays where it is, and what makes room is somewhere else. A saved `Viewpoint` remembers that too.
+
+Campuses from before this layout have the same plots, so they open closer together with the same neighbours, and nothing in the database changes.
 
 ## When the picture moves
 
@@ -100,7 +113,7 @@ Searching for a town with `goTo` stops in front of its gate. A click goes in. A 
 
 The page supplies `setWorld(world, { scene, at })`. The engine installs both inputs together, then resolves an optional destination in the new world. Otherwise it uses the standing position outside the town just left or the new world's spawn. The first picture of the destination brightens over about 140 ms. No timer is needed to switch worlds. Checking for crossings on movement keeps an arrival from sending the character straight back.
 
-A change in the same place preserves the camera and a walk that is still possible. New walls get a brief sparkle when a building grows. A character inside a shrinking or removed building returns to the tile before its door. When the generator crops the old doorway out of the world or replaces it with trees, the engine spreads out from the spawn tile through all walkable neighbours and chooses the reachable position closest to the door. Reduced motion skips these effects, idle movement and travel fades.
+A change in the same place preserves the picture and a walk that is still possible, also when places have moved. New walls get a brief sparkle when a building grows. A character inside a shrinking or removed building returns to the tile before its door. When the generator crops the old doorway out of the world or replaces it with trees, the engine spreads out from the spawn tile through all walkable neighbours and chooses the reachable position closest to the door. Reduced motion skips these effects, idle movement and travel fades.
 
 A finished or failed agent can be far away. The page should include `town: townId(project)` in that signal. The map has only the castle's desks and an agent key alone carries no project. If the town is omitted and the agent has a current issue, the engine can also locate it in the list of issues. The engine ignores a signal outside the view.
 
@@ -119,19 +132,19 @@ Below 1.15 the place determines which overview is shown. Zooming on the castle w
 
 ### What an agent does, on every level
 
-Each mood has a colour, an outline and a mark of its own, so that nobody has to go by the colour alone.
+Each mood has a colour, an outline and a mark of its own, so that nobody has to go by the colour alone. Colours and marks are those of the dashboard (`standing.css` and `icons.tsx`). The figures and cards here draw them again, so change both.
 
 | Mood | Sign | At the desk |
 |---|---|---|
 | `need` | orange, a point or a triangle with **!**, **?** or a start arrow | waves, orange screen, the sign moves and glows |
 | `fail` | red square with a cross | slumped, smoke, red screen |
 | `work` | blue circle with moving dots | types or reads, lit screen |
-| `waits` | teal diamond with an hourglass | thinks, hourglass on the screen |
-| `limit` | violet octagon with a pause | slumped, pause on the screen |
+| `waits` | light blue diamond with two linked dots | thinks, two linked dots on the screen |
+| `limit` | magenta octagon with an hourglass | slumped, hourglass on the screen |
 | `good` | green circle with a tick | sits, tick on a green screen |
-| `idle` | small grey dash | sits before a dark prompt |
-| `off` | small grey question mark | grey and asleep, screen off |
-| `planned` | pale clock with a dashed ring | pale and half see-through, screen off, a card on the desk |
+| `idle` | small and grey, with a pause | sits before a dark prompt |
+| `off` | small and grey, with a plug that is out | grey and asleep, screen off |
+| `planned` | pale, with a dashed ring and a start arrow | pale and half see-through, screen off, a card on the desk |
 
 - From 1.15 the figures and screens show it, and a sign stands above whoever is not simply at work. Cards say it in words.
 - Between 0.5 and 1.15 everybody has a sign. Who calls the user has it above the head, and larger. The others have it on the free half of the desk, where it covers neither them nor their screen.
@@ -145,21 +158,23 @@ Camera or character movement requests each screen refresh. A celebration, letter
 
 ## Measured
 
-On 28 December 2026, `scripts/campus-bench.ts` ran in a separate Chrome on this Mac, with a 1440 × 900 viewport and two physical pixels per CSS pixel on each axis. The script checked the load before timing it. The town has 500 seated agents in 40 tasks. The map has 60 towns and the castle. The other 59 towns have their own workers.
+On 29 December 2026, `scripts/campus-bench.ts` ran in a separate Chrome on this Mac, with a 1440 × 900 viewport and two physical pixels per CSS pixel on each axis. The script checked the load before timing it. The town has 500 seated agents in 40 tasks. The map has 60 towns and the castle. The other 59 towns have their own workers.
 
 | Measurement | Run 1 | Run 2 | Target |
 |---|---|---|---|
-| Engine and generator, minified | 151 kB | 151 kB | Part of the full download |
-| Full `campus.js` before compression | 205,341 bytes | 205,341 bytes | < 700,000 bytes |
-| Town ready, median / slowest of five | 131 / 165 ms | 131 / 165 ms | < 500 ms |
-| Map ready | 156 ms | 155 ms | < 500 ms |
-| Walking at desk, building, town and map levels | 60 fps throughout, 0 late | 60 fps throughout, 0 late | 60 fps |
-| Engine time per frame in the same order | 0.7 / 0.6 / 0.9 / 0.8 ms | 1.3 / 0.5 / 0.8 / 0.9 ms | < 8 ms |
-| Town to map, five changes | 46–60 ms | 30–62 ms | < 150 ms |
-| Map to town, five changes | 64–95 ms | 79–98 ms | < 150 ms |
-| JavaScript memory after 50 switches | 26.7 → 27.1 MB | 26.7 → 27.1 MB | Increase < 1.5 MB |
-| Graphics process memory after 50 switches | 117 → 117 MB | 115 → 116 MB | Increase < 10 MB |
+| Engine and generator, minified | 153 kB | 153 kB | Part of the full download |
+| Full `campus.js` before compression | 227,983 bytes | 227,983 bytes | < 700,000 bytes |
+| Town ready, median / slowest of five | 82 / 127 ms | 83 / 123 ms | < 500 ms |
+| Map ready | 118 ms | 123 ms | < 500 ms |
+| Walking at desk, building, town and map levels | 60 fps throughout, 1 late at a desk | 60 fps throughout, 0 late | 60 fps |
+| Engine time per frame in the same order | 1.8 / 1.8 / 1.8 / 1.2 ms | 1.3 / 1.7 / 1.9 / 1.0 ms | < 8 ms |
+| Town to map, five changes | 29–62 ms | 29–62 ms | < 150 ms |
+| Map to town, five changes | 32–65 ms | 48–67 ms | < 150 ms |
+| JavaScript memory after 50 switches | 20.3 → 20.9 MB | 20.3 → 20.9 MB | Increase < 1.5 MB |
+| Graphics process memory after 50 switches | 137 → 138 MB | 113 → 113 MB | Increase < 10 MB |
 | Canvases left | 1 | 1 | 1 |
+
+On the same day the version before the roofs went and the streets became narrow gave 60 fps, 1.5 / 1.2 / 0.9 / 0.9 ms per frame, 124 ms until a town was ready and 96–115 ms from the map to a town. So opening and travelling are faster now, and a frame of a whole town with 500 agents takes about 1 ms more, because everybody in it is drawn.
 
 Readiness starts at engine creation with the world prepared and ends at the first screen refresh callback after creation. For travel, both worlds are prepared in advance. The clock starts at `setWorld` and stops after two screen refresh callbacks, allowing Chrome a refresh to present the new picture. The fade can still be in progress.
 
@@ -173,15 +188,15 @@ Values are percentages of one core. Each entry gives the median and range of thr
 
 | Character standing still | Run 1 | Run 2 | Target |
 |---|---|---|---|
-| Agents working, desk | 1.1 (1.0–1.3) | 1.2 (0.9–1.4) | < 3 |
-| Agents working, building | 1.9 (0.9–2.9) | 1.3 (1.3–1.3) | < 3 |
-| Agents working, town | 0.6 (0.5–0.6) | 0.6 (0.6–1.1) | < 3 |
-| Agents working, map | 0.7 (0.6–0.8) | 0.8 (0.5–1.0) | < 3 |
-| Someone in the building finishes every second | 4.0 (3.5–4.9) | 3.2 (3.0–4.0) | < 10 |
-| Everyone resting, building | 0.1 (0.1–0.1) | 0.1 (0.1–0.2) | Asleep and < 0.5 |
-| Everyone resting, map | 0.2 (0.0–0.2) | 0.1 (0.1–0.2) | Asleep and < 0.5 |
+| Agents working, desk | 1.6 (1.1–2.3) | 0.9 (0.9–1.1) | < 3 |
+| Agents working, building | 1.9 (1.6–2.2) | 2.3 (2.2–3.2) | < 3 |
+| Agents working, town | 2.4 (2.3–2.8) | 1.1 (0.8–1.1) | < 3 |
+| Agents working, map | 1.7 (0.8–2.0) | 0.5 (0.4–0.7) | < 3 |
+| Someone in the building finishes every second | 7.8 (6.8–14.8) | 3.5 (3.2–6.6) | < 10 |
+| Everyone resting, building | 0.3 (0.1–0.3) | 0.1 (0.1–0.1) | Asleep and < 0.5 |
+| Everyone resting, map | 0.4 (0.0–0.4) | 0.1 (0.0–0.2) | Asleep and < 0.5 |
 
-Both runs passed all targets. The highest short reading with agents at work was 2.9% in the building. Its median fell from 1.9% to 1.3% on repeating the entire benchmark. For comparison, an empty page used 0.2% in both runs. The resting engine had stopped scheduling frames in both views.
+Both runs passed all targets. An empty page used 1.3% in the first run and 0.5% in the second, so other programs disturbed the first one more. The version before, measured on the same day, used 2.4% at a desk, 2.3% in a building, 1.1% in a town and 1.7% on the map. The resting engine had stopped scheduling frames in both views.
 
 ## Files
 

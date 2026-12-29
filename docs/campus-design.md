@@ -12,7 +12,7 @@ In the first version, each project was one building and each task a room in it. 
 4. It is unclear what happens when a task has more agents than its room holds.
 5. An agent cannot be added by a click in the room, nor a task by a click on the campus.
 
-Most of it had one cause: tasks shared the floor plan of a building, so they had to be packed into it, grew into annexes and had to be kept for good so that nothing moved. That is the problem of handing out memory in a computer, and it has no nice solution. The user decided: **one town for each project, one building for each task, and a map with all towns.** Every building has a plot of its own that is large enough for the largest one, so nothing ever has to be packed or moved.
+Most of it had one cause: tasks shared the floor plan of a building, so they had to be packed into it, grew into annexes and had to be kept for good so that nothing moved. That is the problem of handing out memory in a computer, and it has no nice solution. The user decided: **one town for each project, one building for each task, and a map with all towns.** Every building has a plot of its own, so nothing ever has to be packed. At first each plot had space for the largest building. That kept everything on the same tile for good, but it also left far too much grass between huts. Since then a plot is only a place in an order, and buildings stand one street apart (“Where buildings stand” in campus-engine.md).
 
 ## The idea in one paragraph
 
@@ -80,7 +80,7 @@ The first time, the old config becomes a new one: the seed; for each project the
 1. `generate(config, place = theMap): World` is pure: no clock, no `Math.random`, no order of a `Map` that depends on arrival. Same config, same world, in Node and in every browser. Random choices come from a hash of the seed and a stable id, so that adding one thing does not shift the dice for another. An unknown, hidden or closed `place` gives the map.
 2. `allocate(config, entities): CampusConfig` gives a place to what has none, and never moves what has one. It is the only thing that gives places. The result does not depend on the order of `entities`, apart from what `createdAt` says.
 3. **Sizes.** A building has the smallest size with more desks than open agents: 2, 6, 12 or 20, so that there is always a free desk to click, up to 19 agents. It grows at once. It shrinks only when its agents fill at most half of a smaller size, so that it does not jump to and fro when one agent comes and goes. A hall and the castle follow the same rule.
-4. **Growing moves no desk.** Spot 0 and 1 of the hut are the same tiles as spot 0 and 1 of the largest building of that plot, and so on. The door stays too. When it shrinks, only those whose desk is gone sit down elsewhere.
+4. **Growing moves no desk.** Seen from the door, spot 0 and 1 of the hut are the same tiles as spot 0 and 1 of the largest building, and so on. Only those further out in the same stack make room for it. When it shrinks, only those whose desk is gone sit down elsewhere.
 5. **More than 20:** those who came first have the desks. One who is `busy` and has none takes the desk of one who is not busy, the one who came last first. Nobody else moves. If all are busy, it stays without a desk.
 6. **Closed:** what is not in `entities` any more gets `closed`, keeps its record for good and loses its desks. It keeps its plot as well, but at most the 12 closed last do so in each town, and on the map. A new one never takes a kept plot. The hub relies on `Campus.former` when it gives out prefixes: a prefix that people have seen is only given again to a task of the same name. So the records must never go.
 7. The vacant site is on the plot that the next new task, or project, really gets. A test adds one and compares.
@@ -90,9 +90,9 @@ The first time, the old config becomes a new one: the seed; for each project the
 
 ### Looks
 
-Sizes are standard, but towns must be **memorable**, which is the point of all this. Towns differ in scenery, colours of the land, landmark, river or lake, and the way their streets run; buildings in style, colour, motif, outline and garden. Buildings in one town never look alike next to each other, and neither do towns. A town with one task must look like a hamlet and not like an empty field: keep the plots as small as the largest building allows, put trees, gardens and fields on land that nobody has, and let the frame of the world end near the outermost plot. A large task beside a hut must look right too.
+Sizes are standard, but towns must be **memorable**, which is the point of all this. Towns differ in scenery, colours of the land, landmark, river or lake, and the way their streets run; buildings in style, colour, motif, outline and garden. Buildings in one town never look alike next to each other, and neither do towns. A town with one task must look like a hamlet and not like an empty field: keep buildings one street apart, put trees, lakes and fields around them, and let the frame of the world end near the outermost plot. A large task beside a hut must look right too.
 
-Much of what is there can stay: streets, river, wild plots, gardens, styles, landmarks, motifs, furnishing, the stages that make small changes cheap. The floor plans with corridors, slots and annexes (`plan.ts`) go. Take out what nobody needs any more.
+Much of what is there can stay: streets, river, styles, landmarks, motifs, furnishing, the stages that make small changes cheap. The floor plans with corridors, slots and annexes (`plan.ts`) go. Take out what nobody needs any more.
 
 Both kinds of world must be quick: a town with 40 tasks and the map with 60 towns in under 30 ms each on this Mac, and one more agent at a desk that was there in under 3 ms.
 
