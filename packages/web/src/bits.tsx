@@ -161,7 +161,7 @@ export function Editable({ label, value, placeholder, className = '', choices, o
   const { run, error } = useAction();
   const save = async () => {
     if (draft !== null && draft.trim() !== value && !(await run(() => onSave(draft.trim())))) return;
-    setDraft(null);
+    setDraft((now) => (now === draft ? null : now)); // more can have been typed meanwhile
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') e.currentTarget.blur();

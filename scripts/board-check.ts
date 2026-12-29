@@ -70,6 +70,19 @@ try {
     await field.press('Enter');
     await seen(card('Run the full test suite').getByText('TEST-1'));
   });
+  await check('what is typed while a field is still being saved stays', async () => {
+    const field = panel.getByLabel('Kanvas task'), key = [...demo.hub.sessions.values()].find((s) => s.name === 'Run the full test suite')!.key;
+    for (let i = 0; i < 5; i++) {
+      await field.fill('');
+      await field.press('Enter');
+      for (let n = 0; n < 1000 && demo.hub.boardTasks.has(key); n++) await new Promise((r) => setTimeout(r, 1));
+      await field.fill('TEST-1');
+      await page.waitForTimeout(30);
+      if ((await field.inputValue()) !== 'TEST-1') throw new Error(`it was gone the ${i + 1}. time`);
+      await field.press('Enter');
+      await seen(card('Run the full test suite').getByText('TEST-1'));
+    }
+  });
   await check('kanvas: the canvas shows which agent waits for which', async () => {
     await page.keyboard.press('Escape');
     await show('shop');
