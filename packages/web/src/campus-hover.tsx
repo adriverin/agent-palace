@@ -5,15 +5,20 @@ import type { Engine, Over } from '@acc/campus/engine/types';
 import type { Rect } from '@acc/campus/world';
 import { meant } from './request.tsx';
 
-/** What the campus passes on from the engine. */
+/** What is under the pointer. `below`: where there is no room beside it. */
+type At = Over & { below?: boolean };
+/** What the campus passes on. */
 export interface Pointing {
+  /** From the engine: what is under the pointer in the picture. */
   over: (over: Over | null) => void;
+  /** From the page: a name that stands on it. */
+  name: (over: Over | null) => void;
   /** A finger. True: its card shows now, and the tap does nothing else. */
   tap: (over: Over) => boolean;
 }
 export type Aim = Over['target'];
 const keyOf = (t: Aim) => (t.kind === 'agent' ? t.key : t.id);
-interface Shown { key: string; target: Aim; box: Rect; /** Where the pointer was. */ from: { x: number; y: number } | null; finger: boolean }
+interface Shown { key: string; target: Aim; box: Rect; below?: boolean; /** Where the pointer was. */ from: { x: number; y: number } | null; finger: boolean }
 
 /** So long the pointer rests on something before its card opens, and so long the card stays once the pointer has left. In ms. */
 const rest = 320, grace = 300;
@@ -29,7 +34,7 @@ export function Hover({ engine, pointing, place, focus, children }: {
   children: (target: Aim, close: () => void, finger: boolean) => ReactNode;
 }) {
   const [shown, set] = useState<Shown | null>(null), wrap = useRef<HTMLDivElement>(null), card = useRef<HTMLDivElement>(null);
-  const now = useRef({ over: null as Over | null, shown: null as Shown | null, /** Closed by hand. Not again before the pointer has been elsewhere. */ shut: '', /** What was open when a finger came down. */ before: '', inside: false, timer: 0, x: 0, y: 0, away: Infinity, nearing: -Infinity }).current;
+  const now = useRef({ over: null as At | null, named: false, shown: null as Shown | null, /** Closed by hand. Not again before the pointer has been elsewhere. */ shut: '', /** Where the pointer was then. */ from: { x: 0, y: 0 }, /** What was open when a finger came down. */ before: '', inside: false, timer: 0, x: 0, y: 0, away: Infinity, nearing: -Infinity }).current;
 
   const show = (next: Shown | null) => {
     clearTimeout(now.timer);
@@ -40,7 +45,7 @@ export function Hover({ engine, pointing, place, focus, children }: {
     if (leaves) focus();
   };
   /** By hand, or because something else opens. */
-  const close = () => { now.shut = now.shown?.key ?? ''; show(null); };
+  const close = () => { Object.assign(now, { shut: now.shown?.key ?? '', from: { x: now.x, y: now.y } }); show(null); };
   const plan = () => { clearTimeout(now.timer); now.timer = window.setTimeout(turn, now.shown ? grace : rest); };
   function turn() {
     const { over, shown } = now, key = over ? keyOf(over.target) : '';
@@ -64,16 +69,19 @@ export function Hover({ engine, pointing, place, focus, children }: {
   };
 
   useEffect(() => {
+    const aim = (over: At | null) => {
+      const key = over ? keyOf(over.target) : '';
+      now.over = over;
+      if (key !== now.shut) now.shut = '';
+      if (!now.shown || key !== now.shown.key) return plan();
+      clearTimeout(now.timer);
+      // It follows a picture that moves, but not away from under the pointer.
+      if (!now.inside) set((now.shown = { ...now.shown, ...over! }));
+    };
     pointing.current = {
-      over(over) {
-        const key = over ? keyOf(over.target) : '';
-        now.over = over;
-        if (key !== now.shut) now.shut = '';
-        if (!now.shown || key !== now.shown.key) return plan();
-        clearTimeout(now.timer);
-        // It follows a picture that moves, but not away from under the pointer.
-        if (!now.inside) set((now.shown = { ...now.shown, box: over!.box }));
-      },
+      // The engine says a moment later that the pointer has left the picture.
+      over(over) { if (!now.named) aim(over); },
+      name(over) { now.named = !!over; aim(over && { ...over, below: true }); },
       tap(over) {
         const key = keyOf(over.target), again = now.before === key;
         now.before = '';
@@ -86,7 +94,10 @@ export function Hover({ engine, pointing, place, focus, children }: {
     addEventListener('pointermove', (e) => {
       now.x = e.clientX;
       now.y = e.clientY;
+      // On nothing, and not only because it was on the card until now.
+      if (now.shut && !now.over && Math.hypot(now.x - now.from.x, now.y - now.from.y) > 30) now.shut = '';
       // Asked each time: what was under the pointer can be gone, and then nothing says that it was left.
+      if (now.named && !(e.target instanceof Element && e.target.closest('.trail'))) pointing.current!.name(null);
       within(e.pointerType !== 'touch' && !!card.current?.contains(e.target as Node));
       const r = now.shown && !now.inside && card.current?.getBoundingClientRect();
       if (!r) return;
@@ -123,9 +134,9 @@ export function Hover({ engine, pointing, place, focus, children }: {
       const w = room.clientWidth, h = room.clientHeight - bottom, { box: b, from } = shown, left = b.x - room.offsetLeft;
       el.style.maxHeight = `${Math.max(180, h - 2 * edge)}px`;
       const cw = el.offsetWidth, ch = el.offsetHeight, most = Math.max(edge, h - edge - ch), fit = (y: number) => Math.max(edge, Math.min(most, y));
-      const right = left + b.w + gap, before = left - gap - cw, across = Math.max(edge, Math.min(w - edge - cw, left + b.w / 2 - cw / 2));
-      let x = right + cw <= w - edge ? right : before >= edge ? before : null, y = fit(b.y - 8);
-      if (x === null && b.y + b.h + gap + ch <= h - edge) [x, y] = [across, b.y + b.h + gap];
+      const under = b.y + b.h + gap, right = left + b.w + gap, before = left - gap - cw, across = Math.max(edge, Math.min(w - edge - cw, left + b.w / 2 - cw / 2));
+      let x = shown.below ? null : right + cw <= w - edge ? right : before >= edge ? before : null, y = fit(b.y - 8);
+      if (x === null && (shown.below || under + ch <= h - edge)) [x, y] = [across, under];
       else if (x === null && b.y - gap - ch >= edge) [x, y] = [across, b.y - gap - ch];
       else if (x === null) { const px = from ? from.x - room.offsetLeft : left + b.w / 2, beside = px + 18; x = Math.max(edge, beside + cw <= w - edge ? beside : px - 18 - cw); y = fit(from ? from.y - 40 : b.y + b.h / 2); }
       // Something new on it must not move it, as long as it has room.

@@ -1,16 +1,17 @@
 // What lies over the campus: where one is, what needs the user, what one can do right here, the search, the small map
 // and the keys. It opens the panels, sheets and actions of the dashboard and has none of its own.
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ahead } from '@acc/campus/engine/reach';
 import type { Engine, Level, Target, Viewpoint, Where } from '@acc/campus/engine/types';
 import type { Scene } from '@acc/campus/scene';
 import { castle, theMap, townId, type Rect, type World } from '@acc/campus/world';
-import { IconButton, Problem, useAction, useActs, useMedia } from './bits.tsx';
+import { Code, IconButton, Problem, useAction, useActs, useMedia } from './bits.tsx';
 import { details, directory, find, isOpen, kindOf, nearestTown, nextOf, projectIn, type Result } from './campus-lookup.ts';
 import { HoverCard } from './campus-cards.tsx';
+import { States } from './guide.tsx';
 import { hide } from './campus-hidden.tsx';
-import { Hover, type Pointing } from './campus-hover.tsx';
+import { Hover, type Aim, type Pointing } from './campus-hover.tsx';
 import { Settings, type Page } from './campus-settings.tsx';
 import { Sheet } from './campus-sheets.tsx';
 import { Dialog } from './dialogs.tsx';
@@ -97,23 +98,34 @@ function Me({ engine, world, r, settled, onGate }: { engine: Engine; world: Worl
 
 /** The towns of the map, or the buildings of a town, from above. `scene`: those where somebody waits stand out. `names`: with their names, unless they are so many that these would cover each other. */
 export function MiniMap({ world, scene, go, names = false, children }: { world: World; scene?: Scene; go?: Reach; names?: boolean; children?: (scale: number) => ReactNode }) {
-  const all: { id: string; name: string; plot: Rect; parts: Rect[]; main?: boolean; to: Target }[] = [
+  const [at, setAt] = useState<{ id: string; x: number; y: number } | null>(null);
+  const all: { id: string; name: string; prefix?: string; plot: Rect; parts: Rect[]; main?: boolean; to: Target }[] = [
     ...world.towns.map(({ id, name, plot }) => ({ id, name, plot, parts: [{ x: plot.x + 3, y: plot.y + 3, w: plot.w - 6, h: plot.h - 6 }], to: { kind: 'town', id } as const })),
-    ...world.buildings.map((b) => ({ id: b.id, name: b.name, plot: b.plot, parts: b.roofs.length ? b.roofs : [b.rect], main: b.kind !== 'task', to: { kind: 'building', id: b.id } as const })),
+    ...world.buildings.map((b) => ({ id: b.id, name: b.name, prefix: b.prefix, plot: b.plot, parts: b.roofs.length ? b.roofs : [b.rect], main: b.kind !== 'task', to: { kind: 'building', id: b.id } as const })),
   ];
   const x = Math.min(...all.map((p) => p.plot.x)), y = Math.min(...all.map((p) => p.plot.y));
   const w = Math.max(...all.map((p) => p.plot.x + p.plot.w)) - x, h = Math.max(...all.map((p) => p.plot.y + p.plot.h)) - y, scale = Math.max(w, h * 1.3) / 120;
-  return (
+  /** Its name stands below it, for as long as the pointer is on it. */
+  const point = (id: string) => (e: PointerEvent<SVGGElement>) => { const r = e.currentTarget.getBoundingClientRect(), on = e.currentTarget.closest('.campus-hud')!.getBoundingClientRect(); setAt({ id, x: on.right - r.right + r.width / 2, y: r.bottom - on.top }); };
+  const named = at && all.find((p) => p.id === at.id);
+  return <>
     <svg className={`mini-map ${names ? 'large' : ''}`} viewBox={`${x} ${y} ${w} ${h}`} role="img" aria-label={`${world.place === theMap ? 'Projects' : 'Tasks'}: ${all.filter((p) => !p.main).map((p) => p.name).join(', ')}`}>
       {all.map((p) => (
-        <g key={p.id} className={scene?.places.get(p.id)?.issues.length ? 'pending' : p.main ? 'main' : ''} {...(go ? { onClick: () => go(p.to) } : {})}>
-          <title>{p.name}</title>{p.parts.map((r, i) => <rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} rx={scale} />)}
+        <g key={p.id} className={scene?.places.get(p.id)?.issues.length ? 'pending' : p.main ? 'main' : ''} {...(go ? { onClick: () => go(p.to), onPointerEnter: point(p.id), onPointerLeave: () => setAt(null) } : {})}>
+          {go ? <rect className="around" x={p.plot.x} y={p.plot.y} width={p.plot.w} height={p.plot.h} /> : <title>{p.name}</title>}{p.parts.map((r, i) => <rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} rx={scale} />)}
           {names && all.length <= 12 && <text x={p.plot.x + p.plot.w / 2} y={p.plot.y + p.plot.h / 2 + scale * 1.4} fontSize={scale * 4}>{p.name}</text>}
         </g>
       ))}
       {children?.(scale)}
     </svg>
-  );
+    {named && <Tag at={at}><Code>{named.prefix ?? ''}</Code><span>{scene?.places.get(named.id)?.name ?? named.name}</span></Tag>}
+  </>;
+}
+/** `x`: the middle of what it is about, from the right. It moves to the left if it would be cut there. */
+function Tag({ at, children }: { at: { x: number; y: number }; children: ReactNode }) {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { el.current!.style.right = `${Math.max(8, at.x - el.current!.offsetWidth / 2)}px`; });
+  return <div ref={el} className="map-tag" style={{ top: at.y + 5 }}>{children}</div>;
 }
 
 interface Props {
@@ -136,6 +148,7 @@ let visited: string | null = null;
 export function Controls({ bar, engine, pointing, world, frame, view, near, where, project, place, show, reach, leave, addTask, addAgent, focus }: Props) {
   const acts = useActs(), { scene, state } = frame, config = state.campus!, touch = useMedia('(hover: none)'), onMap = world.place === theMap;
   const [box, setBox] = useState<'search' | 'needs' | 'help' | 'settings' | null>(null), [change, setChange] = useState<Change>(unchanged);
+  const [history, setHistory] = useState('');
   const [gate, setGate] = useState<string | null>(null), hiding = useAction();
   const needs = useMemo(() => [...scene.agents.values()].filter((a) => a.needs).sort((a, b) => urgency(a) - urgency(b)), [scene]);
   const close = () => { show(null); setBox(null); setChange(unchanged); focus(); };
@@ -145,7 +158,7 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
     // Who has no desk or is in a hidden town can still be talked to.
     if (!reach(...to) && to[0].kind === 'agent') talk(to[0].key);
   };
-  const look = (id: string) => { setBox(null); show(id); };
+  const look = (id: string, past = false) => { setBox(null); setHistory(past ? id : ''); show(id); };
   const openAny = (target: Target) => { if (target.kind === 'agent') talk(target.key); else if (target.kind === 'town' || target.kind === 'building') look(target.id); };
   const next = () => {
     const a = nextOf(needs, near?.kind === 'agent' ? near.key : null, visited);
@@ -170,6 +183,15 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
   const directs = here && here.kind !== 'task' && (onMap || !!town?.project);
   const add = here ? { label: directs ? 'Start an orchestrator' : 'Add an agent', icon: icons.addAgent, run: () => addAgent(here.id) }
     : town ? { label: 'Add a task', icon: icons.plus, run: () => addTask(town.project) } : { label: 'Add a project', icon: icons.plus, run: () => acts.project() };
+  /** Pointing at a name on the page shows the same card as in the picture. */
+  const tells = (target: Aim) => ({
+    onPointerEnter: (e: PointerEvent<HTMLElement>) => {
+      if (e.pointerType === 'touch') return;
+      const r = e.currentTarget.getBoundingClientRect(), of = e.currentTarget.closest<HTMLElement>('.campus-hud')!.offsetParent!.getBoundingClientRect();
+      pointing.current?.name({ target, box: { x: r.x - of.x, y: r.y - of.y, w: r.width, h: r.height } });
+    },
+    onPointerLeave: (e: PointerEvent) => { if (e.pointerType !== 'touch') pointing.current?.name(null); },
+  });
   /** What E does here. Where the character stands by something, the engine does the same when it gets the key. */
   const hint = ((): { says: string; run: () => void; more?: ReactNode; kind?: string } | null => {
     if (who) return { says: `${state.planned.has(who.key) ? 'Open' : 'Talk to'} ${who.code || who.name}`, run: () => talk(who.key), kind: who.needs ? 'urgent' : '', more: <small className={`status ${kindOf[who.mood]}`} title={details(who)}>{who.status}</small> };
@@ -228,9 +250,9 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
     <div className="campus-hud">
       <nav className="trail" aria-label="Where you are">
         <button onClick={home} title="All projects">Map</button>
-        {town && <><i>›</i><button title={projectOf(town)} onClick={() => go({ kind: 'town', id: town.id })}>{names(town.id)}</button></>}
-        {here && <><i>›</i><button title={here.name} onClick={() => go({ kind: 'building', id: here.id })}>{names(here.id) || here.name}</button></>}
-        {who && <><i>›</i><button title={who.name} onClick={() => go({ kind: 'agent', key: who.key }, { level: 'desk' })}>{who.code || who.name}</button></>}
+        {town && <><i>›</i><button {...tells({ kind: 'town', id: town.id })} onClick={() => go({ kind: 'town', id: town.id })}>{names(town.id)}</button></>}
+        {here && <><i>›</i><button {...tells({ kind: 'building', id: here.id })} onClick={() => go({ kind: 'building', id: here.id })}>{names(here.id) || here.name}</button></>}
+        {who && <><i>›</i><button {...tells({ kind: 'agent', key: who.key })} onClick={() => go({ kind: 'agent', key: who.key }, { level: 'desk' })}>{who.code || who.name}</button></>}
         <IconButton label={`About ${sign}`} onClick={() => look(about)}>{icons.info}</IconButton>
         <button className="add" onClick={() => add.run()}>{add.icon}<span>{add.label}</span></button>
       </nav>
@@ -252,28 +274,31 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
       <div className="campus-actions">
         <button aria-label="Search campus" title="Find a project, task or agent (/)" onClick={() => setBox('search')}>{icons.search}<span>Search campus</span><kbd>/</kbd></button>
         {needs.length ? <>
-          <button aria-label={`${needs.length} waiting for you`} className="urgent" title="Who waits for you" onClick={() => setBox('needs')}>{icons.warn}{needs.length}<span>need{needs.length === 1 ? 's' : ''} you</span></button>
-          <IconButton label="Go to the next one that needs you (N)" onClick={next}>{icons.next}<kbd>N</kbd></IconButton>
-        </> : <span className="quiet">{icons.check}Nothing needs you</span>}
+          <button aria-label={`${needs.length} waiting for you`} className="urgent" title="Who waits for you" onClick={() => setBox('needs')}>{icons.warn}{needs.length}<span>wait{needs.length === 1 ? 's' : ''} for you</span></button>
+          <IconButton label="Go to the next one that waits for you (N)" onClick={next}>{icons.next}<kbd>N</kbd></IconButton>
+        </> : <span className="quiet">{icons.check}Nothing waits for you</span>}
         <IconButton label="Campus settings" onClick={() => setBox('settings')}>{icons.settings}</IconButton>
-        <IconButton label="Campus keys" onClick={() => setBox('help')}>?</IconButton>
+        <IconButton label="Keys and signs" onClick={() => setBox('help')}>?</IconButton>
       </div>, bar)}
     {(box === 'search' || box === 'needs') && <Search frame={frame} here={world.place} needs={box === 'needs'} go={go} open={openAny} close={close} />}
-    {box === 'help' && <Dialog title="Campus keys" onClose={close}>
+    {box === 'help' && <Dialog title="Keys and signs" onClose={close}>
       <ul className="keys">
         <li><span><kbd>W A S D</kbd> <kbd>← ↑ ↓ →</kbd></span>Walk. With Shift you run.</li>
         <li><span><kbd>E</kbd> <kbd>↵</kbd></span>Do what the line at the bottom says: talk to the agent beside you, add one at a free desk, or go into a town.</li>
-        <li><span><kbd>N</kbd></span>Go to the next agent that needs you, in whichever project it is.</li>
+        <li><span><kbd>N</kbd></span>Go to the next agent that waits for you, in whichever project it is.</li>
         <li><span><kbd>/</kbd></span>Find a project, task or agent, and jump or walk there.</li>
         <li><span><kbd>1</kbd> to <kbd>4</kbd></span>See the map of all projects, a town, a building or a desk.</li>
         <li><span><kbd>G</kbd></span>Back to the cards, and here again.</li>
         <li><span><kbd>Esc</kbd></span>Close what is open.</li>
         <li><span><kbd>⌘K</kbd> <kbd>⌘B</kbd></span>Write a message. Hide or show the column.</li>
       </ul>
-      <p className="why">Or click: on a town to go in, on an agent to talk to it, on a free desk to add an agent there, and on the fenced site to add a task, or on the map a project. Drag to look around, and scroll or pinch to zoom.</p>
+      <p className="why">Or click: on a town to go in, on an agent to talk to it, on a free desk to add an agent there, and on the fenced site to add a task, or on the map a project. Drag to look around, and scroll or pinch to zoom. Point at an agent, a building or a town, and a card says more and has the buttons for it.</p>
+      <h3>What the signs mean</h3>
+      <States but={['done']} />
+      <p className="why">They are the same as on the dashboard. Here they stand above the agents and, with how many, on the labels of buildings and towns. Somebody pale has not started. Who is done leaves the campus.</p>
     </Dialog>}
     {box === 'settings' && <Settings config={config} agents={scene.agents} begin={change.page} mover={change.mover} first={change.id ?? about} close={close} />}
-    {!box && place && <Sheet id={place} frame={frame} here={{ place: world.place, building: here?.id ?? null }} go={go} look={look} open={talk} close={close} addTask={addTask} addAgent={addAgent}
+    {!box && place && <Sheet id={place} history={history === place} frame={frame} here={{ place: world.place, building: here?.id ?? null }} go={go} look={look} open={talk} close={close} addTask={addTask} addAgent={addAgent}
       change={(id, how) => { setChange({ ...unchanged, id, ...how }); setBox('settings'); }} />}
   </>;
 }

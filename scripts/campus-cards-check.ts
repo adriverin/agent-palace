@@ -7,7 +7,7 @@ import { openDemo } from './chrome.ts';
 
 const { demo, keys, page, browser, listen, check: run, quiet, end, signIn, shot, panel, show, seen, gone } = await openDemo();
 const at = process.argv.indexOf('--only'), only = at < 0 ? '' : process.argv[at + 1]!;
-const check = async (what: string, f: () => Promise<unknown>) => { if (what.includes(only)) await run(what, f); };
+const check = async (what: string, f: () => Promise<unknown>) => { if (what.includes(only)) await run(what, () => f().catch(async (e) => { await shot('failed'); throw e; })); };
 const layout = (): CampusConfig => demo.hub.campus.config, world = (project: string) => generate(layout(), townId(project));
 const { onScreen, locate } = handsOn(page, layout);
 const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true }), dialog = page.getByRole('dialog');
@@ -123,6 +123,38 @@ try {
     await away();
   });
 
+  await check('an agent that starts later, added at a free desk, sits there at once, and Start on its card brings it to life', async () => {
+    // At the desk that one stands by.
+    demo.hub.addTask('shop', 'Paint the van', {});
+    await until(() => layout().buildings.some((b) => b.town === townId('shop') && b.name === 'Paint the van'));
+    await page.keyboard.press('/');
+    await dialog.getByLabel('Find a project, task or agent').fill('Paint the van');
+    await dialog.getByRole('button', { name: 'Walk to', exact: false }).first().waitFor();
+    await page.keyboard.press('Enter');
+    await gone(dialog);
+    await trail.getByRole('button', { name: 'Add an agent' }).click();
+    await dialog.getByRole('button', { name: 'Later' }).click();
+    await dialog.getByLabel('What should it do?').fill('say Painted.');
+    await dialog.getByRole('button', { name: 'Plan it' }).click();
+    await gone(dialog);
+    const made = () => [...demo.hub.chain.planned].find(([, p]) => p.prompt === 'say Painted.')?.[0];
+    await until(made);
+    const id = made()!;
+    // Nobody had to ask for a desk, and its card says that it does not work.
+    await until(() => layout().desks.some((d) => d.agent === id), 1000);
+    const desk = layout().desks.find((d) => d.agent === id)!, { rect, seat } = world('shop').buildings.flatMap((b) => b.desks.map((d) => ({ ...d, rect: b.rect }))).find((d) => d.agent === id)!;
+    assert(seat.x >= rect.x && seat.x < rect.x + rect.w);
+    const p = await locate(seat.x + 0.5, seat.y - 0.5), card = over.getByRole('region');
+    await point(p);
+    await seen(card.getByText('Not started'));
+    await shot('card-later');
+    await card.getByRole('button', { name: 'Start', exact: true }).click();
+    await seen(card.getByText('Finished'));
+    const key = [...demo.hub.sessions.values()].find((s) => s.prompt === 'say Painted.')!.key;
+    assert.deepEqual([layout().desks.find((d) => d.agent === key), layout().desks.some((d) => d.agent === id)], [{ ...desk, agent: key }, false]);
+    await away();
+  });
+
   await check('a question can be answered on the card, and typing neither closes it nor moves the character', async () => {
     await show('payments-api');
     const p = await to(keys.choose), card = about('Set up storage for receipts'), was = await page.evaluate(() => localStorage.getItem('acc-campus-position'));
@@ -174,11 +206,66 @@ try {
     await away();
   });
 
+  await check('the panel of a building has its summary and its history, and its name is changed in it', async () => {
+    await show('shop');
+    const task = 'Refund total is off by a cent', prefix = demo.hub.tasks.get(`shop\n${task}`)!.prefix, plot = () => layout().buildings.find((b) => b.prefix === prefix && b.town === townId('shop'))!.plot, was = plot();
+    await to(keys.finished);
+    // Pointing at its name in the trail shows its card, too. From there it goes on to the history.
+    await trail.getByRole('button', { name: task, exact: true }).hover();
+    await seen(about(task));
+    await over.getByRole('button', { name: 'Summarise' }).click();
+    const sum = over.locator('.fact').filter({ hasText: 'Summary' });
+    await seen(sum.getByText(/^by a scripted model/));
+    await shot('card-trail');
+    await over.getByRole('button', { name: 'History' }).click();
+    const sheet = page.getByRole('dialog', { name: task }), past = sheet.getByRole('region', { name: 'History' }), line = past.getByRole('button', { name: /Find the refund rounding bug/ }).first();
+    await seen(line);
+    await seen(past.getByRole('heading', { name: 'Today' }));
+    assert.equal(await past.locator('.commit').count(), 0);
+    demo.hub.setBrief(`task:shop\n${task}`, { ...demo.hub.briefs.get(`task:shop\n${task}`)!, body: { headline: 'The rounding is right again, and one test is missing.', status: 'Refunds are now rounded once, at the end, and not for each line. That was the cent. All 42 tests pass. A test for three lines with a third of a cent each is still missing.', watch: ['The fix is on a branch and not merged.'], next: ['Write the missing test.', 'Merge the branch.'] } });
+    await seen(sheet.getByText('Merge the branch.'));
+    await sheet.evaluate((e) => (e.scrollTop = 0));
+    await shot('panel-building');
+    await sheet.getByRole('button', { name: 'Rename the task' }).click();
+    const name = sheet.getByRole('textbox', { name: 'Name of the task' });
+    await name.fill('Something else');
+    await page.keyboard.press('Escape');
+    await gone(name);
+    await seen(sheet);
+    await sheet.getByRole('heading', { level: 2 }).getByText(task).dblclick();
+    await name.fill('Refunds to the cent');
+    await page.keyboard.press('Enter');
+    const renamed = page.getByRole('dialog', { name: 'Refunds to the cent' });
+    await seen(renamed.getByText('Merge the branch.'));
+    assert.deepEqual([demo.hub.tasks.get('shop\nRefunds to the cent')?.prefix, plot()], [prefix, was]);
+    demo.hub.editTask('shop', 'Refunds to the cent', task);
+    await line.click();
+    await gone(dialog);
+    await seen(panel);
+    await panel.getByRole('button', { name: 'Close the conversation' }).click();
+    await gone(panel);
+  });
+
+  await check('the panel of a town has the summary and history of its project, with the commits, newest first', async () => {
+    await show('shop');
+    await seen(trail.getByRole('button', { name: 'shop', exact: true }));
+    await trail.getByRole('button', { name: 'shop', exact: true }).hover();
+    await over.getByRole('button', { name: 'Summary and history of shop' }).click();
+    const sheet = page.getByRole('dialog', { name: 'shop' }), past = sheet.getByRole('region', { name: 'History' });
+    await seen(past.locator('.commit').first());
+    await seen(past.getByText(/commits? on /));
+    const times = (await demo.hub.pastOf('shop', 90)).steps.map((s) => s.at);
+    assert.deepEqual(times, times.toSorted((a, b) => b - a));
+    await shot('panel-town');
+    await page.keyboard.press('Escape');
+    await gone(dialog);
+  });
+
   await check('on the map a town shows its project, and Go in leads there', async () => {
     await show();
     await page.waitForFunction((p) => JSON.parse(localStorage.getItem('acc-campus-position') ?? '{}').place === p, theMap);
     await page.getByRole('group', { name: 'Zoom' }).getByRole('button', { name: 'Map' }).click();
-    const t = generate(layout()).towns.find((t) => t.project === 'shop')!, p = await onScreen(t.rect.x + t.rect.w / 2, t.rect.y + t.rect.h / 2);
+    const t = generate(layout()).towns.find((t) => t.project === 'shop')!, p = await locate(t.rect.x + t.rect.w / 2, t.rect.y + t.rect.h / 2);
     await point(p);
     const card = about('shop');
     await seen(card);
@@ -188,6 +275,42 @@ try {
     await go.click();
     await gone(over);
     await seen(trail.getByRole('button', { name: 'shop', exact: true }));
+  });
+
+  await check('the small map says the name of what the pointer is on: the prefix and the task in a town, the project on the map', async () => {
+    const map = page.locator('.campus-hud .mini-map'), tag = page.locator('.map-tag'), long = 'Move all orders of the last ten years to the new payments service';
+    demo.hub.addTask('shop', long, {});
+    await until(() => layout().buildings.some((b) => b.town === townId('shop') && b.name === long));
+    const of = demo.hub.tasks.get(`shop\n${long}`)!, all = () => world('shop').buildings;
+    await show('shop');
+    await seen(trail.getByRole('button', { name: 'shop', exact: true }));
+    await map.locator('g').nth(all().length - 1).waitFor({ state: 'attached' });
+    await map.locator('g').nth(all().findIndex((b) => b.prefix === of.prefix)).hover();
+    await seen(tag.getByText(long));
+    assert.equal(await tag.innerText().then((t) => t.startsWith(of.prefix)), true);
+    const { cut, right, low } = await tag.evaluate((e) => ({ cut: e.lastElementChild!.scrollWidth > e.lastElementChild!.clientWidth, right: e.getBoundingClientRect().right, low: e.getBoundingClientRect().top }));
+    assert(cut && right <= 1440 && low > 60, JSON.stringify({ cut, right, low }));
+    await shot('map-tag-town');
+    await away();
+    await gone(tag);
+    await show();
+    await page.waitForFunction((p) => JSON.parse(localStorage.getItem('acc-campus-position') ?? '{}').place === p, theMap);
+    await map.locator('g').nth(generate(layout()).towns.findIndex((t) => t.project === 'website')).hover();
+    await seen(tag.getByText('website', { exact: true }));
+    await shot('map-tag');
+    await away();
+    demo.hub.removeTask('shop', long);
+  });
+
+  await check('the question mark explains the signs as well as the keys', async () => {
+    await button('Keys and signs').click();
+    for (const text of ['Plan used up', 'Not started', 'Waits for you']) await seen(dialog.getByText(text, { exact: true }));
+    await shot('signs');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await shot('signs-dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.keyboard.press('Escape');
+    await gone(dialog);
   });
 
   await check('across a row of desks no card comes up, and an open one does not change on the way', async () => {

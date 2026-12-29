@@ -2,7 +2,7 @@
 // only opens on demand. What stands under "History" is recorded and not written by a model.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Session } from '@acc/core';
-import type { Past, Step } from '@acc/daemon/hub';
+import type { Past, ProjectBrief, Step } from '@acc/daemon/hub';
 import { Code, IconButton, Points, Problem, Summarise, useAction, useActs, useNow, useStore } from './bits.tsx';
 import { connection } from './connection.ts';
 import { icons, Kind } from './icons.tsx';
@@ -11,27 +11,34 @@ import { ago, byDay, longDate, outdated, projectBrief } from './model.ts';
 const page = 30;
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-/** `all`: its open agents. `row`: on a line of its own instead of in the bar. */
-export function Story({ project, all, row = false }: { project: string; all: Session[]; row?: boolean }) {
-  const { briefs, supportsHistory } = useStore(), id = useId(), brief = projectBrief(project, briefs);
-  const [open, setOpen] = useState(false), [limit, setLimit] = useState(page), [past, setPast] = useState<Past | null>(null), [error, setError] = useState('');
-  // To write one takes up to half a minute. Nobody has to keep it open for that.
-  const sheet = useRef<HTMLDivElement>(null), writing = useAction();
+/** What is recorded of a project or a task, as long as somebody looks. `all`: its agents. */
+export function usePast(of: { project: string; task?: string }, all: Session[], open = true) {
+  const { briefs, supportsHistory } = useStore(), { project, task } = of;
+  const [limit, setLimit] = useState(page), [past, setPast] = useState<Past | null>(null), [error, setError] = useState('');
   // Something new to show: an agent has finished a turn, or a summary was written, which can take in new commits.
-  const news = Math.max(brief?.madeAt ?? 0, ...all.map((s) => s.lastTurn?.endedAt ?? 0));
+  const news = Math.max(projectBrief(project, briefs)?.madeAt ?? 0, ...all.map((s) => s.lastTurn?.endedAt ?? 0));
   useEffect(() => {
     if (!open || !supportsHistory) return;
     let gone = false;
-    connection.call('project_history', { project, limit }).then((p: Past) => { if (!gone) { setPast(p); setError(''); } }, (e: Error) => { if (!gone) setError(e.message); });
+    connection.call('project_history', { project, limit, ...(task === undefined ? {} : { task }) }).then((p: Past) => { if (!gone) { setPast(p); setError(''); } }, (e: Error) => { if (!gone) setError(e.message); });
     return () => { gone = true; };
-  }, [open, project, limit, news, supportsHistory]);
+  }, [open, project, task, limit, news, supportsHistory]);
+  return { past, error, more: () => setLimit(limit + 2 * page), reset: () => setLimit(page) };
+}
+
+/** `all`: its open agents. `row`: on a line of its own instead of in the bar. */
+export function Story({ project, all, row = false }: { project: string; all: Session[]; row?: boolean }) {
+  const { briefs, supportsHistory } = useStore(), id = useId(), brief = projectBrief(project, briefs);
+  const [open, setOpen] = useState(false), { past, error, more, reset } = usePast({ project }, all, open);
+  // To write one takes up to half a minute. Nobody has to keep it open for that.
+  const sheet = useRef<HTMLDivElement>(null), writing = useAction();
   if (!brief && !supportsHistory) return null;
   return (
     <div className={`gist ${row ? 'row-of-its-own' : ''}`}>
       <button type="button" popoverTarget={id} aria-busy={writing.busy} aria-label={`Summary and history of ${project}`} title="Summary and history">{icons.story}<span className="of">{writing.busy ? 'Writing the summary' : writing.error ? 'The summary could not be written' : brief?.body.headline ?? 'Summary and history'}</span>{icons.down}</button>
       {/* A popover of the browser: it stands above everything, and Escape or a press elsewhere closes it. */}
-      <div ref={sheet} id={id} popover="auto" role="dialog" aria-label={`Story of ${project}`} className="story" onBeforeToggle={(e) => { const opens = e.newState === 'open'; setOpen(opens); if (!opens) setLimit(page); }}>
-        {open && <Told project={project} all={all} past={past} error={error} writing={writing} onMore={() => setLimit(limit + 2 * page)} onClose={() => sheet.current?.hidePopover()} />}
+      <div ref={sheet} id={id} popover="auto" role="dialog" aria-label={`Story of ${project}`} className="story" onBeforeToggle={(e) => { const opens = e.newState === 'open'; setOpen(opens); if (!opens) reset(); }}>
+        {open && <Told project={project} all={all} past={past} error={error} writing={writing} onMore={more} onClose={() => sheet.current?.hidePopover()} />}
       </div>
     </div>
   );
@@ -48,10 +55,7 @@ function Told({ project, all, past, error, writing, onMore, onClose }: { project
           <section aria-label="Summary">
             <p className="headline">{b.headline}</p>
             <p>{b.status}</p>
-            {b.watch.length + b.next.length > 0 && <div className="both">
-              {b.watch.length > 0 && <Points title="Watch" icon={icons.warn} kind="watch" points={b.watch} />}
-              {b.next.length > 0 && <Points title="Next" icon={icons.next} kind="next" points={b.next} />}
-            </div>}
+            <Ahead of={b} />
             {b.story && <><h3>How it got here</h3>{b.story.map((p, n) => <p key={n}>{p}</p>)}</>}
           </section>
         ) : <p className="muted">There is no summary yet. A small model can write one from the conversations of the agents, the commits and the README. That uses a little of your plan.</p>}
@@ -66,7 +70,13 @@ function Told({ project, all, past, error, writing, onMore, onClose }: { project
   );
 }
 
-function History({ past, onOpen, onMore }: { past: Past | null; onOpen: () => void; onMore: () => void }) {
+/** What to watch, and what comes next. */
+export const Ahead = ({ of: { watch, next } }: { of: ProjectBrief }) => watch.length + next.length > 0 && <div className="both">
+  {watch.length > 0 && <Points title="Watch" icon={icons.warn} kind="watch" points={watch} />}
+  {next.length > 0 && <Points title="Next" icon={icons.next} kind="next" points={next} />}
+</div>;
+
+export function History({ past, onOpen, onMore }: { past: Past | null; onOpen: () => void; onMore: () => void }) {
   const now = useNow(), commits = past?.steps.filter((s) => s.of === 'commit') ?? [];
   // Whose commit it is only says something where several people work.
   const several = new Set(commits.map((c) => c.by)).size > 1;

@@ -16,6 +16,13 @@ const map = page.locator('.campus canvas').first(), hint = page.locator('.campus
 const dialog = page.getByRole('dialog'), key = (s: string) => page.keyboard.press(s), message = dock.getByRole('textbox');
 const moved = (from: { x: number; y: number }) => page.waitForFunction((a) => { const b = JSON.parse(localStorage.getItem('acc-campus-position')!).at; return a.x !== b.x || a.y !== b.y; }, from);
 const layout = (): CampusConfig => demo.hub.campus.config;
+/** Starts one that fails for good. The one with the prompt "fail" is only at the limit of its plan. */
+const broken = async (by: 'claude' | 'codex', name: string) => {
+  const key = await demo.hub.launch(by, { cwd: folder, project: 'website', name, prompt: 'hang' }), id = key.slice(key.indexOf('/') + 1);
+  demo[by].emit(id, { kind: 'turn_ended', outcome: 'failed', error: 'The disk is full: 12 GB are missing.' });
+  demo[by].emit(id, { kind: 'execution', execution: 'idle' });
+  return key;
+};
 const find = async (q: string) => {
   await key('/');
   await dialog.getByLabel('Find a project, task or agent').fill(q);
@@ -111,7 +118,7 @@ try {
     await message.fill('');
     await page.locator('.campus-world').focus();
     await key('?');
-    await seen(dialog.getByText('Campus keys'));
+    await seen(dialog.getByText('Keys and signs'));
     await page.keyboard.down('ArrowDown');
     await page.waitForTimeout(250);
     await page.keyboard.up('ArrowDown');
@@ -152,7 +159,7 @@ try {
 
   await check('a notification that was dismissed needs nobody here either', async () => {
     const urgent = page.locator('.campus-actions .urgent'), n = Number.parseInt(await urgent.innerText(), 10), reads = (count: number) => urgent.filter({ hasText: new RegExp(`^${count}\\D`) });
-    await demo.hub.launch('claude', { cwd: folder, project: 'website', name: 'Failed before', prompt: 'fail' });
+    await broken('claude', 'Failed before');
     await seen(reads(n + 1));
     await tab('Notifications');
     await entry('Failed before').getByRole('button', { name: 'Dismiss' }).click();
@@ -172,9 +179,9 @@ try {
 
   await check('one that failed and is marked as done is done and needs nobody, although its program is still connected', async () => {
     const urgent = page.locator('.campus-actions .urgent'), n = Number.parseInt(await urgent.innerText(), 10), reads = (count: number) => urgent.filter({ hasText: new RegExp(`^${count}\\D`) });
-    const failed = await demo.hub.launch('codex', { cwd: folder, project: 'website', name: 'Out of usage', prompt: 'fail' });
+    const failed = await broken('codex', 'Out of space');
     await seen(reads(n + 1));
-    await find('Out of usage');
+    await find('Out of space');
     await seen(dialog.getByRole('listitem').locator('.status.fail'));
     // Opened from the list, because it may not have a desk to jump to yet.
     await dialog.getByRole('listitem').getByRole('button', { name: /^Open/ }).click();
@@ -185,14 +192,14 @@ try {
     await key('Escape');
     await gone(panel);
     await key('/');
-    await dialog.getByLabel('Find a project, task or agent').fill('Out of usage');
+    await dialog.getByLabel('Find a project, task or agent').fill('Out of space');
     await seen(dialog.getByText('Nothing is called that.'));
     assert(!layout().desks.some((d) => d.agent === failed));
     await shot('campus-done');
     await dialog.getByLabel('Find a project, task or agent').fill('');
     await close();
     await tab('Notifications');
-    assert.equal(await entry('Out of usage').count(), 0);
+    assert.equal(await entry('Out of space').count(), 0);
     await tab('Projects');
   });
 
@@ -238,7 +245,7 @@ try {
     await key('Enter');
     await seen(hint.getByText('About Write the manual'));
     await key('e');
-    for (const name of ['Add subtask', 'Add an agent', 'Edit task', 'Customise']) await seen(dialog.getByRole('button', { name }));
+    for (const name of ['New agent', 'Edit task', 'Customise']) await seen(dialog.getByRole('button', { name }));
     await dialog.getByRole('button', { name: 'Edit task' }).click();
     await seen(dialog.getByRole('textbox', { name: /description/i }));
     await close();
@@ -345,7 +352,7 @@ try {
     await button('Apply').click();
     await seen(button('Undo the change to spectra'));
     assert.equal(spectra().hue, hue);
-    await page.locator('.mini-map title').filter({ hasText: 'Spectroscope' }).waitFor({ state: 'attached' });
+    await seen(page.locator('.mini-map[aria-label*="Spectroscope"]'));
     await dialog.locator('.campus-plan .free').first().click();
     assert.match(await dialog.getByLabel('Place').inputValue(), /"move"/);
     await shot('campus-settings');
@@ -448,7 +455,7 @@ try {
     const first = () => dialog.locator('.buttons button').first().innerText();
     assert.equal(await first(), 'New task');
     await dialog.getByRole('button', { name: /^Ship version/ }).click();
-    assert.equal(await first(), 'Add an agent');
+    assert.equal(await first(), 'New agent');
     await dialog.getByRole('button', { name: /REL-1 .*Release the shop package/ }).first().click();
     await seen(panel);
     await seen(crumb('REL-1'));
@@ -704,13 +711,14 @@ try {
     const first = await launched(made);
     assert.deepEqual([first.project, first.task, first.cwd], ['older', 'Old plan', shared]);
     assert.equal(layout().desks.find((d) => d.agent === first.key)?.building, world('older').buildings.find((b) => b.desks.some((d) => d.id === desk))!.id);
-    // A part of a task is in the project of that task.
+    // One that starts later is in the project of its task, too.
     await crumb('About Old plan').click();
-    await button('Add subtask to Old plan').click();
-    await page.keyboard.type('Second part');
-    await button('Add subtask').click();
+    await dialog.getByRole('button', { name: 'New agent' }).click();
+    await button('Later').click();
+    await dialog.getByLabel('What should it do?').fill('Second part');
+    await button('Plan it').click();
     await gone(dialog);
-    const part = demo.hub.snapshot().planned.find((p) => p.name === 'Second part')!;
+    const part = demo.hub.snapshot().planned.find((p) => p.prompt === 'Second part')!;
     assert.deepEqual([part.project, part.task], ['older', 'Old plan']);
     demo.hub.chain.unplan(part.key);
     // The same over the cards.
@@ -848,13 +856,13 @@ try {
       await crumb(`About ${long}`).click();
       await dialog.getByRole('button', { name: new RegExp(`^${task}`) }).click();
       await fits('building');
-      await button('Add an agent').click();
+      await dialog.getByRole('button', { name: 'New agent' }).click();
       await fits('desk');
       await dialog.getByText('Folder, task, name and permissions').click();
       await button('After others').click();
       await fits('desk-after');
       await close();
-      for (const [name, press] of [['subtask', `Add subtask to ${task}`], ['edit-task', 'Edit task'], ['customise', 'Customise']] as const) {
+      for (const [name, press] of [['edit-task', 'Edit task'], ['customise', 'Customise']] as const) {
         await jump(task);
         await crumb(`About ${task}`).click();
         await button(press).click();
@@ -874,8 +882,8 @@ try {
         await close();
       }
       await crumb('About ' + task).click();
-      await dialog.locator('.link').click();
-      await dialog.locator('.link').click();
+      await dialog.locator('.link').first().click();
+      await dialog.locator('.link').first().click();
       await fits('map');
       await close();
       await find('Beside it');

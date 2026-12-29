@@ -5,6 +5,8 @@ import { Bubble, Hub, icons, Kind, Sign } from './icons.tsx';
 import type { Kind as State } from './model.ts';
 
 const states: [State, string, string][] = [['need', 'Waits for you', 'a permission, an answer, or a start'], ['work', 'Working', 'nothing to do for you'], ['wait', 'Waits for UTG-02', 'goes on when that one has finished'], ['good', 'Finished', 'look at the result'], ['fail', 'Failed', 'read why, then go on'], ['limit', 'Plan used up', 'it says until when'], ['idle', 'Idle', 'ready for a prompt'], ['planned', 'Not started', 'a card with its prompt'], ['off', 'Not connected', 'opens with your next prompt'], ['done', 'Done', 'you said so']];
+/** What each sign means. `but`: without these. */
+export const States = ({ but = [] }: { but?: State[] }) => <ul className="states">{states.filter(([tone]) => !but.includes(tone)).map(([tone, name, what]) => <li key={tone} className={tone}><Sign tone={tone} /><span><strong>{name}</strong><small>{what}</small></span></li>)}</ul>;
 const Point = ({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) => <li>{icon}<p><strong>{title}</strong> {children}</p></li>;
 
 /** All one needs to know, on one page. */
@@ -14,7 +16,7 @@ export function Guide({ campus, onClose }: { campus: boolean; onClose: () => voi
       <div className="guide">
         <section>
           <h3>Colour is the state</h3>
-          <ul className="states">{states.map(([tone, name, what]) => <li key={tone} className={tone}><Sign tone={tone} /><span><strong>{name}</strong><small>{what}</small></span></li>)}</ul>
+          <States />
           <p className="shapes"><Kind id="claude" size={20} />Claude <Kind id="codex" size={20} />Codex <Kind id="other" size={20} />others <Hub size={20} />orchestrator <Bubble size={20} />your conversation about a project</p>
         </section>
         <section>
