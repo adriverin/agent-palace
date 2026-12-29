@@ -23,7 +23,7 @@ export const openPage = (url: string, browser?: string, [command, args] = openin
     p.unref();
   });
 /** For a terminal, where no browser can be opened. */
-export const linkText = (url: string) => `Open this link in a browser on this computer to sign in. It works once, within a minute:\n\n  ${url}\n\nFor a new one, run: npm run acc -- link\nIf your browser is on another computer, see “Linux” in README.md.`;
+export const linkText = (url: string) => `Open this link in a browser on this computer to sign in. It works once, within a minute:\n\n  ${url}\n\nFor a new one, run: npm run acc -- link\nIf your browser is on another computer, see “Agents on another computer” in README.md.`;
 
 /** What this computer is called in the network at home. Linux has such a name only while Avahi runs, and Avahi may have chosen another one than the system. */
 export async function localName(): Promise<string> {

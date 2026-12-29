@@ -206,16 +206,26 @@ On a Mac you can also just open `http://127.0.0.1:7420`. The first time, macOS a
 
 **A phone or another computer:** press the dots at the top, then “Open on phone”, switch on "Let other devices connect" and scan the code with the camera. A code works once and for ten minutes. After that the phone opens the same address without a code. On an iPhone, "Add to Home Screen" gives it an icon. iOS keeps that page apart from Safari, so it has to be let in once more: press "Copy link" on the computer and paste it there. The same helps on a computer without a camera. If macOS asks whether `node` may accept connections, allow it.
 
-- A device can do what you can do on the page, also give permissions. It cannot let others in. You can remove a device at any time, and it is out at once.
+- A device can do what you can do on the page, also give permissions. It cannot let others in. You can remove a device at any time, and it is out at once. In a terminal, `npm run -s acc -- devices` lists them with their ids, and `npm run -s acc -- devices remove <name or id>` removes one.
 - **From anywhere, with [Tailscale](https://tailscale.com):** if this computer is connected to it, the page offers two codes. “Tailscale” works wherever the phone is, also at home, as long as Tailscale is on there and signed in to the same network. “Same Wi-Fi” needs nothing on the phone. A browser keeps what lets it in for one address, so a phone that came in by Wi-Fi needs one more code for Tailscale. If your network has access rules, they must allow the phone to reach this computer on port 7420, or 7421 on Linux.
 - Others in your Tailscale network can open the page, but without a code from your computer they only see that they are not connected.
 - Your computer has to be awake, and the app has to run. While devices may connect, the app keeps a Mac that is plugged in from falling asleep by itself. On battery, or with the lid closed, it sleeps as usual and cannot be reached. On Linux the app does not change when the computer sleeps.
 - What the device and the computer send each other is encrypted, with a key of its own for each device. The page itself comes without HTTPS, which a home network cannot offer without installing a certificate on the phone. Someone who controls the network could therefore replace the page, so use the Wi-Fi code on networks you trust. Tailscale encrypts the page on the way as well.
 
+### Agents on another computer
+
+The app and the agents can run on one computer, also one without a screen that you reach over SSH, and you control them from another:
+
+1. On your own computer, run `ssh -L 7420:127.0.0.1:7420 your-server`. The number has to be the same on both sides. If it is taken on your own computer, for example by this app, set another `port` in `config.json` in the data folder of the server and restart the app there.
+2. In that SSH session, run `npm run acc -- link` in the folder of the app, and open the link in your own browser within a minute. It works while the SSH connection is open, and all of it goes through SSH.
+3. For a phone, or a computer that should connect without SSH, use “Open on phone” on that page, as above. The device connects to the server itself, so it has to be in the same home or office network as the server, or in its Tailscale network.
+
+Prefer Tailscale for step 3. On plain Wi-Fi the page comes over HTTP, so someone who controls that network can change it on the way and then act as you. Tailscale encrypts that way, too.
+
 ### Linux
 
 - **With a desktop**, `npm start` opens the page with `xdg-open`, and `npm run acc -- open firefox` in another browser, by its command.
-- **Without one**, `npm start` shows a link that signs a browser in once, within a minute. `npm run acc -- link` makes a new one. If the browser is on another computer, connect with `ssh -L 7420:127.0.0.1:7420 your-server` first, with the same number on both sides, and open the link there.
+- **Without one**, `npm start` shows a link that signs a browser in once, within a minute. `npm run acc -- link` makes a new one. If the browser is on another computer, see [Agents on another computer](#agents-on-another-computer).
 - **No question on the screen.** On a Mac, the system asks whether a new browser may come in. On Linux any program could press the buttons of such a window, also an agent, so only a link from the terminal signs a browser in. While a browser opens, other users of the same computer may be able to see the link in the list of programs. It works only once, but on a computer that you share, prefer `npm run acc -- link`.
 - **No windows to choose files and folders.** Type the path; the page completes it.
 - **Phones and other computers** come in on the next port, 7421, because Linux does not let two doors share one. If you have a firewall, open it. The address ends in `.local` where Avahi runs, and is a number elsewhere.
@@ -309,6 +319,8 @@ Sign in to the agent in a terminal first, and restart the app after adding it. I
 If a project has a [Kanvas](https://github.com/XMihura/Kanvas) board, an agent that runs `kanvas start TASK-1` is linked to that task. Its card shows the task, Details in its panel show the text and notes, and the canvas draws which agent's task comes before which. These lines only show the board: they start nothing. Questions asked on the board appear under "Waits for you". "New agent" offers the tasks that are ready to start. You can correct the task there. The app never changes a board.
 
 Everything also works from a terminal while the app is running: `npm run -s acc -- help`. For example, `npm run -s acc -- then "Fix the login" codex "Review what was changed"`, `npm run -s acc -- limits` or `npm run -s acc -- commands "Fix the login"`.
+
+Do not give an agent a general permission for `npm run acc`: with it, the agent can start other agents and answer their permission requests in your place.
 
 ## Develop
 
