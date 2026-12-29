@@ -9,7 +9,7 @@ import { castle, theMap, townId, type Rect, type World } from '@acc/campus/world
 import { Code, IconButton, Problem, useAction, useActs, useMedia } from './bits.tsx';
 import { details, directory, find, isOpen, kindFor, nearestTown, nextOf, projectIn, type Result } from './campus-lookup.ts';
 import { HoverCard } from './campus-cards.tsx';
-import { States } from './guide.tsx';
+import { KeysAndSigns } from './guide.tsx';
 import { hide } from './campus-hidden.tsx';
 import { Hover, type Aim, type Pointing } from './campus-hover.tsx';
 import { Settings, type Page } from './campus-settings.tsx';
@@ -281,22 +281,7 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
         <IconButton label="Keys and signs" onClick={() => setBox('help')}>?</IconButton>
       </div>, bar)}
     {(box === 'search' || box === 'needs') && <Search frame={frame} here={world.place} needs={box === 'needs'} go={go} open={openAny} close={close} />}
-    {box === 'help' && <Dialog title="Keys and signs" onClose={close}>
-      <ul className="keys">
-        <li><span><kbd>W A S D</kbd> <kbd>← ↑ ↓ →</kbd></span>Walk. With Shift you run.</li>
-        <li><span><kbd>E</kbd> <kbd>↵</kbd></span>Do what the line at the bottom says: talk to the agent beside you, add one at a free desk, or go into a town.</li>
-        <li><span><kbd>N</kbd></span>Go to the next agent that waits for you, in whichever project it is.</li>
-        <li><span><kbd>/</kbd></span>Find a project, task or agent, and jump or walk there.</li>
-        <li><span><kbd>1</kbd> to <kbd>4</kbd></span>See the map of all projects, a town, a building or a desk.</li>
-        <li><span><kbd>G</kbd></span>Back to the cards, and here again.</li>
-        <li><span><kbd>Esc</kbd></span>Close what is open.</li>
-        <li><span><kbd>⌘K</kbd> <kbd>⌘B</kbd></span>Write a message. Hide or show the column.</li>
-      </ul>
-      <p className="why">Or click: on a town to go in, on an agent to talk to it, on a free desk to add an agent there, and on the fenced site to add a task, or on the map a project. Drag to look around, and scroll or pinch to zoom. Point at an agent, a building or a town, and a card says more and has the buttons for it.</p>
-      <h3>What the signs mean</h3>
-      <States but={['done']} />
-      <p className="why">They are the same as on the dashboard. Here they stand above the agents and, with how many, on the labels of buildings and towns. Somebody pale has not started. Who is done leaves the campus.</p>
-    </Dialog>}
+    {box === 'help' && <KeysAndSigns campus onClose={close} />}
     {box === 'settings' && <Settings config={config} agents={scene.agents} begin={change.page} mover={change.mover} first={change.id ?? about} close={close} />}
     {!box && place && <Sheet id={place} history={history === place} frame={frame} here={{ place: world.place, building: here?.id ?? null }} go={go} look={look} open={talk} close={close} addTask={addTask} addAgent={addAgent}
       change={(id, how) => { setChange({ ...unchanged, id, ...how }); setBox('settings'); }} />}

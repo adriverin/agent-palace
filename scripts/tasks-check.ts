@@ -305,11 +305,18 @@ try {
     await gone(panel);
   });
 
-  await check('the (i) explains the colours and what one can do', async () => {
+  await check('How it works explains the ideas, and leads to the keys and signs, which are not in it', async () => {
     await more('How it works');
-    for (const t of ['Waits for you', 'Working', 'Finished', 'Failed', 'Idle']) await seen(dialog.getByText(t, { exact: true }));
-    await seen(dialog.getByText('“New agent” begins in the project you are looking at.'));
+    for (const t of ['Projects', 'Tasks', 'Agents', 'Starting later:', 'An orchestrator']) await seen(dialog.getByText(t, { exact: true }));
+    const signs = ['Waits for you', 'Working', 'Finished', 'Failed', 'Idle'];
+    if (await dialog.locator('kbd, .states').count()) throw new Error('keys or signs are in it');
     await shot('tasks-8-guide');
+    const lines = () => dialog.locator('li').allTextContents(), ideas = await lines();
+    await dialog.getByRole('button', { name: 'Keys and signs' }).click();
+    for (const t of signs) await seen(dialog.getByText(t, { exact: true }));
+    await seen(dialog.getByText('⌘K', { exact: true }));
+    if ((await lines()).some((l) => ideas.includes(l))) throw new Error('something stands in both');
+    await shot('tasks-9-signs');
     await page.keyboard.press('Escape');
     await gone(dialog);
   });

@@ -16,7 +16,7 @@ export { createPortal } from 'react-dom';
 export { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 export { Code, IconButton, Problem, Split, StepsBar, Summarise, useActs, useAction, useMedia, useNow, useStore } from './bits.tsx';
 export { Avatar, icons, Kind, Sign } from './icons.tsx';
-export { States } from './guide.tsx';
+export { KeysAndSigns } from './guide.tsx';
 export { Entry } from './inbox.tsx';
 export { meant } from './request.tsx';
 export { connection };
