@@ -67,7 +67,7 @@ We chose plain WebGL2. The small graphics program in `gl.ts` keeps pixel edges s
 
 **No building has a roof**, on any level and also not in a town that one looks at from afar. One always sees the floor, the desks and who sits there. Only the cottages on the map have roofs, because they stand for a town and nobody sits in them. What tells buildings apart from above is the colour on top of their walls (`wallColour`, the hue mixed with that of the style), the outer wall of that style on the side of the street, the awning over the door and the floor. The castle has battlements and its four towers around the open hall. The label layout uses the pieces in `Building.roofs`, which is the outline of a building, to keep them in sight.
 
-**Words** are written once at the resolution of the display and then moved like everything else, so they are as sharp as on the rest of the page. The layout in `labels.ts` minimises a cost. Whatever should stay in sight has a weight. Each card has a list of possible places. The most urgent card chooses first and takes the place where it obscures the least.
+**Words** are written once at the resolution of the display and then moved like everything else, so they are as sharp as on the rest of the page. The layout in `labels.ts` minimises a cost. Whatever should stay in sight has a weight. Each card has a list of possible places. The most urgent card chooses first and takes the place where it obscures the least. From a zoom of 0.93, where agents have cards of their own, only the buildings in view and up to 480 screen pixels around it are laid out. Each card is only compared with what is near it.
 
 - What weighs most is the sign of somebody who waits for you, then that person, then the others and their desks. From afar it is the buildings and the landmarks, because one remembers a place by them, and the pin of the character.
 - A card that would cover too much becomes smaller, or is left out. Those who wait for you choose first, so they are the last to be left out.
@@ -158,21 +158,23 @@ Camera or character movement requests each screen refresh. A celebration, letter
 
 ## Measured
 
-On 28 December 2026, `scripts/campus-bench.ts` ran in a separate Chrome on this Mac, with a 1440 × 900 viewport and two physical pixels per CSS pixel on each axis. The script checked the load before timing it. The town has 500 seated agents in 40 tasks. The map has 60 towns and the castle. The other 59 towns have their own workers.
+On 29 December 2026, `scripts/campus-bench.ts` ran in a separate Chrome on this Mac, with a 1440 × 900 viewport and two physical pixels per CSS pixel on each axis. The script checked the load before timing it. The town has 500 seated agents in 40 tasks. The map has 60 towns and the castle. The other 59 towns have their own workers.
 
 | Measurement | Run 1 | Run 2 | Target |
 |---|---|---|---|
-| Engine and generator, minified | 151 kB | 151 kB | Part of the full download |
-| Full `campus.js` before compression | 205,341 bytes | 205,341 bytes | < 700,000 bytes |
-| Town ready, median / slowest of five | 131 / 165 ms | 131 / 165 ms | < 500 ms |
-| Map ready | 156 ms | 155 ms | < 500 ms |
-| Walking at desk, building, town and map levels | 60 fps throughout, 0 late | 60 fps throughout, 0 late | 60 fps |
-| Engine time per frame in the same order | 0.7 / 0.6 / 0.9 / 0.8 ms | 1.3 / 0.5 / 0.8 / 0.9 ms | < 8 ms |
-| Town to map, five changes | 46–60 ms | 30–62 ms | < 150 ms |
-| Map to town, five changes | 64–95 ms | 79–98 ms | < 150 ms |
-| JavaScript memory after 50 switches | 26.7 → 27.1 MB | 26.7 → 27.1 MB | Increase < 1.5 MB |
-| Graphics process memory after 50 switches | 117 → 117 MB | 115 → 116 MB | Increase < 10 MB |
+| Engine and generator, minified | 153 kB | 153 kB | Part of the full download |
+| Full `campus.js` before compression | 227,983 bytes | 227,983 bytes | < 700,000 bytes |
+| Town ready, median / slowest of five | 82 / 127 ms | 83 / 123 ms | < 500 ms |
+| Map ready | 118 ms | 123 ms | < 500 ms |
+| Walking at desk, building, town and map levels | 60 fps throughout, 1 late at a desk | 60 fps throughout, 0 late | 60 fps |
+| Engine time per frame in the same order | 1.8 / 1.8 / 1.8 / 1.2 ms | 1.3 / 1.7 / 1.9 / 1.0 ms | < 8 ms |
+| Town to map, five changes | 29–62 ms | 29–62 ms | < 150 ms |
+| Map to town, five changes | 32–65 ms | 48–67 ms | < 150 ms |
+| JavaScript memory after 50 switches | 20.3 → 20.9 MB | 20.3 → 20.9 MB | Increase < 1.5 MB |
+| Graphics process memory after 50 switches | 137 → 138 MB | 113 → 113 MB | Increase < 10 MB |
 | Canvases left | 1 | 1 | 1 |
+
+On the same day the version before the roofs went and the streets became narrow gave 60 fps, 1.5 / 1.2 / 0.9 / 0.9 ms per frame, 124 ms until a town was ready and 96–115 ms from the map to a town. So opening and travelling are faster now, and a frame of a whole town with 500 agents takes about 1 ms more, because everybody in it is drawn.
 
 Readiness starts at engine creation with the world prepared and ends at the first screen refresh callback after creation. For travel, both worlds are prepared in advance. The clock starts at `setWorld` and stops after two screen refresh callbacks, allowing Chrome a refresh to present the new picture. The fade can still be in progress.
 
@@ -186,15 +188,15 @@ Values are percentages of one core. Each entry gives the median and range of thr
 
 | Character standing still | Run 1 | Run 2 | Target |
 |---|---|---|---|
-| Agents working, desk | 1.1 (1.0–1.3) | 1.2 (0.9–1.4) | < 3 |
-| Agents working, building | 1.9 (0.9–2.9) | 1.3 (1.3–1.3) | < 3 |
-| Agents working, town | 0.6 (0.5–0.6) | 0.6 (0.6–1.1) | < 3 |
-| Agents working, map | 0.7 (0.6–0.8) | 0.8 (0.5–1.0) | < 3 |
-| Someone in the building finishes every second | 4.0 (3.5–4.9) | 3.2 (3.0–4.0) | < 10 |
-| Everyone resting, building | 0.1 (0.1–0.1) | 0.1 (0.1–0.2) | Asleep and < 0.5 |
-| Everyone resting, map | 0.2 (0.0–0.2) | 0.1 (0.1–0.2) | Asleep and < 0.5 |
+| Agents working, desk | 1.6 (1.1–2.3) | 0.9 (0.9–1.1) | < 3 |
+| Agents working, building | 1.9 (1.6–2.2) | 2.3 (2.2–3.2) | < 3 |
+| Agents working, town | 2.4 (2.3–2.8) | 1.1 (0.8–1.1) | < 3 |
+| Agents working, map | 1.7 (0.8–2.0) | 0.5 (0.4–0.7) | < 3 |
+| Someone in the building finishes every second | 7.8 (6.8–14.8) | 3.5 (3.2–6.6) | < 10 |
+| Everyone resting, building | 0.3 (0.1–0.3) | 0.1 (0.1–0.1) | Asleep and < 0.5 |
+| Everyone resting, map | 0.4 (0.0–0.4) | 0.1 (0.0–0.2) | Asleep and < 0.5 |
 
-Both runs passed all targets. The highest short reading with agents at work was 2.9% in the building. Its median fell from 1.9% to 1.3% on repeating the entire benchmark. For comparison, an empty page used 0.2% in both runs. The resting engine had stopped scheduling frames in both views.
+Both runs passed all targets. An empty page used 1.3% in the first run and 0.5% in the second, so other programs disturbed the first one more. The version before, measured on the same day, used 2.4% at a desk, 2.3% in a building, 1.1% in a town and 1.7% on the map. The resting engine had stopped scheduling frames in both views.
 
 ## Files
 

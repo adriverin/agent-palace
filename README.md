@@ -49,9 +49,11 @@ Press **Game Visualisation** at the top of the dashboard, or **G**, to walk thro
 - **To add an agent**, click a free desk, or stand beside it and press **E**. The project and task are filled in. Choose **Launch**, or **Later** and **Plan it**. Either way the agent gets that desk, unless somebody took it meanwhile. Click the vacant site in town to add a task, or the one on the map to add a project.
 - **To hide a project or a task**, open Campus settings and choose **Hide from campus**: one list of all projects with their tasks, and whatever is checked is hidden. The information of a town or building leads there too. Uncheck it, or press **Show all**, and it is back in the same place. The dashboard still shows everything. A hidden agent who needs you still counts at the top and opens in the panel.
 
+**You see into every building**, there are no roofs. Each agent has a sign for its state, in a shape and colour of its own and the same as on the cards, also when the whole town is in view. Whoever needs you has a larger one that moves. Somebody who has not started sits pale at a dark screen and comes alive at that desk.
+
 A building has **2, 6, 12 or 20 desks**. As the last free desk fills, the building grows around the desks that are there. It shrinks only when even a smaller building would be at least half empty. Beyond 20, the sign counts the extra agents and the list still has everybody. Somebody working or waiting for you has priority over somebody idle. You can find and open an agent without a desk just like the others.
 
-**Walk** with the arrows or WASD, hold Shift to run, or click where you want to go. Drag to look around, scroll or pinch to zoom, and press **1** to **4** for map, town, building or desk. The hint at the bottom says what **E** or Enter does there. **?** shows the keys.
+**Walk** with the arrows or WASD, hold Shift to run, or click where you want to go. After a click only the character moves and the picture stays where it is. With the keys the picture follows. Drag to look around, scroll or pinch to zoom, and press **1** to **4** for map, town, building or desk. The hint at the bottom says what **E** or Enter does there. **?** shows the keys.
 
 **Find** a project, task or agent with **/**, by name, code, model or state. Enter jumps there, Shift+Enter walks, and ⌘+Enter opens it. Press the count at the top to see who needs you, or **N** for the next one, even in another town.
 
