@@ -63,7 +63,7 @@ export interface Session {
   /** The agent that started it of its own accord. Empty if the user wanted it. */
   startedBy: string;
   requests: AgentRequest[];
-  lastTurn: { endedAt: number; outcome: 'completed' | 'interrupted' | 'failed'; error?: string; turnId?: string } | null;
+  lastTurn: { endedAt: number; outcome: 'completed' | 'interrupted' | 'failed'; error?: string; turnId?: string; /** The app or the Mac stopped while it was at work. */ stopped?: true } | null;
   /** Asked in the last message, with no formal request behind it. */
   question: Question | null;
   /** Last execution state reported by the provider, before our own rules. */

@@ -13,6 +13,7 @@ import { Campus } from './campus.ts';
 import { bringIn, check, exportCampus } from './campus-file.ts';
 import { Cards, of, rhythm, type Rhythm } from './cards.ts';
 import { chatInstructions, Control, instructions } from './control.ts';
+import { Copies } from './copies.ts';
 import { changes, fileDiff, log, type ChangedFile, type Changes, type FileDiff, type Scope } from './git.ts';
 import { merge, readme, type Past, type Step } from './past.ts';
 import { Boards, findBoard, readTask, taskAfter, type Board, type BoardTask, type TaskDetail, type TaskRef } from './kanvas.ts';
@@ -88,7 +89,7 @@ export type Subject = { key: string } | { project: string; task?: string };
 type Spot = Pick<Session, 'project' | 'task'>;
 
 /** Between two summaries of a project that nobody asked for. */
-const pause = 3 * 60_000;
+const pause = 3 * 60_000, day = 24 * 3_600_000;
 const taskId = (project: string, name: string) => `${project}\n${name}`;
 const untilde = (p: string) => p.replace(/^~(?=\/|$)/, os.homedir());
 
@@ -140,6 +141,7 @@ export class Hub {
   /** Open pages, here and on other devices. */
   readonly clients = new Set<object>();
   readonly limits: Limits;
+  private copies: Copies;
   private adapters: Map<string, ProviderAdapter>;
   readonly store: Store;
   private stopped = false;
@@ -162,14 +164,15 @@ export class Hub {
     this.campus = new Campus(this, store);
     this.cards = new Cards(this, o.cards ?? rhythm);
     this.info = o.info;
-    this.limits = new Limits(adapters, { tell: (adapterId, usage) => this.tell({ type: 'usage', adapterId, usage }), watched: () => this.clients.size > 0, ...(o.limits ? { ages: o.limits } : {}) });
+    this.limits = new Limits(adapters, { tell: (adapterId, usage) => (store.saveUsage(adapterId, usage), this.tell({ type: 'usage', adapterId, usage })), watched: () => this.clients.size > 0, ...(o.limits ? { ages: o.limits } : {}) });
     this.adapters = new Map(adapters.map((a) => [a.id, a]));
     this.boards = new Boards((b) => this.boardChanged(b));
+    this.copies = new Copies(store.beside('conversations'), this.adapters, () => this.sessions.values());
   }
 
   async start() {
     turnSubtasksIntoAgents(this.store, [...this.adapters.keys()]);
-    const { sessions, attached, busy, inbox, layout, links, boardTasks, orchestrators, briefs, settings, tasks, projects, devices, planned, tickets, imported } = this.store.load();
+    const { sessions, attached, busy, inbox, layout, links, boardTasks, orchestrators, briefs, settings, tasks, projects, devices, planned, tickets, imported, askedOnBoard, usage } = this.store.load();
     this.settings = settings;
     for (const t of tasks) this.tasks.set(taskId(t.project, t.name), t);
     for (const p of projects) this.projects.set(p.name, p);
@@ -182,6 +185,7 @@ export class Hub {
       this.equipped.set(key, ticket);
     }
     this.chain.load(planned);
+    this.limits.load(usage);
     for (const { key, task, named } of boardTasks) {
       this.named.set(key, named);
       if (!task) continue;
@@ -198,11 +202,11 @@ export class Hub {
     for (const i of inbox) {
       // Marking an agent as done did not always close these, so some can be left from then.
       const settled = i.kind !== 'finished' && this.sessions.get(i.sessionKey)?.taskState === 'done';
-      // A request from before is not answerable any more. If it still stands, the adapter reports it again.
-      if (survivesRestart(i.kind) && !settled) this.inbox.set(i.key, i);
+      if (!settled && (survivesRestart(i) || (i.key.endsWith('#board') && this.boardQuestion(i.sessionKey) === i.detail))) this.inbox.set(i.key, i);
       else this.store.closeItem(i.key, settled ? 'done' : 'restart');
     }
-    // What such an agent asked on its board can still stand there, and is not news.
+    // What somebody has seen on the board can still stand there, and is not news. Neither is what an agent asked there that is done.
+    for (const [key, question] of askedOnBoard) this.asked.set(key, question);
     for (const s of sessions) if (s.taskState === 'done') this.asked.set(s.key, this.boardQuestion(s.key) ?? '');
     await Promise.all([...this.adapters.values()].map(async (a) => {
       const follow = sessions.filter((s) => s.adapterId === a.id && attached.includes(s.key)).map((s) => s.nativeId);
@@ -215,13 +219,19 @@ export class Hub {
     for (const key of attached) {
       const s = this.sessions.get(key);
       if (!s || s.connection === 'live') continue;
-      if (busy.includes(key)) this.open({ key: `${key}#stopped@${Date.now()}`, sessionKey: key, kind: 'attention', title: 'Was working when the app closed', detail: 'Send a prompt to continue.', openedAt: Date.now() });
-      this.store.saveSession(s);
+      if (!busy.includes(key)) { this.store.saveSession(s); continue; }
+      const cut: Session = { ...s, lastTurn: { endedAt: s.lastEventAt, outcome: 'interrupted', stopped: true } };
+      this.sessions.set(key, cut);
+      this.store.saveSession(cut);
+      this.open({ key: `${key}#stopped`, sessionKey: key, kind: 'attention', title: 'Interrupted when the app stopped', detail: s.activity ? `It was at: ${s.activity}` : 'It was at work.', openedAt: Date.now() });
     }
     this.campus.begin();
     this.chain.begin();
     this.limits.start();
     this.cards.lookAtAll();
+    // What was to be summarised when the app stopped.
+    for (const s of this.sessions.values()) if (s.lastTurn && s.lastTurn.endedAt > Math.max(Date.now() - day, this.briefs.get(projectSubject(s.project))?.madeAt ?? Infinity)) this.summariseSoon(s);
+    this.copies.start();
     // From before these were kept.
     for (const s of this.sessions.values()) if (!s.prompt && s.cwd && s.connection !== 'live' && s.origin === 'app') this.readLater(s.key);
   }
@@ -232,6 +242,7 @@ export class Hub {
     this.chain.stop();
     this.limits.stop();
     this.cards.stop();
+    this.copies.stop();
     for (const t of this.due.values()) clearTimeout(t);
     for (const c of this.controls.values()) void c.then((x) => x.close());
     this.boards.stop();
@@ -871,7 +882,11 @@ export class Hub {
     if (!text.trim()) throw new NotPossible('The prompt is empty.');
     this.settled(key);
     if (model && !a.setModel) throw new NotPossible(ownModel);
-    if (!a.capabilities(s.nativeId).send.ok) await this.attach(key, confirmed);
+    if (!a.capabilities(s.nativeId).send.ok) {
+      // Its provider has deleted the conversation, so it goes on in a new one that is told what was said.
+      if (await this.copies.alone(a, s)) return this.tellTo(key, a, a, text, model);
+      await this.attach(key, confirmed);
+    }
     if (model) await a.setModel!(s.nativeId, model);
     // An orchestrator that waits for others should hear the user first.
     const ticket = s.directs === null ? undefined : this.equipped.get(key);
@@ -1000,12 +1015,12 @@ export class Hub {
   async history(key: string, limit = 100) {
     const { s, a } = this.get(key);
     // Read at least as much as is held here, or older items would look like gaps.
-    const stored = await a.history(s.nativeId, { limit: Math.max(limit, 100), cwd: s.cwd });
+    const stored = await this.copies.read(a, s.nativeId, { limit: Math.max(limit, 100), cwd: s.cwd });
     let all = fillGaps(stored, this.recent.get(key) ?? []).slice(-limit);
     // What was said with agents before, unless the one after them has it in its own conversation.
     for (const b of s.earlier.toReversed()) {
       if (b.whole || all.length >= limit) continue;
-      const items = await this.adapters.get(b.adapterId)?.history(b.nativeId, { limit: limit - all.length, cwd: s.cwd }).catch(() => []);
+      const before = this.adapters.get(b.adapterId), items = before && await this.copies.read(before, b.nativeId, { limit: limit - all.length, cwd: s.cwd }).catch(() => []);
       // Ids are only unique within one conversation.
       all = [...(items ?? []).map((i) => ({ ...i, id: `${b.nativeId}:${i.id}` })), ...all];
     }
@@ -1335,6 +1350,7 @@ export class Hub {
     if (s.connection === 'live') throw new NotPossible('This session is still running.');
     for (const i of [...this.inbox.values()]) if (i.sessionKey === key) this.close(i.key, 'forgotten');
     this.sessions.delete(key);
+    this.copies.forget(s);
     this.sortOut();
     this.layout.delete(key);
     this.boardTasks.delete(key);

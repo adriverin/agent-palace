@@ -25,6 +25,8 @@ export interface ClaudeCli {
   stored(limit: number): Promise<StoredSession[]>;
   /** The permission mode that the user's own settings name for this folder, if they do. */
   ownMode(cwd: string): Promise<string | null>;
+  /** After how many days Claude deletes a conversation that nobody has used. */
+  keeps(): Promise<number>;
   /** Ends an idle session the way closing its window does. False if it did not end. */
   end(pid: number): Promise<boolean>;
 }
@@ -71,6 +73,7 @@ export function claudeCli(env: Record<string, string>): ClaudeCli {
     history: (id, limit) => read('history', id, String(limit)),
     stored: (limit) => read('list', '', String(limit)),
     ownMode: (cwd) => read('mode', cwd),
+    keeps: () => read('keeps'),
   };
 }
 

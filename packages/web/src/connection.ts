@@ -2,6 +2,8 @@ import type { CampusConfig } from '@acc/campus/world';
 import type { AdapterHealth, AgentEvent, Capabilities, InboxItem, Session, Usage } from '@acc/core';
 import { introduce, plain, type Code } from '@acc/core/channel';
 import type { Board, Brief, Change, Device, Link, Planned, Position, Project, Settings, Task, TaskRef } from '@acc/daemon/hub';
+import { returnToLast } from './address.ts';
+import { setDraft } from './drafts.ts';
 import type { Item } from './model.ts';
 
 export interface Adapter {
@@ -108,6 +110,7 @@ export class Connection {
   async start() {
     const [, what, code = ''] = /^#(login|pair)=(.+)$/.exec(location.hash) ?? [];
     if (what) history.replaceState(null, '', '/');
+    if (!location.hash) returnToLast();
     if (what === 'login') {
       const r = await fetch('/login', { method: 'POST', body: JSON.stringify({ code }) }).catch(() => null);
       if (r?.ok) localStorage.setItem(tokenKey, (await r.json()).token);
@@ -232,6 +235,7 @@ export class Connection {
       case 'forgotten': {
         const next = new Map(sessions), tasks = new Map(boardTasks), told = new Map(briefs);
         for (const m of [next, tasks, told]) m.delete(c.key);
+        setDraft(c.key, '');
         return this.set({ sessions: next, boardTasks: tasks, briefs: told, links: links.filter((l) => l.from !== c.key && l.to !== c.key) });
       }
       case 'inbox_opened':

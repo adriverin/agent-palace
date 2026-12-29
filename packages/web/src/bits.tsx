@@ -70,8 +70,9 @@ export function StatusLine({ session: of }: { session: Session | Planned }) {
 export function GoOn({ item, small = false }: { item: Item; small?: boolean }) {
   const { run, busy, error } = useAction(), { open } = useActs(), { waits } = useStanding(item.session), name = item.session.name || 'Untitled';
   if (waits?.for !== 'you' || waits.to !== 'go on') return null;
-  // Where something has to be decided first, its panel asks.
-  const go = () => (compose(item).mode === 'send' ? void run(() => connection.call('send', { key: item.session.key, text: goOn })) : open(item.session.key));
+  // It was open here when the app stopped, so nobody has to say that it is not open elsewhere. Where something else has to be decided first, its panel asks.
+  const { mode } = compose(item), ours = !!item.session.lastTurn?.stopped && item.session.connection !== 'live' && mode === 'confirm';
+  const go = () => (mode === 'send' || ours ? void run(() => connection.call('send', { key: item.session.key, text: goOn, confirmed: ours })) : open(item.session.key));
   return small ? <IconButton label={error || `Let ${name} go on`} className="go-on" disabled={busy} onClick={go}>{icons.play}</IconButton>
     : <><button type="button" className="go-on" disabled={busy} title={`Writes “${goOn}”`} onClick={go}>{icons.play}{busy ? 'Going on' : 'Go on'}</button><Problem>{error}</Problem></>;
 }

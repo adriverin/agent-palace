@@ -580,6 +580,9 @@ export class ClaudeAdapter implements ProviderAdapter {
   history(id: string, o: { limit?: number } = {}) {
     return this.cli.history(id, o.limit ?? 100);
   }
+  keepsFor() {
+    return this.cli.keeps();
+  }
   listStored(o: { limit?: number } = {}) {
     return this.cli.stored(o.limit ?? 50);
   }
