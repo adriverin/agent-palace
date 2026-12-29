@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import {
   addEvent, applyEvent, atWork, chosenTask, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, newSession, NotPossible, sessionKey, suggestPrefix, survivesRestart, withTold,
   type AdapterHealth, type AgentEvent, type Answer, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type ProviderAdapter, type Session, type TaskState, type Usage,
 } from '@acc/core';
-import { projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
+import { isKnown, projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
 import type { CampusConfig, CampusExport, CampusExportOptions, CampusMap } from '@acc/campus/world';
 import { Campus } from './campus.ts';
 import { bringIn, check, exportCampus } from './campus-file.ts';
@@ -82,6 +82,8 @@ function commonFolder(folders: string[]): string | null {
   return shared.split(path.sep).length > 2 && !os.homedir().startsWith(shared) ? shared : null;
 }
 
+/** What a summary can be about. */
+export type Subject = { key: string } | { project: string; task?: string };
 /** What a number counts within. */
 type Spot = Pick<Session, 'project' | 'task'>;
 
@@ -107,7 +109,7 @@ export class Hub {
   private boards: Boards;
   /** The board question last shown for a session, so that dismissing it is final. */
   private asked = new Map<string, string>();
-  /** Summaries, by the key of a session or `project:` and its name. */
+  /** Summaries, by the key of a session, by `project:` and its name, or by the `taskKey` of a task. */
   readonly briefs = new Map<string, Brief>();
   settings!: Settings;
   /** By project and name. */
@@ -261,7 +263,7 @@ export class Hub {
    * wait for anything.
    */
   asOne(f: () => void) {
-    const maps = [this.tasks, this.projects, this.links, this.layout, this.chain.planned] as Map<string, unknown>[], were = maps.map((m) => [...m]), { config } = this.campus;
+    const maps = [this.tasks, this.projects, this.links, this.layout, this.chain.planned, this.briefs] as Map<string, unknown>[], were = maps.map((m) => [...m]), { config } = this.campus;
     const outer = this.held, changes: Change[] = (this.held = []);
     try {
       this.store.atOnce(f);
@@ -519,6 +521,11 @@ export class Hub {
     this.store.setBrief(subject, brief);
     this.tell({ type: 'brief', subject, brief });
   }
+  private dropBrief(subject: string) {
+    if (!this.briefs.delete(subject)) return;
+    this.store.dropBrief(subject);
+    this.tell({ type: 'brief', subject, brief: null });
+  }
   private writer(all: Session[]): ProviderAdapter {
     const able = [...this.adapters.values()].filter((a) => a.oneOff), chosen = able.find((a) => a.id === this.settings.summariesBy), well = able.filter((x) => this.health.get(x.id)?.ok);
     // If it can be done by the provider that has seen it all already, no other one gets to see it.
@@ -532,57 +539,77 @@ export class Hub {
     return a?.oneOff && this.health.get(a.id)?.ok ? a : null;
   }
   /** The agents of a project that are not done, latest first. More than a dozen would not fit one summary. */
-  private inProject(project: string): Session[] {
-    return [...this.sessions.values()].filter((s) => s.project === project && s.directs === null && s.cwd && s.taskState !== 'done' && (s.connection !== 'stored' || s.origin === 'app')).sort((a, b) => b.lastEventAt - a.lastEventAt).slice(0, 12);
+  private inProject(project: string, task?: string): Session[] {
+    return [...this.sessions.values()].filter((s) => s.project === project && (task === undefined || s.task === task) && s.directs === null && s.cwd && s.taskState !== 'done' && (s.connection !== 'stored' || s.origin === 'app')).sort((a, b) => b.lastEventAt - a.lastEventAt).slice(0, 12);
   }
 
-  /** Writes the summary of one agent, or of all agents of a project and the project itself. */
-  summarise(what: { key: string } | { project: string }): Promise<void> {
-    const subject = 'key' in what ? what.key : projectSubject(what.project);
+  /**
+   * Writes the summary of one agent, or of a project or a task in it, together with those of its agents that went on.
+   * `along`: with a project also its tasks in which something has happened, in the same question.
+   */
+  summarise(what: Subject, along = false): Promise<void> {
+    const subject = 'key' in what ? what.key : what.task ? taskKey(what.project, what.task) : projectSubject(what.project);
     let running = this.summarising.get(subject);
     if (!running) {
-      running = this.write(what).finally(() => this.summarising.delete(subject));
+      running = this.write(what, along).finally(() => this.summarising.delete(subject));
       this.summarising.set(subject, running);
     }
     return running;
   }
-  private async write(what: { key: string } | { project: string }) {
-    const all = 'key' in what ? [this.get(what.key).s] : this.inProject(what.project), started = Date.now();
-    const project = 'key' in what ? all[0]!.project : what.project, whole = 'key' in what ? undefined : await this.background(project);
-    const a = this.writer([...all, ...(whole?.steps ?? []).flatMap((s) => (s.of === 'agent' ? this.sessions.get(s.key) ?? [] : []))]);
+  private async write(what: Subject, along: boolean) {
+    const only = 'key' in what || !what.task ? undefined : this.task(what.project, what.task), all = 'key' in what ? [this.get(what.key).s] : this.inProject(what.project, only?.name), started = Date.now();
+    const project = 'key' in what ? all[0]!.project : what.project, whole = !('key' in what) && !only, past = 'key' in what ? undefined : await this.background(project, only?.name);
+    const tasks = (only ? [only] : along ? this.movedTasks(project) : []).map((t) => ({ t, of: this.stamp(t) }));
+    const a = this.writer([...all, ...(past?.steps ?? []).flatMap((s) => (s.of === 'agent' ? this.sessions.get(s.key) ?? [] : []))]);
     const material = await Promise.all(all.map(async (session): Promise<Material> => {
       const before = this.briefs.get(session.key) as Brief<AgentBrief> | undefined, task = this.boardTasks.get(session.key);
       // What has not changed needs no second reading.
-      const known = whole && before && before.madeAt > session.lastEventAt;
+      const known = past && before && before.madeAt > session.lastEventAt;
       const items = known ? [] : await this.latest(session, before?.body);
       const about = this.tasks.get(taskId(session.project, session.task))?.about;
       // The name of the default task is no word of the user's about this one.
       const named = about ? session.task : chosenTask(session, this.tasks.values());
       return { session: named === session.task ? session : { ...session, task: named }, code: this.codeOf(session), items, ...(known || (before && items.length) ? { before: before!.body } : {}), ...(about ? { task: about } : {}), ...(task ? { kanvas: `${task.id} ${this.boards.get(task.board)?.tasks.find((t) => t.id === task.id)?.title ?? ''}` } : {}) };
     }));
-    if (material.every((m) => !m.items.length && !m.before) && !whole?.steps.length) throw new NotPossible(whole ? 'Nothing has happened in this project yet.' : 'There is no conversation to summarise yet.');
-    const answer = await a.oneOff!(question(project, material, whole), schemaFor(!!whole));
+    if (material.every((m) => !m.items.length && !m.before) && !past?.steps.length) throw new NotPossible(only ? 'Nothing has happened in this task yet.' : past ? 'Nothing has happened in this project yet.' : 'There is no conversation to summarise yet.');
+    const answer = await a.oneOff!(question(project, material, past, tasks.map(({ t }) => t), whole), schemaFor(whole, tasks.length));
     if (this.stopped) return;
-    const { project: overall, agents } = readAnswer(answer, all.length), by = a.oneOffModel ?? a.id;
+    const { project: overall, tasks: told, agents } = readAnswer(answer, material.filter((m) => !isKnown(m)).length && all.length, tasks.length), by = a.oneOffModel ?? a.id;
     for (const [n, body] of agents) {
       const { key } = all[n]!;
       if (!this.sessions.has(key) || !material[n]!.items.length) continue;
       this.setBrief(key, { body: { ...body, of: of(all[n]!) }, madeAt: started, by });
       this.nameAfter(key);
     }
-    if (overall) this.setBrief(projectSubject(project), { body: { ...(whole!.story.length ? { story: whole!.story } : {}), ...overall }, madeAt: started, by });
+    for (const [n, body] of told) {
+      const { t, of } = tasks[n]!;
+      // It can have been renamed or removed meanwhile.
+      if (this.tasks.has(taskId(t.project, t.name))) this.setBrief(taskKey(t.project, t.name), { body: { ...body, of }, madeAt: started, by });
+    }
+    if (overall) this.setBrief(projectSubject(project), { body: { ...(past!.story.length ? { story: past!.story } : {}), ...overall }, madeAt: started, by });
   }
-  /** What the summary of a project is written from, besides its open agents. */
-  private async background(project: string): Promise<Background> {
+  /** What has come of a task so far, short enough to compare: who is on it, what each finished last, and what is still planned. */
+  private stamp(t: Task): string {
+    const on = this.workersOf(t).filter((s) => s.lastTurn).map((s) => `${s.key} ${s.lastTurn!.endedAt} ${s.taskState === 'done'}`).sort(), later = [...this.chain.planned.values()].filter((p) => p.project === t.project && p.task === t.name).map((p) => p.key).sort();
+    return createHash('sha256').update(JSON.stringify([t.about, on, later])).digest('base64url').slice(0, 16);
+  }
+  /** The tasks in which something has happened since their summaries were written. Where all is in the default one, the summary of the project says it already. */
+  private movedTasks(project: string): Task[] {
+    const all = [...this.tasks.values()].filter((t) => t.project === project && this.workersOf(t).some((s) => s.lastTurn));
+    return all.filter((t) => !(all.length === 1 && isDefault(t)) && (this.briefs.get(taskKey(project, t.name))?.body as ProjectBrief | undefined)?.of !== this.stamp(t)).slice(0, 8);
+  }
+  /** What the summary of a project or a task is written from, besides its open agents. */
+  private async background(project: string, task?: string): Promise<Background> {
+    if (task !== undefined) return { ...(await this.pastOf(project, 40, task)), readme: '', story: [] };
     const folder = this.folderOf(project), before = this.briefs.get(projectSubject(project))?.body as ProjectBrief | undefined;
     return { ...(await this.pastOf(project, 60)), readme: folder ? readme(folder) : '', story: before?.story ?? [] };
   }
-  /** What happened in a project, latest first. */
-  async pastOf(project: string, limit = 40): Promise<Past> {
+  /** What happened in a project, latest first. For one task, only what its agents came to: nobody can say to which one a commit belongs. */
+  async pastOf(project: string, limit = 40, task?: string): Promise<Past> {
     // One more than asked for shows whether there are any left.
-    const folder = this.folderOf(project), git = folder ? await log(folder, limit + 1).catch(() => null) : null;
+    const folder = task === undefined ? this.folderOf(project) : undefined, git = folder ? await log(folder, limit + 1).catch(() => null) : null;
     const { commits = [], ...rest } = git ?? {}, latest = new Set<string>();
-    const results = this.store.results(project, limit + 1).flatMap((r): Step[] => {
+    const results = this.store.results(project, limit + 1, task).flatMap((r): Step[] => {
       const s = this.sessions.get(r.key), b = this.briefs.get(r.key) as Brief<AgentBrief> | undefined;
       if (!s) return [];
       // Its summary says better what it came to than how its answer began, but only what it came to last.
@@ -611,7 +638,7 @@ export class Hub {
     // Agents often finish together, and one summary covers them all.
     this.due.set(project, setTimeout(() => {
       this.due.delete(project);
-      if (this.settings.autoSummaries) void this.summarise({ project }).catch(() => {}); // the old one stays, marked as old
+      if (this.settings.autoSummaries) void this.summarise({ project }, true).catch(() => {}); // the old one stays, marked as old
     }, Math.max(15_000, last + pause - Date.now())));
   }
   set(change: Partial<Settings>) {
@@ -1121,6 +1148,7 @@ export class Hub {
   private dropTask(t: Task) {
     this.tasks.delete(taskId(t.project, t.name));
     this.store.removeTask(t);
+    this.dropBrief(taskKey(t.project, t.name));
     this.tell({ type: 'tasks', tasks: [...this.tasks.values()] });
   }
   task(project: string, name: string): Task {
@@ -1158,6 +1186,8 @@ export class Hub {
       this.saveTask({ ...t, name });
       for (const s of workers) this.keep({ ...s, task: name });
       this.chain.taskRenamed(project, from, name);
+      const brief = this.briefs.get(taskKey(project, from));
+      if (brief) this.setBrief(taskKey(project, name), brief);
       this.dropTask(t);
     });
     return name;

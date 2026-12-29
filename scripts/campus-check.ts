@@ -6,18 +6,14 @@ import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { generate, theMap, townId, type CampusConfig, type CampusFile } from '@acc/campus/world';
 import type { Viewpoint } from '@acc/campus/engine/types';
-import { edge, T } from '../packages/campus/src/engine/map.ts';
-import { Camera } from '../packages/campus/src/engine/camera.ts';
 import { hues } from '@acc/campus/engine/colours';
+import { handsOn } from './campus-hands.ts';
 import { openDemo } from './chrome.ts';
 
 const { demo, folder, keys, page, browser, check, quiet, end, signIn, shot, panel, card, dock, show, tab, entry, projects, seen, gone, listen, phone } = await openDemo();
 const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
 const map = page.locator('.campus canvas').first(), hint = page.locator('.campus-hint'), trail = page.getByRole('navigation', { name: 'Where you are' });
 const dialog = page.getByRole('dialog'), key = (s: string) => page.keyboard.press(s), message = dock.getByRole('textbox');
-/** Where the character came to rest last. */
-const viewpoint = () => page.evaluate(() => JSON.parse(localStorage.getItem('acc-campus-position')!) as Viewpoint);
-const position = async () => (await viewpoint()).at;
 const moved = (from: { x: number; y: number }) => page.waitForFunction((a) => { const b = JSON.parse(localStorage.getItem('acc-campus-position')!).at; return a.x !== b.x || a.y !== b.y; }, from);
 const layout = (): CampusConfig => demo.hub.campus.config;
 const find = async (q: string) => {
@@ -28,32 +24,8 @@ const find = async (q: string) => {
 const close = async () => { await key('Escape'); await page.locator('dialog').waitFor({ state: 'detached' }); };
 const enter = async () => { await key('g'); await seen(trail); };
 
-/** Where a tile is on the screen, worked out as the engine does it. */
-async function onScreen(x: number, y: number) {
-  // The camera follows the last step and writes the position 250 ms after it stops.
-  await page.waitForTimeout(1200);
-  const v = await viewpoint(), world = generate(layout(), v.place), box = (await page.locator('.campus-world').boundingBox())!, covered = await page.locator('.side').count(), c = new Camera();
-  const b = world.bounds;
-  c.w = box.width; c.h = box.height; c.insets = { top: 56, bottom: 128, left: covered ? 296 : 0, right: 0 };
-  c.land = { x: (b.x - edge / 3) * T, y: (b.y - edge / 3) * T, w: (b.w + (2 * edge) / 3) * T, h: (b.h + (2 * edge) / 3) * T };
-  c.zoom = c.goal = v.zoom;
-  // After a click the picture stays where it is, also if that is a little over the edge of the land.
-  if (v.camera) { c.x = v.camera.x * T; c.y = v.camera.y * T; }
-  // Otherwise the engine centres it ten pixels above the character's feet.
-  else c.snap({ x: v.at.x * T, y: v.at.y * T - 10 });
-  const o = c.origin();
-  return { x: box.x + o.x + x * T * v.zoom, y: box.y + o.y + y * T * v.zoom };
-}
-/** Drags the picture until the place is in the open part. */
-async function locate(x: number, y: number) {
-  for (let n = 0; ; n++) {
-    const p = await onScreen(x, y), dx = p.x < 340 ? 380 - p.x : p.x > 1240 ? 1200 - p.x : 0, dy = p.y < 200 ? 240 - p.y : p.y > 740 ? 700 - p.y : 0;
-    if ((!dx && !dy) || n > 5) return p;
-    const by = (d: number, most: number) => Math.max(-most, Math.min(most, d));
-    await page.mouse.move(860, 440); await page.mouse.down(); await page.mouse.move(860 + by(dx, 480) / 2, 440 + by(dy, 230) / 2); await page.mouse.move(860 + by(dx, 480), 440 + by(dy, 230)); await page.mouse.up();
-  }
-}
-const click = async (x: number, y: number) => { const p = await locate(x, y); await page.mouse.click(p.x, p.y); };
+const { viewpoint, onScreen, locate, click } = handsOn(page, () => layout());
+const position = async () => (await viewpoint()).at;
 
 const world = (project: string) => generate(layout(), townId(project));
 const jump = async (q: string, how = 'Enter') => { await find(q); await key(how); };
@@ -505,13 +477,15 @@ try {
     await close();
   });
 
-  const hidden = notice.getByText('website is hidden');
+  const hidden = notice.getByText('website is hidden'), tick = (name: string) => dialog.getByRole('checkbox', { name: new RegExp(`^${name}`) });
   const hide = async () => {
     await show('website');
     await crumb('About website').click();
-    await button('Hide from the campus').click();
+    await button('Hide from campus').click();
+    await tick('website').check();
     await seen(hidden);
     await there(theMap);
+    await close();
   };
   await check('hiding a town leaves its project and its requests alone, and N still opens them', async () => {
     const count = () => page.locator('.campus-actions .urgent').innerText(), before = await count();
@@ -521,6 +495,7 @@ try {
     assert.equal(await count(), before);
     await shot('campus-hidden');
     await button('Close this message').click();
+    await gone(hidden);
     await show('website');
     await seen(hidden);
     await button('Show it again').click();
@@ -548,16 +523,51 @@ try {
       if (crossed && sawPanel) break;
     }
     assert(crossed && sawPanel, 'N must reach both the other town and the hidden one');
+    // The place where it was hidden also brings it back.
     await button('Campus settings').click();
-    await button('Show website').click();
-    await gone(button('Show website'));
+    await button('Hide from campus').click();
+    await tick('website').uncheck();
     await close();
     assert.deepEqual(town(), was);
-    await hide();
+    await show('website');
+    await there(townId('website'));
+  });
+
+  await check('one list hides projects and tasks, finds them, and shows all of them again', async () => {
+    const before = JSON.stringify(layout()), names = () => world('shop').buildings.map((b) => b.name);
+    await show('shop');
+    await there(townId('shop'));
     await button('Campus settings').click();
-    await button('Undo the change to website').click();
-    await gone(button('Show website'));
+    await button('Hide from campus').click();
+    const list = dialog.getByRole('region', { name: 'Hide from campus' }), task = names().find((n) => n.startsWith('Ship version'))!;
+    await tick(task).check();
+    await seen(list.getByText('1 hidden', { exact: true }));
+    assert(!names().includes(task));
+    await seen(list.getByText(/^1 of \d tasks hidden$/));
+    await tick('website').check();
+    await seen(list.getByText('2 hidden', { exact: true }));
+    // The tasks of a hidden project are hidden with it, and have nothing of their own to choose.
+    assert(await list.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: /^website/ }) }).getByRole('checkbox', { disabled: true }).first().isChecked());
+    await shot('campus-hide-list');
+    const find = list.getByLabel('Find a project or task');
+    await find.fill(task);
+    await seen(tick('shop'));
+    await gone(tick('website'));
+    await find.fill('');
+    await button('Show all').click();
+    await seen(list.getByText('Nothing is hidden', { exact: true }));
+    assert.equal(JSON.stringify(layout()), before);
+    assert.equal(await list.getByRole('checkbox', { checked: true }).count(), 0);
+    // A task alone: whoever is in it can still be opened, and its own sheet leads back to the list.
+    await tick(task).check();
     await close();
+    await jump(task);
+    await seen(dialog.getByText('Hidden from the campus'));
+    await button('Hide from campus').click();
+    await tick(task).uncheck();
+    await close();
+    assert.equal(JSON.stringify(layout()), before);
+    await show('website');
     await there(townId('website'));
   });
 

@@ -60,11 +60,13 @@ export async function exportCampus(hub: Hub, { level, projects: wanted, keepName
   const selected = config.towns.filter((t) => !wanted || wanted.some((p) => shown(p) === shown(t.project)));
   const towns = selected.filter((t) => !t.hidden && !t.closed);
   const names = towns.map((t) => t.project).sort(byText), projectsByTown = new Map(towns.map((t) => [t.id, t.project]));
-  const buildings = config.buildings.filter((b) => !b.closed && (b.id === castle || projectsByTown.has(b.town)));
+  const buildings = config.buildings.filter((b) => !b.closed && !b.hidden && (b.id === castle || projectsByTown.has(b.town)));
   const living = new Map(buildings.map((b) => [b.id, b]));
   const hidden = selected.filter((t) => t.hidden).length, closed = selected.filter((t) => t.closed && !t.hidden).length;
+  const away = config.buildings.filter((b) => b.hidden && !b.closed && projectsByTown.has(b.town)).length;
   const finished = config.buildings.filter((b) => b.closed && b.prefix && selected.some((t) => t.id === b.town)).length;
   if (hidden) left.push(`${some(hidden, 'hidden project')} and everything in ${hidden === 1 ? 'it' : 'them'}.`);
+  if (away) left.push(`${some(away, 'hidden task')} and everybody in ${away === 1 ? 'it' : 'them'}.`);
   if (closed) left.push(`${some(closed, 'closed project')}.`);
   if (finished) left.push(`${some(finished, 'closed task')}.`);
 

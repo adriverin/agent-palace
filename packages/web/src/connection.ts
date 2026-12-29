@@ -84,6 +84,8 @@ export class Connection {
   onOpened: (item: InboxItem) => void = () => {};
   /** A card has started, and goes on under the key of its agent. Said just before the state changes. */
   onBecame: (from: string, to: string) => void = () => {};
+  /** Which session a planned agent became, by its old key. */
+  readonly became = new Map<string, string>();
   private state: State = { link: 'connecting', adapters: [], sessions: new Map(), inbox: new Map(), layout: new Map(), links: [], planned: new Map(), boards: new Map(), boardTasks: new Map(), briefs: new Map(), cardProblem: '', settings: { cardSummaries: false, autoSummaries: false, summariesBy: '', network: false, handOver: true, planTasks: true }, tasks: [], projects: [], devices: [], door: {} };
   private listeners = new Set<() => void>();
   /** Several changes are being made that are one step. */
@@ -265,7 +267,7 @@ export class Connection {
         return this.set({ planned: new Map(planned).set(c.planned.key, c.planned) });
       case 'unplanned':
       case 'became': {
-        if (c.type === 'became') this.onBecame(c.from, c.to);
+        if (c.type === 'became') { this.became.set(c.from, c.to); this.onBecame(c.from, c.to); }
         const next = new Map(planned), places = new Map(layout), old = c.type === 'became' ? c.from : c.key;
         for (const m of [next, places]) m.delete(old);
         if (c.type === 'unplanned') return this.set({ planned: next, layout: places });

@@ -5,6 +5,7 @@ import { edit } from '../src/world/edit.ts';
 import { sizes, type CampusConfig, type Entities } from '../src/world/config.ts';
 import { apart, freePlots, samePlot, unclaimed } from '../src/world/land.ts';
 import { buildingId, castle, townHallId, townId } from '../src/world/types.ts';
+import { generate } from '../src/world/generate.ts';
 import { settle } from '../src/world/settle.ts';
 import { crowd, invented } from './world-invented.ts';
 
@@ -111,6 +112,10 @@ test('edits are all or none, restricted to one town, and hiding keeps desks', ()
   const hidden = allocate(edit(c, [{ type: 'hide', id: town }]), e);
   assert.deepEqual(hidden.desks, c.desks);
   assert.deepEqual(edit(hidden, [{ type: 'show', id: town }]), c);
+  const less = allocate(edit(c, [{ type: 'hide', id: task }]), e), names = (c: CampusConfig) => generate(c, town).buildings.map((b) => b.id);
+  assert.deepEqual([less.desks, names(less)], [c.desks, names(c).filter((id) => id !== task)]);
+  assert.deepEqual(edit(less, [{ type: 'show', id: task }]), c);
+  for (const id of [castle, townHallId('shop')]) assert.throws(() => edit(c, [{ type: 'hide', id }]), /cannot be hidden/);
   const changed = edit(c, [{ type: 'rename', id: task, name: ' Test  one ' }, { type: 'recolour', id: town, hue: 2 }, { type: 'scenery', id: town, scenery: 'pines' }, { type: 'style', id: task, style: 'stone' }, { type: 'motif', id: task, motif: 'library' }, { type: 'landmark', id: town, landmark: 'rocket' }]);
   assert.equal(changed.buildings.find((b) => b.id === task)!.label, 'Test one');
   assert.equal(changed.towns.find((t) => t.id === town)!.landmark, 'rocket');

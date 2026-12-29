@@ -425,9 +425,10 @@ test('closed tasks and hidden projects leave no places, agents or links in an ex
   hub.campus.look();
   hub.edit(old, { taskState: 'done' });
   hub.addTask('shop', 'Future');
-  hub.campus.edit([{ type: 'hide', id: townId('site') }]);
+  hub.addTask('shop', 'Secret plan');
+  hub.campus.edit([{ type: 'hide', id: townId('site') }, { type: 'hide', id: buildingId('shop', hub.tasks.get('shop\nSecret plan')!.prefix) }]);
   const { file, left } = await exportCampus(hub, { level: 'template' }, who);
-  assert.ok(left.some((x) => x.includes('hidden project')) && left.some((x) => x.includes('closed task')));
+  assert.ok(left.some((x) => x.includes('hidden project')) && left.some((x) => x.includes('1 hidden task')) && left.some((x) => x.includes('closed task')));
   assert.deepEqual(file.agents, []);
   assert.deepEqual(file.projects.map((p) => p.tasks.map((t) => t.name)), [['Future']]);
   assert.deepEqual(file.towns.map((p) => p.project), ['shop']);

@@ -76,7 +76,8 @@ export function drawLandmarks(sheet: Sheet) {
 }
 
 // ------------------------------------------------------- signs above heads and on floors
-const tones: Record<string, Rgb> = { need: 0xf08a1d, work: 0x2f78f5, good: 0x16a47d, fail: 0xd4333d, idle: 0x8e8e93, lead: 0x7a5af0, waits: 0x12879c, limit: 0x5f5678 };
+// The marks are those of the page (packages/web/src/icons.tsx), so that a state has the same one everywhere.
+const tones: Record<string, Rgb> = { need: 0xf08a1d, work: 0x2f78f5, good: 0x16a47d, fail: 0xd4333d, idle: 0x8e8e93, lead: 0x7a5af0, waits: 0x4588a8, limit: 0xb23a88 };
 export function drawSigns(sheet: Sheet) {
   /** A round bubble with a point below. Shape and mark say it too, not the colour alone. */
   const bubble = (name: string, tone: Rgb, mark: (p: Pix) => unknown, square = false) => sheet.add(`sign-${name}`, draw(20, 22, (p) => {
@@ -97,8 +98,10 @@ export function drawSigns(sheet: Sheet) {
   bubble('start', tones.need!, (p) => p.poly([[7, 4], [15, 9], [7, 14]], w));
   bubble('good', tones.good!, (p) => p.line(5, 9, 8, 12, w, 2).line(8, 12, 14, 5, w, 2));
   const glass = ['wwwwwwww', '.w....w.', '.wwwwww.', '..wwww..', '...ww...', '..w..w..', '.w.ww.w.', '.wwwwww.', 'wwwwwwww'];
-  bubble('waits', tones.waits!, (p) => p.map(6, 4, glass, { w }));
-  bubble('limit', tones.limit!, (p) => p.rect(6, 5, 3, 8, w).rect(11, 5, 3, 8, w), true);
+  // Sand that runs, and one that hangs on another.
+  bubble('limit', tones.limit!, (p) => p.map(6, 4, glass, { w }));
+  const link = ['.ww....www.', 'w..w..wwwww', 'w..wwwwwwww', 'w..w..wwwww', '.ww....www.'];
+  bubble('waits', tones.waits!, (p) => p.map(4, 7, link, { w }));
   // For each state one that can be told by its outline alone, for when nobody can be made out: on the floor, and over heads from further away.
   const seal = (name: string, tone: Rgb, shape: (p: Pix, c: Rgb) => unknown, mark: (p: Pix) => unknown) => sheet.add(`state-${name}`, draw(24, 24, (p) => {
     const inner = draw(24, 24, (q) => shape(q, tone)), wide = new Pix(24, 24);
@@ -110,13 +113,13 @@ export function drawSigns(sheet: Sheet) {
   const round = (p: Pix, c: Rgb) => p.ball(12, 12, 9, 9, c), square = (p: Pix, c: Rgb) => p.rect(4, 3, 16, 18, c).rect(3, 4, 18, 16, c);
   seal('need', tones.need!, (p, c) => p.poly([[12, 1], [23, 21], [1, 21]], c), (p) => p.rect(11, 8, 3, 7, w).rect(11, 17, 3, 3, w));
   for (const f of [0, 1]) seal(`work${f}`, tones.work!, round, (p) => { for (let i = 0; i < 3; i++) p.rect(6 + i * 5, i === 1 ? (f ? 8 : 12) : f ? 12 : 9, 3, 3, w); });
-  seal('waits', tones.waits!, (p, c) => p.poly([[12, 1], [23, 12], [12, 23], [1, 12]], c), (p) => p.map(8, 8, glass, { w }));
-  seal('limit', tones.limit!, (p, c) => p.poly([[8, 2], [16, 2], [22, 8], [22, 16], [16, 22], [8, 22], [2, 16], [2, 8]], c), (p) => p.rect(8, 7, 3, 10, w).rect(13, 7, 3, 10, w));
+  seal('waits', tones.waits!, (p, c) => p.poly([[12, 1], [23, 12], [12, 23], [1, 12]], c), (p) => p.map(7, 10, link, { w }));
+  seal('limit', tones.limit!, (p, c) => p.poly([[8, 2], [16, 2], [22, 8], [22, 16], [16, 22], [8, 22], [2, 16], [2, 8]], c), (p) => p.map(8, 8, glass, { w }));
   seal('good', tones.good!, round, (p) => p.line(7, 12, 10, 15, w, 3).line(10, 15, 17, 8, w, 3));
   seal('fail', tones.fail!, square, (p) => p.line(7, 7, 16, 16, w, 3).line(16, 7, 7, 16, w, 3));
-  seal('idle', 0xb9bac2, (p, c) => p.ball(12, 12, 6, 6, c), (p) => p.rect(9, 11, 6, 2, 0x55555c));
-  seal('off', 0x77777f, (p, c) => p.ball(12, 12, 6, 6, c), (p) => p.map(9, 8, ['wwww', '...w', '.ww.', '....', '.w..'], { w }));
-  seal('planned', 0xf4f2fa, (p, c) => p.ball(12, 12, 8, 8, c), (p) => p.fill((x, y) => { const d = Math.hypot(x + 0.5 - 12, y + 0.5 - 12); return d > 6.4 && d < 8.2 && (Math.floor((Math.atan2(y - 11.5, x - 11.5) + 3.15) * 2.55) & 1) ? 0x77707f : null; }).rect(11, 7, 2, 6, 0x4a4456).rect(11, 11, 5, 2, 0x4a4456));
+  seal('idle', 0xb9bac2, (p, c) => p.ball(12, 12, 6, 6, c), (p) => p.rect(9, 9, 2, 6, 0x55555c).rect(13, 9, 2, 6, 0x55555c));
+  seal('off', 0x77777f, (p, c) => p.ball(12, 12, 6, 6, c), (p) => p.map(8, 9, ['..w..w..', '..w..w..', 'www..www', '..w..w..', '..w..w..'], { w }));
+  seal('planned', 0xf4f2fa, (p, c) => p.ball(12, 12, 8, 8, c), (p) => p.fill((x, y) => { const d = Math.hypot(x + 0.5 - 12, y + 0.5 - 12); return d > 6.4 && d < 8.2 && (Math.floor((Math.atan2(y - 11.5, x - 11.5) + 3.15) * 2.55) & 1) ? 0x77707f : null; }).poly([[10, 7], [16, 12], [10, 17]], 0x4a4456));
   bubble('lead', tones.lead!, (p) => p.map(5, 5, ['w...ww...w', 'ww..ww..ww', 'wwwwwwwwww', 'wwwwwwwwww', '.wwwwwwww.'], { w }));
   // Small, without a point: at rest, and the one who sleeps.
   sheet.add('sleep0', draw(12, 10, (p) => { p.map(2, 2, ['wwww', '..w.', '.w..', 'wwww'], { w: 0xffffff }).outline(0.8); }), 6, 9);

@@ -110,11 +110,12 @@ export function layout(things: readonly Thing[]): Column[] {
 /** A town keeps its land when it is imported, even under a different name. */
 export const townSeed = (dice: number) => `town-${dice}`;
 
-/** What is open in a place, and what is in its middle. The site for the next one is not in it. */
+export const visible = (p: { hidden?: true; closed?: number }) => !p.hidden && !p.closed;
+/** What one sees in a place, and what is in its middle. The site for the next one is not in it. */
 export function things(config: CampusConfig, place: string): Thing[] {
-  const buildings = config.buildings.filter((b) => b.town === place && !b.closed).map((b) => ({ plot: b.plot!, high: heights[b.size]! }));
+  const buildings = config.buildings.filter((b) => b.town === place && visible(b)).map((b) => ({ plot: b.plot!, high: heights[b.size]! }));
   if (!buildings.some((b) => samePlot(b.plot, middle))) buildings.push({ plot: middle, high: heights[0]! });
-  return place === theMap ? [...buildings, ...config.towns.filter((t) => !t.closed && !t.hidden).map((t) => ({ plot: t.plot!, high: townHigh }))] : buildings;
+  return place === theMap ? [...buildings, ...config.towns.filter(visible).map((t) => ({ plot: t.plot!, high: townHigh }))] : buildings;
 }
 /** The next one gets this land. */
 export const nextThing = (plot: Plot, place: string): Thing => ({ plot, high: place === theMap ? townHigh : heights[0]! });

@@ -3,6 +3,7 @@ import type { Command, InboxItem, ModelChoice, Session, Usage } from '@acc/core'
 import { codeOf, isDefault } from '@acc/core/codes';
 import { atWork, finishedAt, stageOf, type Stage } from '@acc/core/finished';
 import { usedUp } from '@acc/core/limits';
+import { countOf, inWords, standing, type Kind, type World } from './standing.ts';
 import type { Abilities, AgentBrief, Board, BoardTask, Brief, Link, Planned, Project, ProjectBrief, Task, TaskRef } from '@acc/daemon/hub';
 
 export type Briefs = Map<string, Brief>;
@@ -49,58 +50,39 @@ export function byDay<T extends { at: number }>(steps: T[], now: number): { day:
   return [...days].map(([at, of]) => ({ day: at === today ? 'Today' : at === yesterday ? 'Yesterday' : new Date(at).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', ...(year(at) === year(now) ? {} : { year: 'numeric' }) }).replace(',', ''), steps: of }));
 }
 
-/** An attached agent sends events all the time while it works. Silence is worth showing. */
-const quietAfter = 60_000;
-
+export * from './standing.ts';
+const nothing: World = { sessions: new Map(), planned: new Map(), tasks: [], links: [], boards: new Map(), boardTasks: new Map(), adapters: [] };
+const tones: Record<Kind, Tone> = { fail: 'fail', need: 'need', limit: 'fail', work: 'work', wait: 'idle', good: 'good', idle: 'idle', planned: 'idle', off: 'off', done: 'off' };
+/** How a session stands by itself. `standing` also knows whom it waits for. */
 export function status(s: Session, now: number): Status {
-  const by = `Reported by ${agentName(s.adapterId)}`;
-  if (s.connection === 'stored' && s.taskState === 'needs_review') return { tone: 'good', label: s.chat ? 'Answered' : 'Finished', time: ago(now - s.lastEventAt), why: 'It finished its last turn and is not running now' };
-  if (s.connection === 'stored') return { tone: 'off', label: 'Not running', time: `last active ${duration(now - s.lastEventAt)} ago`, why: 'No running agent has this conversation open' };
-  if (s.connection === 'disconnected') return { tone: 'fail', label: 'Connection lost', time: '', why: s.connectionNote };
-  const time = `for ${s.sinceExact ? '' : 'over '}${duration(now - s.since)}`;
-  const why = s.sinceExact ? by : `${by}. It was already like this when first seen`;
-  switch (s.execution) {
-    case 'working': {
-      const quiet = now - s.lastEventAt;
-      return { tone: 'work', label: 'Working', time: s.attached && quiet > quietAfter ? `nothing new for ${duration(quiet)}` : time, why };
-    }
-    case 'waiting_permission':
-      return { tone: 'need', label: 'Needs permission', time, why };
-    case 'waiting_input':
-      return s.evidence === 'inferred' ? { tone: 'need', label: 'Asked a question', time, why: 'Worked out from its last message, not reported' } : { tone: 'need', label: 'Needs an answer', time, why };
-    case 'idle':
-      return s.taskState === 'needs_review' ? { tone: 'good', label: s.chat ? 'Answered' : 'Finished', time: s.sinceExact ? ago(now - s.since) : '', why: s.chat ? why : `${why}. You have not marked its result as done` } : { tone: 'idle', label: 'Idle', time, why };
-    case 'failed':
-      return { tone: 'fail', label: 'Failed', time, why: s.lastTurn?.error ?? why };
-    case 'unknown':
-      return { tone: 'off', label: 'State unknown', time: '', why: `${agentName(s.adapterId)} did not report a state` };
-  }
+  const at = standing(s, nothing, now);
+  return { tone: s.connection === 'disconnected' ? 'fail' : tones[at.kind], label: inWords(at), time: at.time, why: at.why };
 }
 
 /** Where an agent belongs, from what needs a person first to what can wait. */
-export type Bucket = 'fail' | 'need' | 'work' | 'review' | 'idle' | 'done';
-export const buckets: Bucket[] = ['fail', 'need', 'work', 'review', 'idle', 'done'];
-export const bucketNames: Record<Bucket, string> = { fail: 'failed', need: 'need you', work: 'working', review: 'finished', idle: 'idle', done: 'done' };
-export const bucketTone: Record<Bucket, Tone> = { fail: 'fail', need: 'need', work: 'work', review: 'good', idle: 'idle', done: 'off' };
+export type Bucket = 'fail' | 'need' | 'limit' | 'work' | 'review' | 'idle' | 'done';
+export const buckets: Bucket[] = ['fail', 'need', 'limit', 'work', 'review', 'idle', 'done'];
+export const bucketTone: Record<Bucket, Tone> = { fail: 'fail', need: 'need', limit: 'fail', work: 'work', review: 'good', idle: 'idle', done: 'off' };
 
 export function bucket(s: Session): Bucket {
-  if (s.taskState === 'done' && !atWork(s)) return 'done';
-  const { tone } = status(s, 0);
-  return tone === 'good' ? 'review' : tone === 'off' ? 'idle' : tone;
+  const { kind } = standing(s, nothing, Date.now());
+  // Nobody knows how that one is, which is for the user to look at.
+  return s.connection === 'disconnected' && kind === 'off' ? 'fail' : kind === 'good' ? 'review' : kind === 'off' || kind === 'wait' || kind === 'planned' ? 'idle' : kind;
 }
-export const bucketLabel = (b: Bucket, n: number) => `${n} ${b === 'need' && n === 1 ? 'needs you' : bucketNames[b]}`;
+export const bucketLabel = (b: Bucket, n: number) => countOf(b === 'review' ? 'good' : b, n);
 
 const matches = (query: string, ...of: string[]) => { const text = of.join(' ').toLowerCase(); return query.toLowerCase().split(/\s+/).every((w) => text.includes(w)); };
-/** `open`: all that is not done. `next`: planned, so there is no agent yet. */
-export type Filter = 'open' | 'next' | Exclude<Bucket, 'fail'>;
-export function visible(s: Session, filter: Filter, query: string, code = ''): boolean {
+/** `open`: all that is not done. */
+export type Filter = 'open' | Kind;
+/** With `w`, those are also found that wait for another agent. */
+export function visible(s: Session, filter: Filter, query: string, code = '', w: World = nothing, now = Date.now()): boolean {
   // Without a query everything matches, and this is asked for every session at each change.
-  if (filter === 'next' || (query.trim() && !matches(query, code, s.name, s.task, s.project, s.branch, s.prompt, s.activity, agentName(s.adapterId), s.key))) return false;
-  const b = bucket(s);
-  if (filter === 'done') return b === 'done';
+  if (query.trim() && !matches(query, code, s.name, s.task, s.project, s.branch, s.prompt, s.activity, agentName(s.adapterId), s.key)) return false;
+  const done = s.taskState === 'done' && !atWork(s);
+  if (filter === 'done') return done;
   // Terminals that were closed elsewhere are history, not open work.
-  if (b === 'done' || (s.connection === 'stored' && s.origin !== 'app')) return false;
-  return filter === 'open' || b === filter || (filter === 'need' && b === 'fail');
+  if (done || !counts(s)) return false;
+  return filter === 'open' || standing(s, w, now).kind === filter;
 }
 
 const noProject = 'No project';
@@ -344,6 +326,8 @@ export function handing(s: Session, to: Successor): { ok: boolean; note: string 
 
 export const briefOf = (s: Session, briefs: Briefs) => briefs.get(s.key) as Brief<AgentBrief> | undefined;
 export const projectBrief = (project: string, briefs: Briefs) => briefs.get(`project:${project}`) as Brief<ProjectBrief> | undefined;
+/** The summary of a task, by the stored name of its project. Its `headline` is one line, its `status` up to ten sentences. */
+export const taskBrief = ({ briefs }: { briefs: Briefs }, project: string, task: string): Brief<ProjectBrief> | null => (briefs.get(taskKey(project, task)) as Brief<ProjectBrief> | undefined) ?? null;
 /** Whether the agent went on after its summary was written. */
 export const outdated = (s: Session, b: Brief) => s.lastEventAt > b.madeAt;
 /** Whether a summary is about the last prompt, so that it can stand on the card in its place. */
@@ -400,10 +384,6 @@ export function progress(s: Session): Progress | null {
   return { done, total: s.plan.length, now: (s.plan.find((p) => p.state === 'doing') ?? s.plan.find((p) => p.state === 'todo'))?.text ?? '' };
 }
 
-/** Counts per bucket, without the empty ones. */
-export const split = (all: Session[]): { bucket: Bucket; n: number }[] =>
-  buckets.map((b) => ({ bucket: b, n: all.filter((s) => bucket(s) === b).length })).filter((x) => x.n);
-
 // --- writing to several agents ---------------------------------------------
 
 /** A session's key, `project:` and a name, `task:` with a project and a name, `all`, or `chat:` and a project. */
@@ -437,8 +417,14 @@ export function delivery(item: Item): Delivery {
 export const isPlanned = (key: string) => key.startsWith('next/');
 /** As in the daemon, so with the stored name of the project. */
 export const taskKey = (project: string, name: string) => `task:${project}\n${name}`;
+/** By their ends. A list of lines never changes, there is a new one instead, and this is asked for each card each time. */
+const ended = new WeakMap<Link[], Map<string, Link[]>>();
 /** The lines that have not taken effect yet. */
-export const before = (key: string, links: Link[]) => links.filter((l) => l.kind === 'then' && !l.doneAt && l.to === key);
+export function before(key: string, links: Link[]): Link[] {
+  let by = ended.get(links);
+  if (!by) ended.set(links, (by = Map.groupBy(links.filter((l) => l.kind === 'then' && !l.doneAt), (l) => l.to)));
+  return by.get(key) ?? [];
+}
 
 export interface Ends {
   sessions: Map<string, Item>;
@@ -458,7 +444,7 @@ export interface End {
   sessions: Session[];
 }
 /** Whether it has finished since the line was drawn. */
-const met = (l: Link, e: End) => e.state === 'finished' && (e.sessions.every((s) => s.taskState === 'done') || Math.max(...e.sessions.map((s) => s.lastTurn?.endedAt ?? 0)) > (l.since ?? 0));
+export const met = (l: Link, e: End) => e.state === 'finished' && (e.sessions.every((s) => s.taskState === 'done') || Math.max(...e.sessions.map((s) => s.lastTurn?.endedAt ?? 0)) > (l.since ?? 0));
 export function endOf(key: string, { sessions, planned }: Pick<Ends, 'sessions' | 'planned'>): End | null {
   const of = (all: Session[]): End['state'] => (all.length && all.every((s) => s.taskState === 'done' || finishedAt(s) !== null) ? 'finished' : all.some((s) => ['need', 'fail'].includes(bucket(s))) ? 'held' : 'open');
   if (key.startsWith('task:')) {
@@ -473,20 +459,10 @@ export function endOf(key: string, { sessions, planned }: Pick<Ends, 'sessions' 
 /** It waits for a word from the user. One that has nothing before it just stands there until it is wanted. */
 export const plannedNeeds = (p: Planned, links: Link[]) => p.state === 'failed' || (p.state === 'ready' && before(p.key, links).length > 0);
 
-const both = (names: string[]) => (names.length > 2 ? `${names.length} others` : names.join(' and '));
-/** Its state in words, and what is to happen. */
-export function plannedStatus(p: Planned, links: Link[], ends: Pick<Ends, 'sessions' | 'planned'>): { tone: Tone; label: string } {
-  const asked = p.asked && (ends.sessions.get(p.asked.key)?.session.name || 'The agent before it');
-  switch (p.state) {
-    case 'starting': return { tone: 'work', label: 'Starting' };
-    case 'failed': return { tone: 'fail', label: 'Could not start' };
-    case 'deciding': return { tone: 'idle', label: `${asked} decides` };
-    case 'declined': return { tone: 'idle', label: `${asked} did not start it` };
-    case 'ready': if (before(p.key, links).length) return { tone: 'need', label: 'Can start' };
-  }
-  if (!before(p.key, links).length) return { tone: 'idle', label: 'Not started' };
-  const open = before(p.key, links).flatMap((l) => { const e = endOf(l.from, ends); return e && !met(l, e) ? [e] : []; }), held = open.filter((e) => e.state === 'held'), rests = open.length > 0 && open.every((e) => e.state === 'finished');
-  return { tone: 'idle', label: held.length ? `Held up by ${both(held.map((e) => e.name))}` : rests ? `Waits for more from ${both(open.map((e) => e.name))}` : open.length ? `Waits for ${both(open.map((e) => e.name))}` : 'Starts next' };
+/** Its state in words. With all that the state of the page has, others are called by their codes. */
+export function plannedStatus(p: Planned, links: Link[], ends: Pick<Ends, 'sessions' | 'planned'> & Partial<World>): { tone: Tone; label: string } {
+  const at = standing(p, { ...nothing, ...ends, links }, Date.now());
+  return { tone: tones[at.kind], label: inWords(at) };
 }
 /** What happens once those before it have finished. */
 export function plannedRule(p: Planned, links: Link[], ends: Pick<Ends, 'sessions' | 'planned'>): string {
@@ -495,6 +471,7 @@ export function plannedRule(p: Planned, links: Link[], ends: Pick<Ends, 'session
   const from = before(p.key, links).flatMap((l) => endOf(l.from, ends) ?? []);
   return from.length === 1 ? `if ${from[0]!.name} says so` : 'if the agent before it says so';
 }
-export function visiblePlan(p: Planned, filter: Filter, query: string, links: Link[], code = ''): boolean {
-  return (filter === 'open' || filter === 'next' || (filter === 'need' && plannedNeeds(p, links))) && matches(query, code, p.name, p.task, p.project, p.prompt, agentName(p.adapterId));
+export function visiblePlan(p: Planned, filter: Filter, query: string, w: World, code = '', now = Date.now()): boolean {
+  // That it has not started is true of each of them, whomever it waits for.
+  return (filter === 'open' || filter === 'planned' || standing(p, w, now).kind === filter) && matches(query, code, p.name, p.task, p.project, p.prompt, agentName(p.adapterId));
 }

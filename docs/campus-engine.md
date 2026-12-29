@@ -132,19 +132,19 @@ Below 1.15 the place determines which overview is shown. Zooming on the castle w
 
 ### What an agent does, on every level
 
-Each mood has a colour, an outline and a mark of its own, so that nobody has to go by the colour alone.
+Each mood has a colour, an outline and a mark of its own, so that nobody has to go by the colour alone. Colours and marks are those of the dashboard (`standing.css` and `icons.tsx`). The figures and cards here draw them again, so change both.
 
 | Mood | Sign | At the desk |
 |---|---|---|
 | `need` | orange, a point or a triangle with **!**, **?** or a start arrow | waves, orange screen, the sign moves and glows |
 | `fail` | red square with a cross | slumped, smoke, red screen |
 | `work` | blue circle with moving dots | types or reads, lit screen |
-| `waits` | teal diamond with an hourglass | thinks, hourglass on the screen |
-| `limit` | violet octagon with a pause | slumped, pause on the screen |
+| `waits` | light blue diamond with two linked dots | thinks, two linked dots on the screen |
+| `limit` | magenta octagon with an hourglass | slumped, hourglass on the screen |
 | `good` | green circle with a tick | sits, tick on a green screen |
-| `idle` | small grey dash | sits before a dark prompt |
-| `off` | small grey question mark | grey and asleep, screen off |
-| `planned` | pale clock with a dashed ring | pale and half see-through, screen off, a card on the desk |
+| `idle` | small and grey, with a pause | sits before a dark prompt |
+| `off` | small and grey, with a plug that is out | grey and asleep, screen off |
+| `planned` | pale, with a dashed ring and a start arrow | pale and half see-through, screen off, a card on the desk |
 
 - From 1.15 the figures and screens show it, and a sign stands above whoever is not simply at work. Cards say it in words.
 - Between 0.5 and 1.15 everybody has a sign. Who calls the user has it above the head, and larger. The others have it on the free half of the desk, where it covers neither them nor their screen.

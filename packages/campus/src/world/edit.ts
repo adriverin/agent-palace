@@ -37,8 +37,11 @@ export function edit(config: CampusConfig, edits: readonly CampusEdit[]): Campus
     case 'landmark': town(e.id).landmark = oneOf(e.landmark, landmarks, 'landmark'); break;
     case 'scenery': town(e.id).scenery = oneOf(e.scenery, sceneries, 'scenery'); break;
     case 'motif': building(e.id).motif = oneOf(e.motif, [...motifs, 'bureau'], 'kind of room'); break;
-    case 'hide': town(e.id).hidden = true; break;
-    case 'show': delete town(e.id).hidden; break;
+    case 'hide':
+      if (fixed(place(e.id))) refuse('The castle and town halls cannot be hidden.');
+      place(e.id).hidden = true;
+      break;
+    case 'show': delete place(e.id).hidden; break;
     case 'move': {
       const p = place(e.id);
       if (fixed(p)) refuse('The castle and town halls stay in the middle.');

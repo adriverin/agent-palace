@@ -8,22 +8,17 @@ import { isOpen, label as nameOf } from './campus-lookup.ts';
 import { connection } from './connection.ts';
 import { Dialog } from './dialogs.tsx';
 import { Export, Import } from './campus-files.tsx';
+import { HideList } from './campus-hidden.tsx';
 import { projectOf } from './model.ts';
 
 /** How to take a change back: the same edits with the values from before. */
 interface Undo { id: string; name: string; edits: CampusEdit[] }
 /** Kept here, so that it is still there after a look at the cards. It lasts as long as the page. */
 let steps: Undo[] = [];
-type Page = 'Customise' | 'Export' | 'Import';
-const pages: Page[] = ['Customise', 'Export', 'Import'];
+export type Page = 'Customise' | 'Hide from campus' | 'Export' | 'Import';
+const pages: Page[] = ['Customise', 'Hide from campus', 'Export', 'Import'];
 const say = (s: string) => s[0]!.toUpperCase() + s.slice(1).replaceAll('-', ' ');
 const send = (edits: CampusEdit[]) => connection.call('campus_edit', { edits });
-
-/** Takes a town off the campus, or brings it back to where it was. */
-export async function hideTown(t: TownPlace, off: boolean) {
-  await send([{ type: off ? 'hide' : 'show', id: t.id }]);
-  steps = off ? [...steps, { id: t.id, name: projectOf(t), edits: [{ type: 'show', id: t.id }] }] : steps.filter((u) => u.id !== t.id || u.edits[0]!.type !== 'show');
-}
 
 type Agents = ReadonlyMap<string, AgentView>;
 type Place = TownPlace | BuildingPlace;
@@ -31,15 +26,13 @@ const isTown = (p: Place): p is TownPlace => 'project' in p;
 const shown = (p: Place) => p.label ?? (isTown(p) ? projectOf(p) : p.name);
 const byName = (a: Place, b: Place) => shown(a).localeCompare(shown(b), undefined, { sensitivity: 'base', numeric: true });
 
-export function Settings({ config, agents, first, mover, close, onHidden }: {
-  config: CampusConfig; agents: Agents; /** The place to begin with. */ first: string | null; /** Only this agent is to get another desk there. */ mover: string | null; close: () => void;
-  /** This town is not on the campus any more. */
-  onHidden: (id: string) => void;
+export function Settings({ config, agents, first, begin, mover, close }: {
+  config: CampusConfig; agents: Agents; /** The place to begin with. */ first: string | null; begin: Page; /** Only this agent is to get another desk there. */ mover: string | null; close: () => void;
 }) {
-  const [page, choose] = useState<Page>('Customise'), [moving, setMoving] = useState(mover), [undo, setUndo] = useState(steps);
+  const [page, choose] = useState(begin), [moving, setMoving] = useState(mover), [undo, setUndo] = useState(steps);
   const keep = (now: Undo[]) => setUndo(steps = now);
-  const towns = config.towns.filter(isOpen).sort(byName), hidden = config.towns.filter((t) => t.hidden && !t.closed).sort(byName);
-  const of = (town: string) => config.buildings.filter((b) => b.town === town && !b.closed).sort((a, b) => Number(!!a.prefix) - Number(!!b.prefix) || byName(a, b));
+  const towns = config.towns.filter(isOpen).sort(byName);
+  const of = (town: string) => config.buildings.filter((b) => b.town === town && isOpen(b)).sort((a, b) => Number(!!a.prefix) - Number(!!b.prefix) || byName(a, b));
   const places: Place[] = [...towns, ...of(theMap), ...towns.flatMap((t) => of(t.id))], [id, setId] = useState(first && first !== theMap ? first : places[0]?.id);
   // It stays here if it closes or is hidden meanwhile, with what was begun. Another one never takes its place without a word.
   const place = [...config.towns, ...config.buildings].find((p) => p.id === id) ?? places[0], gone = place && !places.includes(place) ? whyGone(place) : undefined;
@@ -58,13 +51,12 @@ export function Settings({ config, agents, first, mover, close, onHidden }: {
     keep(undo.slice(0, -1));
     if (refused) throw new Error(`The change to ${u.name} cannot be undone any more. ${refused}`);
   });
-  const switchTo = (t: TownPlace, off: boolean) => void run(async () => { await hideTown(t, off); setUndo(steps); if (off) onHidden(t.id); });
   return (
     <Dialog title="Campus settings" onClose={close}>
       <div className="segments campus-pages" role="group" aria-label="Campus settings">
         {pages.map((p) => <button key={p} disabled={busy} aria-pressed={page === p} onClick={() => { choose(p); setError(''); }}>{p}</button>)}
       </div>
-      {page === 'Export' ? <Export towns={towns} /> : page === 'Import' ? <Import close={close} /> : <>
+      {page === 'Export' ? <Export towns={towns} /> : page === 'Import' ? <Import close={close} /> : page === 'Hide from campus' ? <HideList config={config} first={first} /> : <>
         {place ? <>
           <label>Town or building
             <select value={place.id} disabled={busy} onChange={(e) => { setId(e.target.value); setMoving(null); setError(''); }}>
@@ -74,14 +66,10 @@ export function Settings({ config, agents, first, mover, close, onHidden }: {
             </select>
           </label>
           {gone && <p className="campus-gone" role="alert">{gone} What you change here will show when it comes back.</p>}
-          <Customise key={place.id} place={place} gone={!!gone} config={config} agents={agents} mover={moving} edit={edit} busy={busy} hide={isTown(place) && !gone ? () => switchTo(place, true) : undefined}>
+          <Customise key={place.id} place={place} gone={!!gone} config={config} agents={agents} mover={moving} edit={edit} busy={busy}>
             {last && <button type="button" disabled={busy} onClick={() => takeBack(last)}>Undo the change to {last.name}</button>}
           </Customise>
         </> : <p className="why">No town is on the campus.</p>}
-        {hidden.length > 0 && <section className="campus-hidden" aria-label="Hidden from the campus">
-          <h3>Hidden from the campus</h3>
-          <ul>{hidden.map((t) => <li key={t.id}><span>{shown(t)}</span><button type="button" aria-label={`Show ${shown(t)}`} disabled={busy} onClick={() => switchTo(t, false)}>Show</button></li>)}</ul>
-        </section>}
       </>}
       <Problem>{error}</Problem>
     </Dialog>
@@ -90,7 +78,7 @@ export function Settings({ config, agents, first, mover, close, onHidden }: {
 
 /** Why one cannot see a place on the campus at the moment. */
 const whyGone = (p: Place) => p.closed ? `The ${isTown(p) ? 'town' : 'building'} of “${isTown(p) ? projectOf(p) : p.name}” has closed, because nothing is open there any more.`
-  : isTown(p) ? `“${projectOf(p)}” is hidden from the campus.` : `The town with “${p.name}” is hidden from the campus.`;
+  : p.hidden ? `“${shown(p)}” is hidden from the campus.` : `The town with “${shown(p)}” is hidden from the campus.`;
 
 /** Somewhere else for it to be. */
 interface Move { key: string; label: string; /** Who is there now. */ who?: string; free: boolean; rects: Rect[]; to: CampusEdit; back: CampusEdit }
@@ -145,10 +133,10 @@ function Plan({ here, fixed, moves, chosen, onChoose }: { here: Rect[]; fixed: F
 /** What the user has changed and not applied. All else is shown as it is now, whoever changes it meanwhile. */
 type Draft = Partial<Record<'name' | 'style' | 'landmark' | 'scenery' | 'motif' | 'move' | 'desk', string> & { hue: number }>;
 
-function Customise({ config, place, gone, agents, mover, edit, busy, hide, children }: {
+function Customise({ config, place, gone, agents, mover, edit, busy, children }: {
   config: CampusConfig; place: Place; /** It is not on the campus now, so it cannot get another place there. */ gone: boolean;
   agents: Agents; mover: string | null; busy: boolean; edit: (edits: CampusEdit[], back: CampusEdit[], name?: string) => Promise<boolean>;
-  hide: (() => void) | undefined; /** The way back from the last change. */ children: ReactNode;
+  /** The way back from the last change. */ children: ReactNode;
 }) {
   const { id } = place, town = isTown(place) ? place : undefined, b = isTown(place) ? undefined : place, scope = b ? b.town : theMap;
   const [draft, setDraft] = useState<Draft>({}), change = (what: Draft) => setDraft((was) => ({ ...was, ...what }));
@@ -212,7 +200,7 @@ function Customise({ config, place, gone, agents, mover, edit, busy, hide, child
           fixed={[{ kind: 'floor', label: house.name, rects: house.floors }, ...house.desks.flatMap((d): Fixed[] => (d.agent && d !== now ? [{ kind: 'taken', label: title(d.agent), rects: [table(d)] }] : []))]} />}
       </>}
       <div className="buttons end">
-        {children}{hide && <button type="button" disabled={busy} title="You can bring it back at any time. The dashboard does not change." onClick={hide}>Hide from the campus</button>}<span className="spring" />
+        {children}<span className="spring" />
         <button className="primary" disabled={busy || !edits.length}>Apply</button>
       </div>
     </form>

@@ -58,7 +58,7 @@ try {
     await shot('subtasks-2-after');
     await dialog.getByRole('button', { name: 'Add subtask' }).click();
     await gone(dialog);
-    await seen(card('Write the story').getByText('Waits for Research the climb'));
+    await seen(card('Write the story').getByText(/^Waits for [A-Z\d]+-\d+/));
     await board.locator('.react-flow__edge-path.then').first().waitFor({ state: 'attached' });
     await fit();
     await shot('subtasks-3-canvas');
@@ -139,7 +139,7 @@ try {
     await page.waitForTimeout(250);
     await shot('subtasks-6-modes');
     finish(session('Write the story')!.key, 'The story is written.');
-    await seen(card('Record the voice').getByText('Can start'));
+    await seen(card('Record the voice').getByText('Waits for you: to start'));
     await page.waitForTimeout(400);
     is('started', session('Record the voice'), undefined);
     await tab('Notifications');
@@ -166,7 +166,7 @@ try {
     await seen(card('Publish it').getByText('if Cut the video says so'));
     await page.keyboard.press('Escape');
     finish(work, 'It is cut.');
-    await seen(card('Publish it').getByText(/Cut the video (decides|did not start it)/));
+    await seen(card('Publish it').getByText(/which decides about it|decided against it/));
     await helper.start({ note: 'Seven minutes long' });
     await until('it started', () => session('Publish it'));
     await seen(card('Publish it').getByText('It is out.'));
@@ -230,7 +230,7 @@ try {
     await fit();
     await card('Plan the next one').locator('.card').click();
     await panel.getByLabel('Wait for').selectOption({ label: 'Run the full test suite' });
-    await seen(card('Plan the next one').getByText('Waits for Run the full test suite'));
+    await seen(card('Plan the next one').getByText(/^Waits for [A-Z\d]+-\d+/));
     await panel.getByRole('button', { name: 'Do not wait for Run the full test suite' }).click();
     await seen(card('Plan the next one').getByText('Not started'));
     await panel.getByRole('button', { name: 'Remove this card' }).click();

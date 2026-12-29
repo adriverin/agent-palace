@@ -32,14 +32,14 @@ interface Place {
   label?: string;
   /** Nothing is open there. Counts up, so that the smallest has been closed for longest. */
   closed?: number;
+  /** The user does not want to see this town or task on the campus. The dashboard shows it as before. */
+  hidden?: true;
 }
 export interface TownPlace extends Place {
   /** Empty for work without a project. */
   project: string;
   landmark: string;
   scenery: string;
-  /** The user does not want to see it on the campus. The dashboard shows it as before. */
-  hidden?: true;
 }
 export interface BuildingPlace extends Place {
   /** The id of its town, or `theMap` for the castle. */
@@ -112,7 +112,7 @@ export type CampusEdit =
   | { type: 'swap'; id: string; with: string }
   /** To a free desk in its building, by the id of the `Desk`. */
   | { type: 'seat'; agent: string; desk: string }
-  /** Takes a town off the campus, and brings it back to where it was. */
+  /** Takes a town or the building of a task off the campus, and brings it back to where it was. */
   | { type: 'hide' | 'show'; id: string }
   /** A new campus: every place is given out again, and what the user chose is lost. Cannot be taken back, except by sending the old seed, which does not bring back what was chosen. */
   | { type: 'reseed'; seed?: string };

@@ -27,7 +27,7 @@ export interface Seat {
 }
 
 /** The colours of the states, as light. */
-export const lights: Record<Mood, number> = { need: 0xf08a1d, work: 0x4a8bff, waits: 0x2fb3c4, limit: 0x8a7f9e, good: 0x25bf92, fail: 0xe0404a, idle: 0x9a9aa2, off: 0x55555c, planned: 0x9a7bff };
+export const lights: Record<Mood, number> = { need: 0xf08a1d, work: 0x4a8bff, waits: 0x5fb0d0, limit: 0xd64fa6, good: 0x25bf92, fail: 0xe0404a, idle: 0x9a9aa2, off: 0x55555c, planned: 0x9a7bff };
 /** From the harness, which can also be one that nobody knew when this was written. */
 export function kindOf(harness: string): Exclude<Kind, 'hero'> {
   const h = harness.toLowerCase();
@@ -152,7 +152,7 @@ export class Crowd {
     // Who has not started sits there already, but like a shadow, and does not get up.
     if (a.mood === 'planned') {
       to.stand(this.get(facing === 'up' ? 'chair-up' : 'chair-down'), x, foot, clear, 0.6);
-      return void to.stand(this.get(nameOf(s.kind, s.dress, s.look, facing, 'sit')), x, foot, tint(0xc4c8dc, 0.42), 0.6);
+      return void to.stand(this.get(nameOf(s.kind, s.dress, s.look, facing, 'sit')), x, foot, tint(0xc4c8dc, 0.55), 0.6);
     }
     // Who is spoken to gets up and turns around.
     if (o.near === s.key && a.mood !== 'off') {
@@ -201,11 +201,11 @@ export class Crowd {
     const x = s.head.x, y = s.head.y - 13 - (s.dress === 'manager' ? 4 : 0);
     if (sign) {
       // Not smaller than 26 pixels of the screen if it calls somebody, and it lands with a little bounce.
-      const p = this.get(sign.name), clock = sign.name === 'state-planned', up = sign.calls && !still ? ((beat >> 1) + s.hash) & 1 : 0;
-      const size = (clock ? 0.75 : Math.max(1, (sign.calls ? 26 : 17) / (20 * zoom)) * (sign.name === 'sign-good' ? 0.8 : 1)) * (still || age > 0.45 ? 1 : 0.6 + Math.min(1.25, age * 4) * 0.4 - (age > 0.32 ? (age - 0.32) * 0.75 : 0));
+      const p = this.get(sign.name), later = sign.name === 'state-planned', up = sign.calls && !still ? ((beat >> 1) + s.hash) & 1 : 0;
+      const size = (later ? 0.75 : Math.max(1, (sign.calls ? 26 : 17) / (20 * zoom)) * (sign.name === 'sign-good' ? 0.8 : 1)) * (still || age > 0.45 ? 1 : 0.6 + Math.min(1.25, age * 4) * 0.4 - (age > 0.32 ? (age - 0.32) * 0.75 : 0));
       if (sign.calls) to.rect(this.get('glow'), x - 40, y - 50, 80, 80, tint(lights[a.mood], 0.55), 1, shines);
-      // The clock has no point below that shows where it belongs, so it hangs lower.
-      to.rect(p, x - p.ax * size, y - up - p.ay * size + (clock ? 4 : 0), p.w * size, p.h * size, pale, 1, plain);
+      // Who has not started has it before the dark screen, so that one still sees who that will be.
+      to.rect(p, x - p.ax * size, y - up - p.ay * size + (later ? -2 : 0), p.w * size, p.h * size, pale, 1, plain);
     } else if (a.mood === 'work' && a.doing === 'thinking') to.stand(this.get(`dots${still ? 0 : ((beat >> 1) + s.hash) % 3}`), x + 6, y + 2, clear, 1);
     else if (a.mood === 'off') to.stand(this.get(still ? 'sleep0' : 'sleep1'), x + 9, y + 6, tint(0xffffff, 0.8), 0.8);
   }

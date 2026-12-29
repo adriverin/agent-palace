@@ -1,17 +1,20 @@
 // What lies over the campus: where one is, what needs the user, what one can do right here, the search, the small map
 // and the keys. It opens the panels, sheets and actions of the dashboard and has none of its own.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ahead } from '@acc/campus/engine/reach';
 import type { Engine, Level, Target, Viewpoint, Where } from '@acc/campus/engine/types';
 import type { Scene } from '@acc/campus/scene';
-import { castle, theMap, townId, type Rect, type TownPlace, type World } from '@acc/campus/world';
+import { castle, theMap, townId, type Rect, type World } from '@acc/campus/world';
 import { IconButton, Problem, useAction, useActs, useMedia } from './bits.tsx';
-import { details, directory, find, isOpen, nearestTown, nextOf, projectIn, type Result } from './campus-lookup.ts';
-import { hideTown, Settings } from './campus-settings.tsx';
+import { details, directory, find, isOpen, kindOf, nearestTown, nextOf, projectIn, type Result } from './campus-lookup.ts';
+import { HoverCard } from './campus-cards.tsx';
+import { hide } from './campus-hidden.tsx';
+import { Hover, type Pointing } from './campus-hover.tsx';
+import { Settings, type Page } from './campus-settings.tsx';
 import { Sheet } from './campus-sheets.tsx';
 import { Dialog } from './dialogs.tsx';
-import { icons } from './icons.tsx';
+import { icons, Sign } from './icons.tsx';
 import { projectOf, storedProject } from './model.ts';
 import { urgency, type Frame } from './scene.ts';
 
@@ -54,9 +57,9 @@ function Search({ frame, here, needs, go, open, close }: { frame: Frame; /** The
           return (
             <li key={who?.key ?? ('id' in target ? target.id : '')} id={`destination-${i}`} aria-current={i === index}>
               <button onClick={(e) => choose(r, e.shiftKey)} title={away ? 'Open' : 'Jump there'}>
-                {who ? <i className={`dot ${who.mood}`} /> : target.kind === 'building' ? icons.frame : icons.map}
+                {who ? <Sign tone={kindOf[who.mood]} size={18} /> : target.kind === 'building' ? icons.frame : icons.map}
                 <span><strong>{name}</strong><small>{path}</small>
-                  {who && <small className={`status ${who.mood}`}>{details(who)}</small>}
+                  {who && <small className={`status ${kindOf[who.mood]}`}>{details(who)}</small>}
                   {who?.needs && who.line && <small>{who.line}</small>}
                 </span>
               </button>
@@ -114,7 +117,7 @@ export function MiniMap({ world, scene, go, names = false, children }: { world: 
 }
 
 interface Props {
-  bar: HTMLElement | null; engine: Engine; world: World; frame: Frame; view: Viewpoint | undefined; near: Target | null; where: Where;
+  bar: HTMLElement | null; engine: Engine; /** What the engine says about the pointer goes there. */ pointing: RefObject<Pointing | null>; world: World; frame: Frame; view: Viewpoint | undefined; near: Target | null; where: Where;
   /** The one in the address. If it has no town, the map is shown. */
   project: string | null;
   place: string | null; show: (id: string | null) => void; focus: () => void;
@@ -124,15 +127,18 @@ interface Props {
   addTask: (project: string) => void;
   addAgent: (building: string, desk?: string) => void;
 }
+/** Where the settings begin: with this place, on this page, and maybe only to give this agent another desk. */
+export interface Change { id: string | null; page: Page; mover: string | null }
+const unchanged: Change = { id: null, page: 'Customise', mover: null };
 /** Who was visited last with the key for the next one, so that it goes on from there also after a hidden one. */
 let visited: string | null = null;
 
-export function Controls({ bar, engine, world, frame, view, near, where, project, place, show, reach, leave, addTask, addAgent, focus }: Props) {
+export function Controls({ bar, engine, pointing, world, frame, view, near, where, project, place, show, reach, leave, addTask, addAgent, focus }: Props) {
   const acts = useActs(), { scene, state } = frame, config = state.campus!, touch = useMedia('(hover: none)'), onMap = world.place === theMap;
-  const [box, setBox] = useState<'search' | 'needs' | 'help' | 'settings' | null>(null), [change, setChange] = useState<{ id: string | null; mover: string | null }>({ id: null, mover: null });
-  const [gate, setGate] = useState<string | null>(null), [taken, setTaken] = useState<string | null>(null), hiding = useAction();
+  const [box, setBox] = useState<'search' | 'needs' | 'help' | 'settings' | null>(null), [change, setChange] = useState<Change>(unchanged);
+  const [gate, setGate] = useState<string | null>(null), hiding = useAction();
   const needs = useMemo(() => [...scene.agents.values()].filter((a) => a.needs).sort((a, b) => urgency(a) - urgency(b)), [scene]);
-  const close = () => { show(null); setBox(null); setChange({ id: null, mover: null }); focus(); };
+  const close = () => { show(null); setBox(null); setChange(unchanged); focus(); };
   const talk = (key: string) => { close(); acts.open(key, 'conversation', true); };
   const go = (...to: Parameters<Reach>) => {
     close();
@@ -166,7 +172,7 @@ export function Controls({ bar, engine, world, frame, view, near, where, project
     : town ? { label: 'Add a task', icon: icons.plus, run: () => addTask(town.project) } : { label: 'Add a project', icon: icons.plus, run: () => acts.project() };
   /** What E does here. Where the character stands by something, the engine does the same when it gets the key. */
   const hint = ((): { says: string; run: () => void; more?: ReactNode; kind?: string } | null => {
-    if (who) return { says: `${state.planned.has(who.key) ? 'Open' : 'Talk to'} ${who.code || who.name}`, run: () => talk(who.key), kind: who.needs ? 'urgent' : '', more: <small className={`status ${who.mood}`} title={details(who)}>{who.status}</small> };
+    if (who) return { says: `${state.planned.has(who.key) ? 'Open' : 'Talk to'} ${who.code || who.name}`, run: () => talk(who.key), kind: who.needs ? 'urgent' : '', more: <small className={`status ${kindOf[who.mood]}`} title={details(who)}>{who.status}</small> };
     if (near?.kind === 'desk') {
       const b = world.buildings.find((x) => x.desks.some((d) => d.id === near.id));
       if (b) return { says: b.kind === 'task' ? `Add an agent to ${names(b.id) || b.name}` : b.kind === 'castle' ? 'Add an orchestrator for all projects' : town?.project ? `Add an orchestrator for ${names(town.id)}` : 'Add an agent', run: () => addAgent(b.id, near.id), kind: 'adds' };
@@ -208,16 +214,15 @@ export function Controls({ bar, engine, world, frame, view, near, where, project
   const stood = useRef({ place: world.place, id: here?.id, name: '' }), [closed, setClosed] = useState('');
   useEffect(() => {
     const was = stood.current;
-    if (was.place === world.place && was.id && !world.buildings.some((b) => b.id === was.id)) setClosed(was.name);
+    if (was.place === world.place && was.id && !world.buildings.some((b) => b.id === was.id)) setClosed(config.buildings.some((b) => b.id === was.id && b.hidden) ? '' : was.name);
     else if (was.place !== world.place || here) setClosed('');
     stood.current = { place: world.place, id: here?.id, name: here ? names(here.id) || here.name : '' };
   }, [world, here?.id]);
-  const hide = (t: TownPlace, off: boolean) => void hiding.run(async () => { await hideTown(t, off); setTaken(off ? t.id : null); });
-  const gone = asked?.hidden && !asked.closed ? asked : config.towns.find((t) => t.id === taken && t.hidden && !t.closed);
-  const notice: { says: string; does?: string; run?: () => void } | null = gone ? { says: `${projectOf(gone)} is hidden from the campus.`, does: 'Show it again', run: () => hide(gone, false) }
+  const gone = asked?.hidden && !asked.closed ? asked : undefined;
+  const notice: { says: string; does?: string; run?: () => void } | null = gone ? { says: `${projectOf(gone)} is hidden from the campus.`, does: 'Show it again', run: () => void hiding.run(() => hide([gone.id], false)) }
     : late !== null && late === absent ? { says: `Nothing is open in ${absent}, so it has no town at the moment.`, does: 'Add a task', run: () => addTask(storedProject(absent)) }
     : closed ? { says: `Everybody in “${closed}” is done, so its building has closed. It comes back when the task goes on.` } : null;
-  const dismiss = () => { setTaken(null); setClosed(''); if (absent !== null) leave(null, true); focus(); };
+  const dismiss = () => { setClosed(''); if (absent !== null) leave(null, true); focus(); };
 
   return <>
     <div className="campus-hud">
@@ -240,6 +245,9 @@ export function Controls({ bar, engine, world, frame, view, near, where, project
       {notice && <div role="status" className="campus-notice"><span>{notice.says}</span>{notice.does && <button className="primary" disabled={hiding.busy} onClick={notice.run}>{notice.does}</button>}<IconButton label="Close this message" onClick={dismiss}>{icons.close}</IconButton></div>}
       {hiding.error && <div className="campus-notice"><Problem onClose={() => hiding.setError('')}>{hiding.error}</Problem></div>}
     </div>
+    <Hover engine={engine} pointing={pointing} place={world.place} focus={focus}>
+      {(target, shut, finger) => <HoverCard target={target} frame={frame} finger={finger} close={shut} open={talk} look={look} enter={(id) => leave(projectIn(config, id))} addTask={addTask} addAgent={addAgent} />}
+    </Hover>
     {bar && createPortal(
       <div className="campus-actions">
         <button aria-label="Search campus" title="Find a project, task or agent (/)" onClick={() => setBox('search')}>{icons.search}<span>Search campus</span><kbd>/</kbd></button>
@@ -264,8 +272,8 @@ export function Controls({ bar, engine, world, frame, view, near, where, project
       </ul>
       <p className="why">Or click: on a town to go in, on an agent to talk to it, on a free desk to add an agent there, and on the fenced site to add a task, or on the map a project. Drag to look around, and scroll or pinch to zoom.</p>
     </Dialog>}
-    {box === 'settings' && <Settings config={config} agents={scene.agents} mover={change.mover} first={change.id ?? about} close={close} onHidden={setTaken} />}
-    {!box && place && <Sheet id={place} frame={frame} here={{ place: world.place, building: here?.id ?? null }} go={go} look={look} open={talk} close={close} hide={hide} addTask={addTask} addAgent={addAgent}
-      customise={(id, mover) => { setChange({ id, mover: mover ?? null }); setBox('settings'); }} />}
+    {box === 'settings' && <Settings config={config} agents={scene.agents} begin={change.page} mover={change.mover} first={change.id ?? about} close={close} />}
+    {!box && place && <Sheet id={place} frame={frame} here={{ place: world.place, building: here?.id ?? null }} go={go} look={look} open={talk} close={close} addTask={addTask} addAgent={addAgent}
+      change={(id, how) => { setChange({ ...unchanged, id, ...how }); setBox('settings'); }} />}
   </>;
 }

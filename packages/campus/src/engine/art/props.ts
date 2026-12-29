@@ -130,8 +130,8 @@ export function drawProps(sheet: Sheet) {
   sheet.add('screen-good', draw(14, 9, (p) => { p.rect(0, 0, 14, 9, 0x0f6b53).line(3, 4, 5, 6, 0xffffff, 2).line(5, 6, 10, 1, 0xffffff, 2); }), 0, 0);
   sheet.add('screen-fail', draw(14, 9, (p) => { p.rect(0, 0, 14, 9, 0x8f1f2b).line(4, 1, 9, 6, 0xffffff, 2).line(9, 1, 4, 6, 0xffffff, 2); }), 0, 0);
   sheet.add('screen-need', draw(14, 9, (p) => { p.rect(0, 0, 14, 9, 0xb86200).rect(6, 1, 2, 4, 0xffffff).rect(6, 6, 2, 2, 0xffffff); }), 0, 0);
-  sheet.add('screen-waits', draw(14, 9, (p) => { p.rect(0, 0, 14, 9, 0x0f5f70).rect(4, 1, 6, 1, 0xffffff).rect(5, 2, 4, 1, 0xffffff).rect(6, 3, 2, 3, 0xffffff).rect(5, 6, 4, 1, 0xffffff).rect(4, 7, 6, 1, 0xffffff); }), 0, 0);
-  sheet.add('screen-limit', draw(14, 9, (p) => { p.rect(0, 0, 14, 9, 0x463f5c).rect(4, 2, 2, 5, 0xffffff).rect(8, 2, 2, 5, 0xffffff); }), 0, 0);
+  sheet.add('screen-waits', draw(14, 9, (p) => { p.rect(0, 0, 14, 9, 0x235a73).rect(2, 3, 3, 3, 0xffffff).px(3, 4, 0x235a73).rect(5, 4, 4, 1, 0xffffff).rect(9, 3, 3, 3, 0xffffff); }), 0, 0);
+  sheet.add('screen-limit', draw(14, 9, (p) => { p.rect(0, 0, 14, 9, 0x8f2468).rect(4, 1, 6, 1, 0xffffff).rect(5, 2, 4, 1, 0xffffff).rect(6, 3, 2, 3, 0xffffff).rect(5, 6, 4, 1, 0xffffff).rect(4, 7, 6, 1, 0xffffff); }), 0, 0);
   sheet.add('screen-idle', draw(14, 9, (p) => { p.rect(0, 0, 14, 9, 0x3a4256).rect(2, 6, 4, 1, 0x8b95a3); }), 0, 0);
   // Small things on desks, by the hash of the agent, and the card of one that has not started.
   const small: Draw[] = [(p) => p.rect(1, 3, 5, 5, 0xffffff).rect(6, 4, 1, 3, 0xd3d0cc).rect(2, 4, 3, 1, 0x7b5136), (p) => p.rect(2, 6, 5, 3, 0xc8805a).ball(4.5, 3.6, 3, 3.4, leaf), (p) => p.rect(0, 5, 8, 3, 0xf8f5ec).rect(1, 4, 7, 1, 0xffffff).rect(0, 7, 8, 1, 0xc3c3c9), (p) => p.rect(1, 6, 7, 2, red).rect(2, 4, 6, 2, blue).rect(1, 2, 6, 2, gold), (p) => p.ball(4.5, 4.5, 3, 3.4, 0xffe06b).px(3, 4, ink).px(6, 4, ink).rect(4, 5, 2, 1, 0xf28a3c)];

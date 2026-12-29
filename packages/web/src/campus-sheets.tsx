@@ -4,10 +4,10 @@ import type { ReactNode } from 'react';
 import type { AgentView } from '@acc/campus/scene';
 import { castle, sizes, theMap, type BuildingPlace, type TownPlace } from '@acc/campus/world';
 import { Split, useActs } from './bits.tsx';
-import type { Reach } from './campus-controls.tsx';
-import { details, label, tally } from './campus-lookup.ts';
+import type { Change, Reach } from './campus-controls.tsx';
+import { details, kindOf, label, tally } from './campus-lookup.ts';
 import { Dialog } from './dialogs.tsx';
-import { icons } from './icons.tsx';
+import { icons, Sign } from './icons.tsx';
 import { projectOf, taskTarget } from './model.ts';
 import { useOpenAgents } from './overview.tsx';
 import { AddSubtask, TaskProgress } from './subtasks.tsx';
@@ -24,8 +24,8 @@ export interface SheetProps {
   look: (id: string) => void;
   open: (agent: string) => void;
   close: () => void;
-  customise: (id: string, /** Only to give this agent another desk. */ mover?: string) => void;
-  hide: (town: TownPlace, off: boolean) => void;
+  /** Opens the settings for this place. */
+  change: (id: string, how?: Partial<Change>) => void;
   addTask: (project: string) => void;
   addAgent: (building: string) => void;
 }
@@ -40,12 +40,15 @@ const byName = <T,>(name: (x: T) => string) => (a: T, b: T) => name(a).localeCom
 const Line = ({ icon, name, about, onOpen, children }: { icon: ReactNode; name: string; about: string; onOpen: () => void; children?: ReactNode }) =>
   <li><button onClick={onOpen}>{icon}<span><strong>{name}</strong><small>{about}</small></span></button>{children}</li>;
 const Person = ({ a, open, children }: { a: AgentView; open: (key: string) => void; children?: ReactNode }) => (
-  <li><button onClick={() => open(a.key)}><i className={`dot ${a.mood}`} />
-    <span><strong>{label(a)}</strong><small className={`status ${a.mood}`}>{details(a)}</small>{(a.line || a.goal) && <small>{a.line || a.goal}</small>}</span>
+  <li><button onClick={() => open(a.key)}><Sign tone={kindOf[a.mood]} size={18} />
+    <span><strong>{label(a)}</strong><small className={`status ${kindOf[a.mood]}`}>{details(a)}</small>{(a.line || a.goal) && <small>{a.line || a.goal}</small>}</span>
   </button>{children}</li>
 );
 
-function MapSheet({ frame: { state, scene }, go, look, close, customise, closed }: SheetProps & { /** What was shown here until now. */ closed: string | undefined }) {
+/** Opens the list of all that is hidden, or can be, at this place. */
+const Hide = ({ change, id }: { change: SheetProps['change']; id: string }) => <button onClick={() => change(id, { page: 'Hide from campus' })}>{icons.hide}Hide from campus</button>;
+
+function MapSheet({ frame: { state, scene }, go, look, close, change, closed }: SheetProps & { /** What was shown here until now. */ closed: string | undefined }) {
   const acts = useActs(), { towns, buildings } = state.campus!, open = towns.filter((t) => !t.closed), middle = buildings.find((b) => b.id === castle && !b.closed);
   const says = (id: string) => tally(scene.places.get(id)?.counts ?? {}), waits = (id: string) => scene.places.get(id)?.issues.length ?? 0, name = (t: TownPlace) => scene.places.get(t.id)?.name ?? projectOf(t);
   return (
@@ -53,7 +56,8 @@ function MapSheet({ frame: { state, scene }, go, look, close, customise, closed 
       {closed && <p className="campus-gone" role="alert">“{closed}” has closed, because nothing is open there any more.</p>}
       <div className="buttons small">
         <button className="primary" onClick={() => { close(); acts.project(); }}>{icons.plus}New project</button>
-        <button onClick={() => customise(castle)}>{icons.settings}Customise</button>
+        <button onClick={() => change(castle)}>{icons.settings}Customise</button>
+        {open.length > 0 && <Hide change={change} id={castle} />}
       </div>
       <ul className="destinations">
         {middle && <Line icon={icons.frame} name={scene.places.get(castle)?.name ?? middle.name} about={says(castle) || 'For who directs all projects'} onOpen={() => look(castle)}><button aria-label={`Jump to ${middle.name}`} onClick={() => go({ kind: 'building', id: castle })}>Jump</button></Line>}
@@ -79,7 +83,7 @@ function Head({ frame: { state, scene, members }, id, what, children }: { frame:
   </>;
 }
 
-function TownSheet({ town, frame, here, go, look, open, close, customise, hide, addTask }: SheetProps & { town: TownPlace }) {
+function TownSheet({ town, frame, here, go, look, open, close, change, addTask }: SheetProps & { town: TownPlace }) {
   const acts = useActs(), { state, scene, members } = frame, name = projectOf(town), everyone = useOpenAgents(name);
   const then = (act: () => void) => () => { close(); act(); }, sign = (b: BuildingPlace) => scene.places.get(b.id)?.name ?? b.name, waits = (b: BuildingPlace) => scene.places.get(b.id)?.issues.length ?? 0;
   const buildings = state.campus!.buildings.filter((b) => b.town === town.id && !b.closed).sort(byName(sign)).sort((a, b) => waits(b) - waits(a) || Number(!a.prefix) - Number(!b.prefix));
@@ -93,14 +97,14 @@ function TownSheet({ town, frame, here, go, look, open, close, customise, hide, 
         <button onClick={then(() => acts.launch({ project: town.project }))}>{icons.addAgent}New agent</button>
         {everyone.length > 0 && <button onClick={then(() => acts.write([`project:${name}`]))}>{icons.write}Write to everyone</button>}
         {!town.hidden && here.place !== town.id && <button onClick={() => go({ kind: 'town', id: town.id })}>{icons.map}Jump there</button>}
-        {!town.hidden && <button onClick={() => customise(town.id)}>{icons.settings}Customise</button>}
-        <button title={town.hidden ? undefined : 'Only on the campus. The dashboard still shows the project, and you can bring the town back at any time.'} onClick={then(() => hide(town, !town.hidden))}>{town.hidden ? icons.check : icons.close}{town.hidden ? 'Show on the campus' : 'Hide from the campus'}</button>
+        {!town.hidden && <button onClick={() => change(town.id)}>{icons.settings}Customise</button>}
+        <Hide change={change} id={town.id} />
       </div>
       <ul className="destinations">
-        {waiting.map((a) => <Person key={a.key} a={a} open={open}>{!town.hidden && <button aria-label={`Jump to ${label(a)}`} onClick={() => go({ kind: 'agent', key: a.key })}>Jump</button>}</Person>)}
+        {waiting.map((a) => <Person key={a.key} a={a} open={open}>{!town.hidden && !buildings.some((b) => b.hidden && members.get(b.id)?.includes(a)) && <button aria-label={`Jump to ${label(a)}`} onClick={() => go({ kind: 'agent', key: a.key })}>Jump</button>}</Person>)}
         {buildings.map((b) => (
-          <Line key={b.id} icon={icons.frame} name={sign(b)} about={[b.prefix, tally(scene.places.get(b.id)?.counts ?? {}) || (b.prefix ? 'Nobody there yet' : 'For who directs this project')].filter(Boolean).join(' · ')} onOpen={() => look(b.id)}>
-            {!town.hidden && <button aria-label={`Jump to ${sign(b)}`} onClick={() => go({ kind: 'building', id: b.id })}>Jump</button>}
+          <Line key={b.id} icon={icons.frame} name={sign(b)} about={[b.hidden ? 'Hidden' : '', b.prefix, tally(scene.places.get(b.id)?.counts ?? {}) || (b.prefix ? 'Nobody there yet' : 'For who directs this project')].filter(Boolean).join(' · ')} onOpen={() => look(b.id)}>
+            {!town.hidden && !b.hidden && <button aria-label={`Jump to ${sign(b)}`} onClick={() => go({ kind: 'building', id: b.id })}>Jump</button>}
           </Line>
         ))}
       </ul>
@@ -108,14 +112,14 @@ function TownSheet({ town, frame, here, go, look, open, close, customise, hide, 
   );
 }
 
-function BuildingSheet({ b, frame, here, go, look, open, close, customise, addAgent }: SheetProps & { b: BuildingPlace }) {
+function BuildingSheet({ b, frame, here, go, look, open, close, change, addAgent }: SheetProps & { b: BuildingPlace }) {
   const acts = useActs(), { state, scene, members } = frame, { towns, desks } = state.campus!, town = towns.find((t) => t.id === b.town), name = town ? projectOf(town) : '';
   const then = (act: () => void) => () => { close(); act(); }, task = b.prefix ? state.tasks.find((t) => t.project === town?.project && t.prefix === b.prefix) : undefined;
-  const all = members.get(b.id) ?? [], who = all.toSorted((x, y) => urgency(x) - urgency(y)), away = !!town?.hidden, standing = scene.places.get(b.id)?.standing ?? 0;
+  const all = members.get(b.id) ?? [], who = all.toSorted((x, y) => urgency(x) - urgency(y)), away = !!(town?.hidden || b.hidden), standing = scene.places.get(b.id)?.standing ?? 0;
   const seated = new Set(desks.filter((d) => d.building === b.id).map((d) => d.agent)), room = seated.size < sizes[b.size]!, directs = !b.prefix && (!town || !!town.project);
   return (
     <Dialog title={scene.places.get(b.id)?.name ?? b.name} onClose={close}>
-      <Head frame={frame} id={b.id} what={b.prefix || (town ? 'For the whole project' : 'For all projects')}>
+      <Head frame={frame} id={b.id} what={b.prefix ? [b.prefix, away ? 'Hidden from the campus' : ''].filter(Boolean).join(' · ') : town ? 'For the whole project' : 'For all projects'}>
         <button className="link" onClick={() => look(b.town)}>{icons.back}<span>{town ? scene.places.get(town.id)?.name ?? name : 'All projects'}</span></button>
       </Head>
       {directs && <p className="why">Orchestrators {town ? 'of this project' : 'for all projects'} sit here, and whoever answers the message bar about {town ? 'it' : 'them'}.</p>}
@@ -125,12 +129,13 @@ function BuildingSheet({ b, frame, here, go, look, open, close, customise, addAg
         {task && who.length > 0 && <button onClick={then(() => acts.write([taskTarget(name, task.name)]))}>{icons.write}Write to everyone</button>}
         {task && <button onClick={then(() => acts.task({ project: task.project, name: task.name }))}>{icons.more}Edit task</button>}
         {!away && here.building !== b.id && <button onClick={() => go({ kind: 'building', id: b.id })}>{icons.map}Jump there</button>}
-        {!away && <button onClick={() => customise(b.id)}>{icons.settings}Customise</button>}
+        {!away && <button onClick={() => change(b.id)}>{icons.settings}Customise</button>}
+        {task && <Hide change={change} id={b.id} />}
       </div>
       {standing > 0 && <p className="why">{standing} {standing === 1 ? 'has' : 'have'} no desk, because the largest building has {sizes.at(-1)}. They work like the others.</p>}
       <ul className="destinations">
         {who.map((a) => <Person key={a.key} a={a} open={open}>
-          {!away && room && seated.has(a.key) && <button aria-label={`Move ${label(a)} to another desk`} title="Give it another desk in this building" onClick={() => customise(b.id, a.key)}>Move</button>}
+          {!away && room && seated.has(a.key) && <button aria-label={`Move ${label(a)} to another desk`} title="Give it another desk in this building" onClick={() => change(b.id, { mover: a.key })}>Move</button>}
           {!away && seated.has(a.key) && <button aria-label={`Jump to ${label(a)}`} onClick={() => go({ kind: 'agent', key: a.key })}>Jump</button>}
         </Person>)}
       </ul>

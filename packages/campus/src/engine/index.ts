@@ -449,7 +449,8 @@ export const createEngine: CreateEngine = async (o) => {
       const all = board(v, { most: Math.max(120, Math.min(230, px * 19)), size: z < 0.55 ? 11.5 : 13, dark, objective: z >= indoors ? 1 : 0, counts: true, far: z < indoors, beacon: true });
       const short = plate(v, Math.min(160, px * 19), dark);
       const base = { id: p.id, target: { kind: 'gate' in p ? 'town' : 'building', id: p.id } as const, rank: 60 + Math.min(20, urgent), beacon: 'left' as const, x: b.x, y: b.y };
-      const whole = { ...all, ...base, spots: around(b, all.w, all.h) };
+      // Rather small and above it than large and somewhere else.
+      const whole = { ...all, ...base, spots: around(b, all.w, all.h).slice(0, 5) };
       const small = { ...short, spots: around(b, short.w, short.h) };
       if (z < 0.48) {
         // There is space for just one line in the street above each building, and nowhere else would one know whose it is.
@@ -505,7 +506,8 @@ export const createEngine: CreateEngine = async (o) => {
     }
     if (level === 'desk') { const b = sheet(a, Math.round(Math.max(118, Math.min(230, 41 * z - 6))), dark, mine); return { ...base, ...b, rank: urgent ? 90 : 70, most: urgent ? 99 : 7, spots: [[12 * z, -13 * z], [12 * z, -13 * z - 24], [12 * z, 0]] }; }
     if (z < 0.93 && !mine) return null;
-    const deep = z >= 1.5 ? 1 : 0, b = tag(a, deep, (deep ? Math.max(58, 41 * z) : 62 * z) * (a.role === 'worker' ? 1 : 1.6), dark, mine), under = (s.desk.facing === 'up' ? 31 : 21) * z;
+    // The model has space beside somebody as soon as the code has it.
+    const deep = z >= 1.8 ? 1 : 0, b = tag(a, deep, (deep ? 41 * z : 62 * z) * (a.role === 'worker' ? 1 : 1.6), dark, mine), under = (s.desk.facing === 'up' ? 31 : 21) * z;
     return { ...base, ...b, rank: mine ? 95 : urgent ? 90 : a.role !== 'worker' ? 45 : a.mood === 'work' || a.mood === 'good' ? 40 : 30, most: urgent || mine ? 99 : 5, spots: deep ? [[11.5 * z, -7 * z], [11.5 * z, 3 * z], [11.5 * z, -16 * z]] : [[-b.w / 2, under], [-b.w / 2, under + 6], [11 * z, 2 * z], [11 * z, -8 * z], [-b.w - 11 * z, -8 * z]] };
   }
 
@@ -634,9 +636,10 @@ export const createEngine: CreateEngine = async (o) => {
       else on.onOpen?.({ kind: 'building', id: next.building });
       return true;
     },
-    click(x, y) {
+    click(x, y, finger) {
       if (waiting) return;
       const t = find(x, y);
+      if (finger && on.onTap && (t.kind === 'agent' || t.kind === 'building' || t.kind === 'town')) { const box = boxOn(t); if (box && on.onTap({ target: t, box })) return; }
       if (t.kind === 'town') return enter(t, t.id);
       if (goTo(t, 'walk', false) && t.kind !== 'point') on.onOpen?.(t);
     },

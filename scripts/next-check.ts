@@ -107,7 +107,7 @@ try {
     await shot('next-3-dialog');
     await button('Plan it').click();
     await gone(dialog);
-    await seen(plan('Write the report').getByText('Waits for Run the full test suite'));
+    await seen(plan('Write the report').getByText(/^Waits for [A-Z\d]+-\d+/));
     await lines('then').first().waitFor({ state: 'attached' });
     await page.waitForTimeout(350);
     if (session('Write the report')) throw new Error('it did not wait');
@@ -146,7 +146,7 @@ try {
     await dialog.getByLabel('Task', { exact: false }).first().fill('');
     await dialog.getByLabel('Ask me first').check();
     await button('Plan it').click();
-    await seen(plan('Announce it').getByText('Held up by Release the shop package'));
+    await seen(plan('Announce it').getByText(/^Waits for .+, which waits for you$/));
     await page.waitForTimeout(400);
     await shot('next-5-dropped');
     if (overlaps({ ...await boxes(), ...await plans() }).length) throw new Error('it lies over another card');
@@ -171,7 +171,7 @@ try {
   });
   await check('next: “Ask me first” asks in the inbox, and starts it from there', async () => {
     const ask = entry('“Announce it” can start');
-    await seen(plan('Announce it').getByText('Can start'));
+    await seen(plan('Announce it').getByText('Waits for you: to start'));
     await shot('next-7-ask');
     await tab('Projects');
     await projects.getByRole('button', { name: /^shop, 1 waiting for you$/ }).waitFor();
@@ -189,7 +189,7 @@ try {
     await gone(dialog);
     await plan('first idea').locator('.card').click();
     await panel.getByLabel('Prompt', { exact: true }).fill('say second idea');
-    await seen(plan('second idea').getByText('Waits for more from Refund total is off by a cent'));
+    await seen(plan('second idea').getByText(/^Waits for .+, to do something more$/));
     await panel.getByRole('button', { name: /^Do not wait for/ }).click();
     await seen(plan('second idea').getByText('Not started'));
     await panel.getByRole('button', { name: 'Remove this card' }).click();
@@ -244,7 +244,7 @@ try {
     const work = await hub.launch('claude', { cwd: hub.sessions.get(keys.working)!.cwd, prompt: 'hang', name: 'Do the first half' });
     const helper = (await hub.control(demo.claude.given!.tools!.env.ACC_TICKET!)) as Helper;
     await helper.create({ prompt: 'say the second half is done', name: 'Do the second half' });
-    await seen(plan('Do the second half').getByText('Waits for Do the first half'));
+    await seen(plan('Do the second half').getByText(/^Waits for [A-Z\d]+-\d+/));
     finish(work, 'Half done.');
     await seen(node('Do the second half'));
     await node('Do the second half').locator('.card').click();
