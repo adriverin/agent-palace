@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { inboxChanges, type InboxItem } from './inbox.ts';
 import { readFiles, readPassed, readSigned } from './signature.ts';
 import { applyEvent, newSession, type Session } from './state.ts';
-import { NeedsConfirmation, NotPossible, type AdapterHealth, type AdapterSink, type AgentEvent, type AgentEventBody, type Answer, type Capabilities, type Command, type Execution, type HistoryItem, type LaunchOptions, type ModelChoice, type Picture, type PromptImage, type ProviderAdapter, type Step, type StoredSession, type Usage } from './types.ts';
+import { NeedsConfirmation, NotPossible, type AdapterHealth, type AdapterSink, type AgentEvent, type AgentEventBody, type Answer, type Capabilities, type Command, type Execution, type Guides, type HistoryItem, type LaunchOptions, type ModelChoice, type Picture, type PromptImage, type ProviderAdapter, type Step, type StoredSession, type Usage } from './types.ts';
 
 interface Fake {
   cwd: string;
@@ -39,6 +39,7 @@ export class FakeAdapter implements ProviderAdapter {
   plan: Omit<Usage, 'at'> | string | null = null;
   /** What it sees when it looks at the screen. */
   screen: Picture = { type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' };
+  guides?: (folder?: string) => Promise<Guides>;
   known: Command[] = [{ name: '/compact', about: 'Shorten the conversation to a summary' }, { name: '/usage', about: 'Show what is left of the plan', also: ['/cost'] }, { name: '/review', about: 'Look for mistakes in what is not committed', hint: '[what to review]' }];
   offers: ModelChoice[] = [{ id: 'big', name: 'Big', about: 'For hard work', reported: 'fake-1', usual: true, efforts: ['low', 'medium', 'high', 'max'], effort: 'medium' }, { id: 'small', name: 'Small', about: 'For quick answers', reported: 'fake-2', efforts: ['low', 'high'], effort: 'low' }, { id: 'old', name: 'Old', earlier: true }];
   private last = new Map<string, Execution>();

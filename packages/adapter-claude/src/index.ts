@@ -10,6 +10,7 @@ import {
 } from '@acc/core';
 import { claudeCli, claudeEnv, toExecution, type ClaudeCli, type LiveAgent } from './cli.ts';
 import { applied, Compaction, heardLimits, isAside, toCommands, toModels, toUsage } from './commands.ts';
+import { guides } from './guides.ts';
 import { listen, toAsk, translateHook, type Held, type Hook } from './hooks.ts';
 import { pictureOf } from './history.ts';
 import { copyConversation } from './move.ts';
@@ -615,6 +616,9 @@ export class ClaudeAdapter implements ProviderAdapter {
 
   history(id: string, o: { limit?: number } = {}) {
     return this.cli.history(id, o.limit ?? 100);
+  }
+  guides(folder?: string) {
+    return guides(this.home, folder);
   }
   async image(id: string, { item, n }: { item: string; n: number }) {
     // Claude writes a prompt down a moment after it has taken it.

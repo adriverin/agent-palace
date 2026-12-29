@@ -188,6 +188,8 @@ export interface Acts {
   /** Makes a task, or changes the one with this name. */
   task: (of: { project: string; name?: string; onCreated?: (name: string) => void }) => void;
   lead: (o?: { directs?: string; prompt?: string; desk?: string }) => void;
+  /** The files with instructions for the agents of a project, by its stored name. */
+  guides: (project: string) => void;
   /** Adds a project, with this name to begin with. */
   project: (name?: string) => void;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Problem, useActs, useAction, useCode, useStore } from './bits.tsx';
+import { IconButton, Problem, useActs, useAction, useCode, useStore } from './bits.tsx';
 import { Canvas } from './canvas.tsx';
 import { connection } from './connection.ts';
 import { icons } from './icons.tsx';
@@ -32,7 +32,7 @@ function Fresh({ project }: { project: string }) {
 
 /** All projects as a list, or one project as a canvas, a board or a list. */
 export function Stage({ project, view, onView, selected, covered, bar, kept }: { /** For when it is shown again. */ kept: { current: { query: string; filter: Filter; project: string | null; scroll: number } }; project: string | null; view: View; /** The column at the side is open, and so lies over a canvas. */ covered: boolean; /** Left out where there is no room for a canvas. */ onView?: (v: View) => void; selected: string | null; /** Where the filters and tools go in the bar at the top; null until it is there. Left out where they stand above the agents. */ bar?: HTMLElement | null }) {
-  const { sessions, adapters, inbox, tasks, links, planned, startsSubtasks, supportsProjects } = useStore(), { task, project: add } = useActs();
+  const { sessions, adapters, inbox, tasks, links, planned, startsSubtasks, supportsProjects, supportsGuides } = useStore(), { task, guides, project: add } = useActs();
   const open = useOpenAgents(project ?? '');
   const kanban = project !== null && view === 'kanban' && !!onView && !!startsSubtasks;
   const [chosen, setFilter] = useState<Filter>(kept.current.filter);
@@ -84,6 +84,7 @@ export function Stage({ project, view, onView, selected, covered, bar, kept }: {
         <label className="find" title="Search">{icons.search}<input type="search" placeholder="Search" aria-label={kanban ? 'Search tasks' : 'Search agents and tasks'} value={query} onChange={(e) => setQuery(e.target.value)} /></label>
       </div>
       {project !== null && <div className="bar-tools">
+        {supportsGuides && <IconButton label="Instructions for agents" title="CLAUDE.md and AGENTS.md: what the agents of this project are told" onClick={() => guides(storedProject(project))}>{icons.guide}</IconButton>}
         {open.length > 1 && <WriteToAll name={project} />}
         <button className="new-task" title="New task" onClick={() => task({ project: storedProject(project), onCreated: (name) => { setFilter('open'); setQuery(''); setCreated(name); } })}>{icons.plus}<span>New task</span></button>
         {onView && <div className="segments" role="group" aria-label="View">{views.filter(([v]) => v !== 'kanban' || startsSubtasks).map(([v, label]) => <button key={v} aria-label={label} title={label} aria-pressed={view === v} onClick={() => onView(v)}>{icons[v]}</button>)}</div>}

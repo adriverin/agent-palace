@@ -231,6 +231,23 @@ export interface Usage {
   problem?: string;
 }
 
+/** A file with instructions that agents read when their conversation begins, such as CLAUDE.md. It need not be there. */
+export interface Guide {
+  path: string;
+  /** Whether the agents of this provider read it. */
+  read: boolean;
+  /** What to know about that, in a sentence or two. */
+  note?: string;
+  /** What a new one should begin with. */
+  begin?: string;
+}
+export interface Guides {
+  /** The user's own, for all projects. */
+  own: Guide;
+  /** Those of a folder. */
+  here: Guide[];
+}
+
 export interface AdapterSink {
   event(e: AgentEvent): void;
   health(h: AdapterHealth): void;
@@ -289,6 +306,8 @@ export interface ProviderAdapter {
    * it like any other text and does what the provider's own app would do.
    */
   commands?(o: { cwd: string; nativeId?: string }): Promise<Command[]>;
+  /** The files with instructions that its agents read, for the user and in this folder. */
+  guides?(folder?: string): Promise<Guides>;
   /** The models of this account, or of this session if it runs here. Empty if the agent does not say. Asking costs nothing of the plan. */
   models?(o?: { nativeId?: string }): Promise<ModelChoice[]>;
   /** Another model for a session that is attached, from its next step or turn on. */

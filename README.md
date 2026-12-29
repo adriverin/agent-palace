@@ -138,6 +138,17 @@ Wherever you write a prompt, files can go with it: in a conversation, in the mes
 
 An image that an agent looked at or made is shown when you unfold that step, and large on a click. The page can only get images that stand in a conversation, or that you have just added.
 
+### Instructions for agents
+
+CLAUDE.md, CLAUDE.local.md and AGENTS.md can be read and changed here, and created where one is missing: press the page with the lines in a project's bar, or choose "Instructions for agents" under the dots at the top. Below the files of the project are your own, which hold for all projects: one for each Claude account and one for Codex.
+
+- **For each file** you see its path and which agents read it. Claude, for example, reads AGENTS.md by itself only as long as there is no CLAUDE.md, so a new CLAUDE.md begins with a line that brings it in.
+- **Nothing is overwritten.** If the file was changed elsewhere while you were writing, you see both and decide.
+- **A link stays a link.** If your CLAUDE.md leads to AGENTS.md, the text is saved there.
+- **Agents read these files when a conversation begins.** The page names those that have begun already. "Clear context" gives them the new text.
+
+No other files can be written this way.
+
 ### Commands
 
 Type / at the beginning of a prompt, in an agent's panel, in the message bar when it writes to one agent, or under "New agent". A list shows what that agent understands in that folder. The arrow keys choose, Tab or Enter completes, Escape closes the list. Where a command needs more words, the list says which.

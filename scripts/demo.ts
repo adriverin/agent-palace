@@ -9,6 +9,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentEventBody, HistoryItem, ProviderAdapter } from '@acc/core';
+import { guides as claudeGuides } from '../packages/adapter-claude/src/guides.ts';
+import { guides as codexGuides } from '../packages/adapter-codex/src/guides.ts';
 import { FakeAdapter, FakeProvider } from '@acc/core/testing';
 import { Client, Hub, serve, Store, type ServerOptions } from '@acc/daemon';
 
@@ -73,6 +75,11 @@ export async function startDemo(o: { port?: number; store?: Store; folder: strin
   Object.assign(claude, { plan: plans().claude, offers: models.claude });
   Object.assign(codex, { plan: plans().codex, offers: models.codex, known: [...codex.known, { name: '$pdf', about: 'Read and write PDF files' }, { name: '$release-notes', about: 'Write notes from the commits' }] });
   Object.assign(second, { plan: plans().second, offers: models.claude });
+  // The real rules, but never the real files of the user.
+  claude.guides = (f) => claudeGuides(path.join(o.folder, '.claude'), f);
+  second.guides = (f) => claudeGuides(path.join(o.folder, '.claude-account2'), f);
+  codex.guides = (f) => codexGuides(path.join(o.folder, '.codex'), f);
+  for (const f of ['.claude', '.claude-account2', '.codex']) fs.mkdirSync(path.join(o.folder, f), { recursive: true });
   const hub = new Hub(o.store ?? new Store(':memory:'), [claude, codex, second, ...(o.more ?? [])], { info: path.join(o.folder, 'daemon.json'), ...(o.settle === undefined ? {} : { settle: o.settle }) });
   const token = 'demo';
   // The same each time it is switched on, as in the real app.

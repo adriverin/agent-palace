@@ -7,6 +7,7 @@ import { LeadSheet, PastConversations, SettingsSheet, TaskSheet, wantsNotice } f
 import { Dock } from './dock.tsx';
 import { Door } from './door.tsx';
 import { begun, moveDraft } from './drafts.ts';
+import { GuidesSheet } from './guides.tsx';
 import { Guide } from './guide.tsx';
 import { Hub, icons } from './icons.tsx';
 import { Inbox } from './inbox.tsx';
@@ -45,7 +46,7 @@ const lastPlace = (): string | undefined => { try { return JSON.parse(localStora
 
 /** What the column at the side shows. */
 type Part = 'projects' | 'notifications';
-type Sheet = { kind: 'launch'; where?: Where } | { kind: 'then'; from: string; to: string } | { kind: 'task'; project: string; name?: string; onCreated?: (name: string) => void } | { kind: 'lead'; directs?: string; prompt?: string; desk?: string } | { kind: 'project'; name?: string } | { kind: 'past' } | { kind: 'settings' } | { kind: 'phone' } | { kind: 'guide' };
+type Sheet = { kind: 'launch'; where?: Where } | { kind: 'then'; from: string; to: string } | { kind: 'task'; project: string; name?: string; onCreated?: (name: string) => void } | { kind: 'lead'; directs?: string; prompt?: string; desk?: string } | { kind: 'project'; name?: string } | { kind: 'guides'; project: string } | { kind: 'past' } | { kind: 'settings' } | { kind: 'phone' } | { kind: 'guide' };
 
 export function App() {
   const state = useStore();
@@ -149,6 +150,7 @@ export function App() {
     then: (ends) => setSheet({ kind: 'then', ...ends }),
     lead: (o) => setSheet({ kind: 'lead', ...(now.current.project ? { directs: storedProject(now.current.project) } : {}), ...o }),
     task: (of) => setSheet({ kind: 'task', ...of }),
+    guides: (project) => setSheet({ kind: 'guides', project }),
     project: (name) => setSheet({ kind: 'project', ...(name ? { name } : {}) }),
   }), [open, go, choice]);
   const { blocking, results } = sortInbox([...state.inbox.values()]), waiting = blocking.length;
@@ -226,6 +228,7 @@ export function App() {
               {campus ? icons.grid : icons.map}<span>{campus ? 'Dashboard' : 'Game Visualisation'}</span>
             </button>}
             <More choices={[
+              ...(state.supportsGuides ? [{ label: 'Instructions for agents', icon: icons.guide, disabled: away, run: () => acts.guides(scope) }] : []),
               { label: 'Past conversations', icon: icons.past, disabled: away, run: () => setSheet({ kind: 'past' }) },
               ...(here ? [{ label: 'Open on a phone', icon: icons.phone, disabled: away, run: () => setSheet({ kind: 'phone' }) }] : []),
               { label: 'Settings', icon: icons.settings, disabled: away, run: () => setSheet({ kind: 'settings' }) },
@@ -263,6 +266,7 @@ export function App() {
           {sheet?.kind === 'task' && <TaskSheet project={sheet.project} name={sheet.name ?? ''} onCreated={sheet.onCreated} onClose={done} />}
           {sheet?.kind === 'lead' && <LeadSheet directs={sheet.directs ?? ''} prompt={sheet.prompt ?? ''} desk={sheet.desk} onClose={done} />}
           {sheet?.kind === 'project' && <NewProject {...(sheet.name ? { name: sheet.name } : {})} onClose={done} />}
+          {sheet?.kind === 'guides' && <GuidesSheet project={sheet.project} onClose={done} />}
           {sheet?.kind === 'past' && <PastConversations onClose={done} />}
           {sheet?.kind === 'settings' && <SettingsSheet onClose={done} />}
           {sheet?.kind === 'phone' && <PhoneSheet onClose={done} />}

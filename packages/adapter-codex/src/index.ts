@@ -7,7 +7,8 @@ import {
 } from '@acc/core';
 import { leftText } from '@acc/core/limits';
 import { Rpc, RpcError, type Msg, type Transport } from '@acc/core/rpc';
-import { connectSocket, readPages } from './client.ts';
+import { codexHome, connectSocket, readPages } from './client.ts';
+import { guides } from './guides.ts';
 import { commands, findCommand, setEffort, setModel, type Outcome, type Settings, type Thread as Target } from './commands.ts';
 import { testedVersion, type Model, type RateLimits, type Skill, type Thread, type ThreadStatus } from './protocol.ts';
 import { imagesOf, requestKey, toApprovals, toExecution, toHistory, toLimits, toResponse, translate } from './translate.ts';
@@ -470,6 +471,9 @@ export class CodexAdapter implements ProviderAdapter {
     return toHistory((await readPages(rpc, 'thread/items/list', { threadId: id, sortDirection: 'desc' }, o.limit ?? 100)).reverse());
   }
 
+  guides(folder?: string) {
+    return guides(codexHome(), folder);
+  }
   async image(id: string, { item, n }: { item: string; n: number }): Promise<Picture | null> {
     const rpc = await this.open();
     let cursor: unknown = null;

@@ -37,6 +37,7 @@ export const icons = {
   kanban: <Line size={16}><rect x="3" y="3.5" width="3.8" height="13" rx="1.4" /><rect x="8.1" y="3.5" width="3.8" height="8" rx="1.4" /><rect x="13.2" y="3.5" width="3.8" height="10.5" rx="1.4" /></Line>,
   list: <Line size={16}><path d="M7.5 5h9M7.5 10h9M7.5 15h9M3.6 5h.1M3.6 10h.1M3.6 15h.1" /></Line>,
   again: <Line size={16}><path d="M15.8 10a5.8 5.8 0 1 1-1.9-4.3M14.3 2.8v3.3H11" /></Line>,
+  guide: <Line><path d="M4.2 5.3a1.8 1.8 0 0 1 1.8-1.8h9.3v10.6H6a1.8 1.8 0 0 0-1.8 1.8zM4.2 15.9A1.6 1.6 0 0 0 5.8 17.2h9.5v-3M7.6 6.9h4.6M7.6 9.6h3" /></Line>,
   clip: <Line><path d="m15.8 9.3-5.9 5.9a3.4 3.4 0 0 1-4.8-4.8l6.3-6.3a2.2 2.2 0 0 1 3.2 3.2l-6 6a1.1 1.1 0 0 1-1.6-1.6l5.2-5.2" /></Line>,
   file: <Line><path d="M5.2 4.3a1.5 1.5 0 0 1 1.5-1.5h4.8l3.3 3.4v9.5a1.5 1.5 0 0 1-1.5 1.5H6.7a1.5 1.5 0 0 1-1.5-1.5zM11.3 3v3.5h3.4" /></Line>,
   enlarge: <Line size={16}><path d="M11.5 3.8h4.7v4.7M8.5 16.2H3.8v-4.7M16 4l-5 5M4 16l5-5" /></Line>,

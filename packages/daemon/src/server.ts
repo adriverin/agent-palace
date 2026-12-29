@@ -108,6 +108,9 @@ const methods = (hub: Hub): Record<string, Method> => ({
   unupload: (p) => hub.files.remove(text(p, 'path')),
   /** One that was added and is not sent yet. */
   preview: (p) => hub.files.preview(text(p, 'path')),
+  /** CLAUDE.md, AGENTS.md and the like. One is named by its place in this list, not by a path. */
+  guides: (p) => hub.guides(text(p, 'project')),
+  save_guide: (p) => hub.saveGuide(text(p, 'project'), text(p, 'id'), text(p, 'text'), text(p, 'was')),
   /** Files in this folder, to pick from while one types. */
   files: (p) => hub.filesIn(text(p, 'cwd'), text(p, 'typed')),
   folders: (p) => hub.folders(text(p, 'typed')),

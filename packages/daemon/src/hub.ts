@@ -18,6 +18,7 @@ import { changes, fileDiff, log, type ChangedFile, type Changes, type FileDiff, 
 import { merge, readme, type Past, type Step } from './past.ts';
 import { Boards, findBoard, readTask, taskAfter, type Board, type BoardTask, type TaskDetail, type TaskRef } from './kanvas.ts';
 import { Chain, Lines, taskKey, type Plan } from './chain.ts';
+import { Guidance, type GuideFile, type GuideList } from './guides.ts';
 import { Helper } from './helper.ts';
 import { Limits, type Ages } from './limits.ts';
 import { retell } from './retell.ts';
@@ -99,7 +100,7 @@ const ownSettings = 'This agent decides by its own settings when to ask. Change 
 const ownModel = 'The model of this agent can only be chosen in its own settings.';
 const ownEffort = 'How much this agent reasons can only be chosen in its own settings.';
 type Prompt = Awaited<ReturnType<Files['give']>>;
-export type { Uploaded };
+export type { GuideFile, GuideList, Uploaded };
 /** What else holds for a prompt and what follows it. */
 export interface More {
   /** It reasons this much from here on. */
@@ -142,6 +143,7 @@ export class Hub {
   readonly chain: Chain;
   /** What the user has given to agents. */
   readonly files: Files;
+  readonly guidance: Guidance;
   readonly campus: Campus;
   private cards: Cards;
   private summarising = new Map<string, Promise<void>>();
@@ -179,6 +181,7 @@ export class Hub {
     this.files = new Files(o.info ? path.dirname(o.info) : path.join(os.tmpdir(), 'agent-control-centre'));
     this.limits = new Limits(adapters, { tell: (adapterId, usage) => this.tell({ type: 'usage', adapterId, usage }), watched: () => this.clients.size > 0, ...(o.limits ? { ages: o.limits } : {}) });
     this.adapters = new Map(adapters.map((a) => [a.id, a]));
+    this.guidance = new Guidance(() => adapters.filter((a) => this.health.get(a.id)?.ok));
     this.boards = new Boards((b) => this.boardChanged(b));
   }
 
@@ -700,7 +703,7 @@ export class Hub {
       /** A subtask is an agent that has not started. */
       startsSubtasks: true,
       supportsChat: true,
-      supportsHistory: true, supportsFiles: true,
+      supportsHistory: true, supportsFiles: true, supportsGuides: true,
       tasks: [...this.tasks.values()],
       projects: [...this.projects.values()],
       devices: this.deviceList(),
@@ -1095,6 +1098,13 @@ export class Hub {
     // Those of agents before it have the name of their conversation in front (see `history`).
     const b = s.earlier.find((x) => item.startsWith(`${x.nativeId}:`)), from = b ? this.adapters.get(b.adapterId) : a;
     return (await from?.image?.(b?.nativeId ?? s.nativeId, { item: b ? item.slice(b.nativeId.length + 1) : item, n, cwd: s.cwd })) ?? null;
+  }
+  /** The files with instructions for the agents of a project, or only the user's own ones (''). */
+  guides(project: string): Promise<GuideList> {
+    return this.guidance.list(project && this.folderOf(project));
+  }
+  saveGuide(project: string, id: string, text: string, was: string): Promise<GuideList> {
+    return this.guidance.save((project && this.folderOf(project)) || '', id, text, was);
   }
   /** Files of a folder that go with what was typed so far. */
   filesIn(cwd: string, typed: string): Promise<string[]> {

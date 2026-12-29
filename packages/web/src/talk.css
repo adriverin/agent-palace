@@ -91,6 +91,30 @@ dialog:has(.long.large) { width: min(980px, calc(100vw - 32px)); }
 .large-picture .view img { max-width: 100%; max-height: calc(100vh - 120px); border-radius: 12px; vertical-align: top; }
 .large-picture .view.whole img { max-width: none; max-height: none; border-radius: 0; }
 
+/* --- the files with instructions --- */
+dialog:has(.guides) { width: min(1000px, calc(100vw - 32px)); }
+.guides { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 22px; align-items: start; }
+.guides .which { display: grid; gap: 14px; min-width: 0; }
+.guides h3 { margin: 0 0 4px 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.guides .which ul { margin: 0; padding: 0; list-style: none; }
+.guides .which li button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 12px; background: none; text-align: left; }
+.guides .which li button > span:first-child { display: grid; min-width: 0; font-size: 13px; font-weight: 400; }
+.guides .which strong { font-weight: 600; font-size: 14px; }
+.guides .which small { color: var(--muted); }
+.guides .which .draft { color: var(--need-text); }
+.guides .which li button:hover { background: var(--sunken); }
+.guides .which li button[aria-current=true] { background: var(--fill); }
+.guides .by { display: flex; flex: none; gap: 3px; }
+.guides .edit { gap: 12px; min-width: 0; }
+.guides .about { display: grid; gap: 4px; }
+.guides .path { display: flex; align-items: center; gap: 4px; min-width: 0; font-family: var(--mono); font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.guides .path svg { flex: none; }
+.guides .long textarea { font-family: var(--mono); font-size: 13px; line-height: 1.55; tab-size: 4; min-height: 220px; }
+.guides .none { display: grid; justify-items: start; gap: 10px; padding: 26px; border-radius: 16px; background: var(--sunken); }
+.guides .confirm { min-width: 0; }
+.guides .confirm .code { max-height: 220px; overflow: auto; margin: 10px 0; }
+.guides .sent { display: inline-flex; align-items: center; gap: 4px; margin-right: auto; color: var(--good-text); }
+
 @media (max-width: 760px) {
   .composer .lists { flex-wrap: nowrap; }
   .composer .lists select { height: 36px; flex: 0 1 auto; min-width: 0; max-width: 45%; padding: 0 4px 0 10px; font-size: 16px; }
@@ -123,4 +147,9 @@ dialog:has(.long.large) { width: min(980px, calc(100vw - 32px)); }
   .attach-more input[type=text] { font-size: 16px; }
   .attach-more .found button { min-height: 40px; align-items: center; }
   .large-picture { max-width: 100vw; max-height: 100dvh; border-radius: 0; width: 100vw; height: 100dvh; }
+  dialog:has(.guides), dialog:has(.long.large) { width: 100vw; }
+  .guides { grid-template-columns: minmax(0, 1fr); }
+  .guides .edit { scroll-margin-top: 14px; }
+  .guides .which li button { min-height: 44px; }
+  .guides .long textarea { font-size: 16px; }
 }

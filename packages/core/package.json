@@ -6,7 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./channel": "./src/channel.ts", "./conversation": "./src/conversation.ts",
-    "./codes": "./src/codes.ts", "./finished": "./src/finished.ts", "./limits": "./src/limits.ts",
+    "./codes": "./src/codes.ts", "./finished": "./src/finished.ts", "./limits": "./src/limits.ts", "./line-diff": "./src/line-diff.ts",
     "./picture": "./src/picture.ts", "./rpc": "./src/rpc.ts",
     "./signature": "./src/signature.ts",
     "./testing": "./src/testing.ts"

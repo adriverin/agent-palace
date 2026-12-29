@@ -63,7 +63,7 @@ export async function openDemo(o: { more?: ProviderAdapter[]; ask?: ServerOption
     /** Something in the menu at the top right. */
     async more(name: string, p = page) {
       await p.getByRole('button', { name: 'More', exact: true }).click();
-      await p.getByRole('button', { name, exact: true }).click();
+      await p.locator('.more').getByRole('button', { name, exact: true }).click();
     },
     dock: page.getByRole('form', { name: 'Message agents' }),
     signIn: async () => page.goto((await (await demo.client()).call('login_link')).url),
