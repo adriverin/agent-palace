@@ -7,7 +7,7 @@ import { chosenTask, codeOf, leftText, type Command, type Session } from '@acc/c
 import { Client } from './client.ts';
 import { accounts, appHome, hookSocket, setAccount, setAgent, setUp } from './config.ts';
 import type { Planned } from './hub.ts';
-import type { Link, Task } from './store.ts';
+import type { Device, Link, Task } from './store.ts';
 import { hasDesktop, linkText, openPage } from './system.ts';
 
 const usage = `npm run acc -- <command>
@@ -44,6 +44,8 @@ const usage = `npm run acc -- <command>
   agents                            other agents that can be added, such as Cursor or Gemini CLI
   agents add <agent> [command...]   the command only for one that is not in the list
   agents remove <agent>
+  devices                           phones and other computers that may connect, with their ids
+  devices remove <name or id>       cuts one off at once; to come back it needs a new code from the page
   accounts                          the Claude accounts in use; new ones in ~/.claude-… are found by themselves
   accounts add <folder>             one that is somewhere else, or that you took out before
   accounts remove <account>         the app leaves it out from its next start; its files stay as they are
@@ -83,7 +85,7 @@ if (command === 'hooks' || command === 'agents' || command === 'accounts') {
 }
 
 const c = await Client.local().catch(() => fail('The daemon is not running. Start it with: npm run daemon'));
-type Snapshot = { adapters: any[]; sessions: { session: Session }[]; inbox: any[]; planned: Planned[]; links: Link[]; tasks: Task[]; briefs: Record<string, { body: any; madeAt: number; by: string }> };
+type Snapshot = { adapters: any[]; sessions: { session: Session }[]; inbox: any[]; planned: Planned[]; links: Link[]; tasks: Task[]; briefs: Record<string, { body: any; madeAt: number; by: string }>; devices: Device[]; settings: { network: boolean } };
 const snap: Snapshot = await c.call('snapshot');
 const all = snap.sessions.map((s) => s.session);
 
@@ -225,6 +227,27 @@ const commands: Record<string, () => Promise<void> | void> = {
   },
   async stored() {
     table((await c.call('stored', { adapter: args[0] })).map((s: any) => [s.key, ago(s.updatedAt ?? 0), s.cwd ?? '', (s.name ?? '').slice(0, 60)]));
+  },
+  async devices() {
+    // A device chose its name itself, so nothing in it may steer the terminal.
+    const known = snap.devices.map((d) => ({ ...d, name: d.name.replace(/\p{C}/gu, '') }));
+    const rows = (l: Device[]) => l.map((d) => [d.id, d.name, `paired ${new Date(d.addedAt).toLocaleString('sv').slice(0, 16)}`, `last connected ${ago(d.seenAt)} ago`]);
+    const [action, ...words] = args, which = words.join(' ');
+    if (action === 'remove' && which) {
+      // Two phones of the same kind have the same name. An id is never in doubt.
+      const byId = known.filter((d) => d.id === which), hits = byId.length ? byId : known.filter((d) => d.name.toLowerCase() === which.toLowerCase());
+      if (!hits.length) fail(`No device has the name or id "${which}". To see them all: npm run acc -- devices`);
+      if (hits.length > 1) {
+        table(rows(hits));
+        fail(`${hits.length} devices are called "${which}", so none was removed. Name one by its id.`);
+      }
+      await c.call('remove_device', { id: hits[0]!.id });
+      return console.log(`Removed ${hits[0]!.name} (${hits[0]!.id}). It is cut off, and needs a new code to come back.`);
+    }
+    if (action) fail(usage);
+    table(rows(known));
+    if (!known.length) console.log('No device may connect.');
+    else if (!snap.settings.network) console.log('Access from the network is off, so none of them can connect now.');
   },
   answer() {
     const s = find(args[0]), r = oldest(s, true), given = args.slice(1);

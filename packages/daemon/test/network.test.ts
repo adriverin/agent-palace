@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, test } from 'node:test';
@@ -172,6 +174,72 @@ test('a device is known after a restart, and out at once when it is removed or l
   pad.ws.send(pad.code.seal(JSON.stringify({ id: 9, method: 'leave' })));
   assert.equal(await pad.ended, 4401);
   assert.equal(hub.devices.size, 0);
+});
+
+test('the command line lists devices without their keys, and cuts one off when it is clear which', async () => {
+  const { mac, hub, server } = await app(), home = fs.mkdtempSync(path.join(dir, 'home-'));
+  fs.writeFileSync(path.join(home, 'token'), 'secret');
+  fs.writeFileSync(path.join(home, 'daemon.json'), JSON.stringify({ port: server.port }));
+  const acc = (...args: string[]) => new Promise<{ code: number | null; out: string; err: string }>((r) => {
+    const p = spawn(process.execPath, [path.resolve(import.meta.dirname, '../src/cli.ts'), 'devices', ...args], { env: { ...process.env, ACC_HOME: home } });
+    let out = '', err = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (err += d));
+    p.on('close', (code) => r({ code, out, err }));
+  });
+  assert.equal((await acc()).out, 'No device may connect.\n');
+  await mac.call('network', { on: true });
+  const one = await paired(mac), two = await paired(mac), pad = await paired(mac, 'Work iPad\x1b[2J'), phone = await device(one.host, one.id, one.key);
+  await phone.call('ping');
+  const { out, code } = await acc();
+  assert.equal(code, 0);
+  assert.deepEqual(out.trim().split('\n').map((l) => l.replace(/\d{4}-\d\d-\d\d \d\d:\d\d/, 'DAY').replace(/\d+s ago/, 'AGO').split(/ {2,}/)), [[one.id, 'iPhone'], [two.id, 'iPhone'], [pad.id, 'Work iPad[2J']].map((l) => [...l, 'paired DAY', 'last connected AGO']));
+  for (const secret of [one.key, two.key, pad.key, 'secret', '\x1b']) assert.ok(!out.includes(secret));
+
+  const both = await acc('remove', 'iphone');
+  assert.deepEqual([both.code, hub.devices.size], [1, 3], 'two have this name');
+  assert.ok(both.out.includes(one.id) && both.out.includes(two.id) && !both.out.includes(pad.id));
+  assert.match(both.err, /2 devices are called "iphone", so none was removed/);
+  for (const wrong of ['iPho', one.id.slice(0, 8), 'nobody']) assert.match((await acc('remove', wrong)).err, /No device has the name or id/, wrong);
+  assert.equal((await acc('remove')).code, 1);
+  assert.equal(hub.devices.size, 3);
+  assert.equal(phone.ws.readyState, WebSocket.OPEN);
+
+  assert.match((await acc('remove', one.id)).out, /^Removed iPhone/);
+  assert.equal(await phone.ended, 4401, 'also the connection that was open');
+  assert.equal((await device(one.host, one.id, one.key)).refused, 4401);
+  await acc('remove', 'work', 'ipad[2j');
+  assert.deepEqual([...hub.devices.keys()], [two.id]);
+  await mac.call('network', { on: false });
+  assert.match((await acc()).out, /Access from the network is off/);
+});
+
+test('a browser on another computer comes in through a port that SSH forwards, if the number is the same', async () => {
+  const { mac, server, at } = await app();
+  // What `ssh -L` does: it passes on bytes, and the app sees a connection from this computer.
+  const forward = net.createServer((s) => { const on = net.connect(server.port, '127.0.0.1'); s.on('error', () => {}).pipe(on.on('error', () => {})).pipe(s); });
+  await new Promise<void>((r) => forward.listen(0, '127.0.0.1', r));
+  closing.push(() => new Promise((r) => forward.close(r)));
+  const { port } = forward.address() as net.AddressInfo;
+  /** `shown`: what stands in the address bar there. */
+  const post = (shown: string, code: string) => new Promise<{ status: number; text: string }>((r) => {
+    const q = http.request({ port, host: '127.0.0.1', path: '/login', method: 'POST', agent: false, headers: { host: shown, origin: `http://${shown}` } }, (res) => { let text = ''; res.on('data', (d) => (text += d)).on('end', () => r({ status: res.statusCode!, text })); });
+    q.end(JSON.stringify({ code }));
+  });
+  const code = (await mac.call('login_link')).url.split('#login=')[1];
+  assert.equal((await post(`127.0.0.1:${port}`, code)).status, 403, 'another number');
+  const { status, text } = await post(at, code);
+  assert.deepEqual([status, JSON.parse(text)], [200, { token: 'secret' }]);
+  const open = (origin: string) => new Promise<WebSocket | number>((r) => {
+    const ws = new WebSocket(`ws://${at}/ws`, ['acc', JSON.parse(text).token], { origin, createConnection: () => net.connect(port, '127.0.0.1') });
+    ws.on('open', () => r(ws)).on('error', () => {}).on('unexpected-response', (_, res) => r(res.statusCode!));
+  });
+  assert.equal(await open('http://evil.example'), 401);
+  const ws = await open(`http://${at}`) as WebSocket;
+  const call = (method: string, params = {}) => new Promise<any>((r) => { ws.on('message', (d) => { const m = JSON.parse(d.toString()); if (m.id === method) r(m); }); ws.send(JSON.stringify({ id: method, method, params })); });
+  assert.equal((await call('network', { on: true })).error, undefined);
+  assert.equal((await call('invite')).result.links.length, 2, 'from there it lets a phone in');
+  ws.terminate();
 });
 
 test('another browser on this Mac is let in by the person at it, one question at a time', async () => {
