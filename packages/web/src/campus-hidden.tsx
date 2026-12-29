@@ -14,14 +14,19 @@ const many = 9;
 
 export function HideList({ config, first }: { config: CampusConfig; /** The one that this was opened for. */ first?: string | null | undefined }) {
   const [query, setQuery] = useState(''), { run, error, setError } = useAction(), list = useRef<HTMLUListElement>(null);
-  /** Pressed, and not yet confirmed. */
+  /** Pressed, and not yet so in the campus. */
   const [wanted, want] = useState<ReadonlyMap<string, boolean>>(new Map());
   const all = hideable(config), found = hideable(config, query), off = (p: { id: string; hidden: boolean }) => wanted.get(p.id) ?? p.hidden;
   const lines = all.flatMap((t) => [t, ...t.tasks]), hidden = lines.filter(off);
   useEffect(() => { list.current?.querySelector('[data-first]')?.scrollIntoView({ block: 'center' }); }, []);
+  // The answer comes before the campus that it changed, and in between the check would be gone again.
+  const latest = useRef(lines);
+  latest.current = lines;
+  const settle = () => { const now = new Map(latest.current.map((p) => [p.id, p.hidden])); want((was) => { const left = [...was].filter(([id, to]) => now.has(id) && now.get(id) !== to); return left.length === was.size ? was : new Map(left); }); };
+  useEffect(settle, [config]);
   const set = (ids: string[], to: boolean) => {
     want((was) => new Map([...was, ...ids.map((id) => [id, to] as const)]));
-    void run(() => hide(ids, to)).then(() => want((was) => new Map([...was].filter(([id]) => !ids.includes(id)))));
+    void run(() => hide(ids, to)).then((ok) => (ok ? settle() : want((was) => new Map([...was].filter(([id]) => !ids.includes(id))))));
   };
   const line = ({ id, name, hidden, note }: { id: string; name: string; hidden: boolean; note: string }, under?: boolean) => (
     <label className={under ? 'gone' : ''} title={under ? 'Hidden with its project' : undefined} {...(id === first ? { 'data-first': '' } : {})}>
