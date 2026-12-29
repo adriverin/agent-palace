@@ -21,5 +21,5 @@ export { ModelField } from './models.tsx';
 export { FolderInput } from './new-project.tsx';
 export { Story } from './story.tsx';
 export { useOpenAgents } from './overview.tsx';
-export { AddSubtask, TaskProgress } from './subtasks.tsx';
+export { TaskProgress } from './subtasks.tsx';
 export { agentName, briefOf, bucket, bucketLabel, counts, goal, isChat, isLead, modelName, news, onBoard, plannedStatus, progress, projectBrief, projectOf, shortName, status, storedProject, taskTarget, visible } from './model.ts';

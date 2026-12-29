@@ -165,7 +165,7 @@ try {
     await field.fill('');
   });
   await check('a new agent can begin with a command, and each choice says what is left', async () => {
-    await page.getByRole('button', { name: 'New agent' }).click();
+    await page.getByRole('button', { name: 'New agent', exact: true }).click();
     const d = page.getByRole('dialog');
     await seen(d.getByText('Week: 6% left', { exact: true }));
     await d.getByRole('radio', { name: 'Codex', exact: true }).check();

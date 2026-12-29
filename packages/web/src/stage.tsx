@@ -72,7 +72,7 @@ export function Stage({ project, view, onView, selected, covered, bar, kept }: {
   const tools = (
     <div className="bar">
       <div className="finder">
-        {kanban ? <p className="board-count">{groups.length} {groups.length === 1 ? 'task' : 'tasks'} · {total} {total === 1 ? 'subtask' : 'subtasks'}</p> : <div className="pills" role="group" aria-label="Show">
+        {kanban ? <p className="board-count">{groups.length} {groups.length === 1 ? 'task' : 'tasks'} · {total} {total === 1 ? 'agent' : 'agents'}</p> : <div className="pills" role="group" aria-label="Show">
           {filters.map(([f, label]) => {
             const n = count(f);
             // A state that nobody is in says nothing, unless it is the one in view.
@@ -97,7 +97,7 @@ export function Stage({ project, view, onView, selected, covered, bar, kept }: {
       {adapters.filter((a) => !a.health.ok).map((a) => <p key={a.id} className="problem">{agentName(a.id)}: {a.health.note}</p>)}
       {empty && (
         <div className="nothing">{query ? <p>No matches found.</p> : filter !== 'open' ? <p>{filter === 'done' ? 'No agent is marked as done yet.' : 'No agent is in this state.'}</p>
-          : kanban ? <><h2 className="hero">No tasks yet</h2><p>Create a task to start adding subtask cards.</p></>
+          : kanban ? <><h2 className="hero">No tasks yet</h2><p>Create a task, then add agents to it that start now, after others or later.</p></>
           : project !== null ? <Fresh project={project} />
           : <><h2 className="hero">No agents yet</h2><p>Start one with “New agent”, or open Claude Code or Codex in a terminal and it appears here.</p>{supportsProjects && <div className="buttons"><button onClick={() => add()}>{icons.plus}New project</button></div>}</>}</div>
       )}

@@ -121,7 +121,7 @@ try {
   });
   await page.keyboard.press('Escape');
   await check('a new agent can be given an effort, and one that starts later', async () => {
-    await page.getByRole('button', { name: 'New agent' }).first().click();
+    await page.getByRole('button', { name: 'New agent', exact: true }).first().click();
     await dialog.getByLabel('Effort').selectOption('xhigh');
     await dialog.getByLabel('What should it do?').fill('say ready');
     await dialog.getByLabel('Folder').first().fill(`${ui.folder}/shop`);

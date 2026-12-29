@@ -10,12 +10,13 @@ import { EffortField, ModelField } from './models.tsx';
 import { agentName, endOf, projectFolders } from './model.ts';
 import { Count, WaitsFor } from './next.tsx';
 
+const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 type When = 'now' | 'after' | 'later';
 const whens: [When, string][] = [['now', 'Now'], ['after', 'After others'], ['later', 'Later']];
 
-/** Starts an agent, or writes a card for one that starts later: after others, or when the user wants it. A subtask is such a card. */
+/** Starts an agent, or writes a card for one that starts later: after others, or when the user wants it. */
 export function Launch({ where, onClose }: { where?: Where; onClose: () => void }) {
-  const state = useStore(), { sessions, adapters, tasks, projects, planned } = state, { open } = useActs(), subtask = !!where?.later;
+  const state = useStore(), { sessions, adapters, tasks, projects, planned } = state, { open } = useActs();
   const [last, remember] = useAgent();
   const [chosen, choose] = useState<string>(), agent = chosen ?? last;
   const folders = projectFolders(sessions.values(), projects);
@@ -30,7 +31,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
   };
   const [ask, setAsk] = useState(false);
   const [after, setAfter] = useState(where?.after ?? []);
-  const [when, setWhen] = useState<When>(after.length ? 'after' : subtask ? 'later' : 'now');
+  const [when, setWhen] = useState<When>(after.length ? 'after' : 'now');
   const [starts, setStarts] = useState<Planned['starts']>('itself');
   const [passOn, setPassOn] = useState(true);
   const [count, setCount] = useState(true);
@@ -41,9 +42,9 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
   const { run, busy, error } = useAction();
   // Several projects can share a folder. So what was chosen counts, and the folder only says something about the project if the user writes another one.
   const [meant, mean] = useState(where && { project: where.project, cwd: first });
-  /** At a desk of the campus and for a part of a task, project and task are clear. */
-  const settled = !!where?.desk, fixed = settled || subtask;
-  const project = meant && (fixed || !meant.cwd || v.cwd.trim() === meant.cwd) ? meant.project : folders.find((f) => f.project && f.cwd === v.cwd.trim())?.project;
+  /** At a desk of the campus, project and task are clear. */
+  const settled = !!where?.desk;
+  const project = meant && (settled || !meant.cwd || v.cwd.trim() === meant.cwd) ? meant.project : folders.find((f) => f.project && f.cwd === v.cwd.trim())?.project;
   const recent = folders.filter((f) => f.project).slice(0, 8);
   // The one that it was opened for can always be seen, and chosen again.
   if (where && !recent.some((r) => r.project === where.project)) recent.unshift({ cwd: first, project: where.project });
@@ -76,8 +77,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
     void run(async () => {
       // None at all is something else than not to say which: then the daemon takes the name of the folder.
       const common = { adapter: agent, ...(project === undefined ? {} : { project }), approvals: ask && canAsk ? 'ask' : 'native' };
-      // A title can say all there is to say.
-      const prompt = v.prompt.trim() || (subtask ? v.name : '');
+      const prompt = v.prompt.trim();
       if (when === 'now') {
         const given = Object.fromEntries(Object.entries({ ...v, prompt }).filter(([, x]) => x.trim()));
         const { key } = await connection.call('launch', { ...given, ...common, ...(boardTask ? { boardTask } : {}) });
@@ -93,21 +93,19 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
     });
   };
   // Usually the same as for the one before.
-  const inherits = !!(subtask || where?.after || where?.desk) && first !== '';
+  const inherits = !!(where?.after || where?.desk) && first !== '';
   const folder = <label className="folder">Folder<input type="text" list="folders" required={!inherits} spellCheck={false} autoComplete="off" placeholder="~/Desktop/my-project" {...field('cwd')} /></label>;
   const what = (
     <>
-      <label className="big">{subtask ? <span>Description <small>the prompt that its agent gets</small></span> : 'What should it do?'}<textarea ref={box} {...commands.props} onKeyDown={commands.onKeyDown} rows={when === 'after' ? 3 : 4} data-focus={subtask ? undefined : ''} required={when !== 'now' && !subtask} placeholder={subtask ? 'What does the agent have to do and to know? It does not see the task’s description or other conversations.' : when === 'now' ? 'Write a prompt for this agent, or leave it blank and write to it later.' : 'Write a prompt for this agent. It does not see the conversations of the others.'} {...field('prompt')} /></label>
+      <label className="big">What should it do?<textarea ref={box} {...commands.props} onKeyDown={commands.onKeyDown} rows={when === 'after' ? 3 : 4} data-focus="" required={when !== 'now'} placeholder={when === 'now' ? 'Write a prompt for this agent, or leave it blank and write to it later.' : 'Write a prompt for this agent. It does not see the conversations of the others.'} {...field('prompt')} /></label>
       {commands.items}
     </>
   );
+  const name = <label className="name"><span>Name <small>optional</small></span><input type="text" placeholder={when === 'now' ? undefined : 'What its card says. Otherwise how the prompt begins'} {...field('name')} /></label>;
   return (
-    <Dialog title={subtask ? 'New subtask' : where?.after ? 'What comes next' : 'New agent'} onClose={onClose}>
+    <Dialog title={where?.after ? 'What comes next' : 'New agent'} onClose={onClose}>
       <form onSubmit={submit}>
-        {subtask && <p className="task-path">{icons.frame}{v.task || rest}</p>}
         {where?.desk && <p className="task-path">{icons.frame}{[project || 'No project', v.task || rest].join(' › ')}<small>at the free desk</small></p>}
-        {subtask && <label className="big title">Title<input type="text" required data-focus placeholder="What’s one part of this task?" {...field('name')} /></label>}
-        {subtask && what}
         <AgentChoice value={agent} onChange={setAgent} />
         <div className="pair">
           <ModelField key={agent} agent={agent} value={v.model} onChange={(model) => setV({ ...v, model })} />
@@ -119,7 +117,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
             <p>{task.about}</p>
           </section>
         )}
-        {!subtask && what}
+        {what}
         {!state.older && <fieldset className="when">
           <legend>When does it start?</legend>
           <div className="segments">{whens.map(([w, label]) => <button key={w} type="button" aria-pressed={when === w} onClick={() => setWhen(w)}>{label}</button>)}</div>
@@ -130,8 +128,10 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
             </WaitsFor>
           )}
         </fieldset>}
+        {/* Until it starts, its card is all there is of it. */}
+        {when !== 'now' && name}
         <div className="place">
-          {recent.length > 0 && !subtask && !where?.after && !settled && (
+          {recent.length > 0 && !where?.after && !settled && (
             <fieldset className="chips">
               <legend>Project</legend>
               {recent.map((r) => <button key={r.project} type="button" aria-pressed={project === r.project} title={r.cwd} onClick={() => { mean(r); setV({ ...v, cwd: r.cwd, ...(project === r.project ? {} : { task: '' }) }); }}>{r.project || 'No project'}</button>)}
@@ -140,7 +140,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
           {!inherits && folder}
         </div>
         <datalist id="folders">{[...new Set([...known, ...found])].map((f) => <option key={f} value={f} />)}</datalist>
-        {!subtask && !settled && <label><span>Task <small>optional, a new or an existing one</small></span><input type="text" list="tasks" autoComplete="off" placeholder={rest} {...field('task')} /></label>}
+        {!settled && <label><span>Task <small>optional, a new or an existing one</small></span><input type="text" list="tasks" autoComplete="off" placeholder={rest} {...field('task')} /></label>}
         <datalist id="tasks">{own.map((t) => <option key={t.name} value={t.name} />)}</datalist>
         {board && when === 'now' && (
           <label><span>Kanvas task <small>{ready.length ? 'optional, from this folder’s board' : 'none on this board is ready to start'}</small></span>
@@ -151,10 +151,10 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
           </label>
         )}
         <details>
-          <summary>{subtask ? (inherits ? 'Folder and permissions' : 'Permissions') : settled ? (inherits ? 'Folder, task, name and permissions' : 'Task, name and permissions') : inherits ? 'Folder, name and permissions' : 'Name and permissions'}</summary>
+          <summary>{upperFirst([inherits && 'folder', settled && 'task', when === 'now' && 'name', 'permissions'].filter(Boolean).join(', ').replace(/, (?=\w+$)/, ' and '))}</summary>
           {inherits && folder}
           {settled && <label><span>Task <small>another one has other desks</small></span><input type="text" list="tasks" autoComplete="off" placeholder={rest} {...field('task')} /></label>}
-          {!subtask && <label className="name"><span>Name <small>optional</small></span><input type="text" {...field('name')} /></label>}
+          {when === 'now' && name}
           <fieldset className="choice">
             <legend>Permissions</legend>
             <label><input type="radio" name="ask" checked={!ask || !canAsk} onChange={() => setAsk(false)} />As in {agentName(agent)} itself</label>
@@ -165,7 +165,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
         <Problem>{error}</Problem>
         <div className="buttons end">
           <button type="button" onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={busy || !agent}>{when === 'now' ? (busy ? 'Launching' : 'Launch') : subtask ? 'Add subtask' : 'Plan it'}</button>
+          <button className="primary" disabled={busy || !agent}>{when === 'now' ? (busy ? 'Launching' : 'Launch') : 'Plan it'}</button>
         </div>
       </form>
     </Dialog>

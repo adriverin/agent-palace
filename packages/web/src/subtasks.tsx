@@ -1,4 +1,4 @@
-// The work on one task as a board. A subtask is an agent, whether it has started or not, so its
+// The work on one task as a board. Each card is an agent, whether it has started or not, so its
 // column follows from that: only "done" is for the user to say.
 import { useState } from 'react';
 import type { Planned } from '@acc/daemon/hub';
@@ -18,9 +18,10 @@ export function TaskProgress({ done, total }: { done: number; total: number }) {
   return <span className="task-progress" title={label}><progress aria-label={label} max={total} value={done} />{done}/{total}</span>;
 }
 
-export function AddSubtask({ project, name }: { project: string; name: string }) {
-  const { launch } = useActs(), { startsSubtasks } = useStore();
-  return startsSubtasks ? <button className="add-subtask nodrag" aria-label={`Add subtask to ${name}`} title={`Add subtask to ${name}`} onClick={() => launch({ project: storedProject(project), task: name, later: true })}>{icons.plus}<span>Add subtask</span></button> : null;
+/** The one way to give a task an agent. That it starts now, after others or later is chosen there. */
+export function AddAgent({ project, name }: { project: string; name: string }) {
+  const { launch } = useActs();
+  return <button className="add-agent nodrag" aria-label={`New agent on ${name}`} title={`New agent on ${name}: now, after others or later`} onClick={() => launch({ project: storedProject(project), task: name })}>{icons.plus}<span>New agent</span></button>;
 }
 
 /** Of what is done, only the latest. The rest is under the filter "Done". */

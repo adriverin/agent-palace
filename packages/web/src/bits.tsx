@@ -168,8 +168,6 @@ export interface Where {
   project: string;
   task?: string;
   after?: string[];
-  /** A card that starts later: a subtask. */
-  later?: boolean;
   /** Where its card goes, if it was put there. */
   at?: { x: number; y: number };
   /** The desk on the campus that was clicked. */

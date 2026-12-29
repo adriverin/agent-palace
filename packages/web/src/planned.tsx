@@ -1,5 +1,5 @@
 // An agent that has not started: its card, and the conversation that is ready to begin.
-// Its description is its prompt. Sending that starts it, and the same card goes on as the agent.
+// Sending its prompt starts it, and the same card goes on as the agent.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Planned } from '@acc/daemon/hub';
 // The same rule as for an import. Unlike the rest of the daemon, this file needs nothing of Node.
@@ -101,7 +101,7 @@ export function PlannedPanel({ planned: p, onClose, children }: { planned: Plann
 /** What is typed is kept with the card after this long. */
 const pause = 600;
 
-/** The description, ready to be sent. Often it is a long text, so here Enter makes a new line: sending half of it could not be undone. */
+/** The prompt, ready to be sent. Often it is a long text, so here Enter makes a new line: sending half of it could not be undone. */
 function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all of it, however long it is. */ foreign: boolean }) {
   const { adapters, link } = useStore(), now = useNow(), models = useModels({ adapter: p.adapterId });
   const { run, busy, error } = useAction(), saving = useAction();
@@ -175,7 +175,7 @@ function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all o
       <textarea ref={field} rows={4} aria-label="Prompt" {...commands.props} placeholder="What should it do?" value={text} onChange={(e) => setText(e.target.value)} onBlur={save}
         onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
       <div className="row">
-        <p className="why">This is its description and its first prompt. Changes are kept. Sending it{here && ' (⌘↩)'} starts the agent.</p>
+        <p className="why">This is its first prompt. Changes are kept. Sending it{here && ' (⌘↩)'} starts the agent.</p>
         <button className="primary" disabled={off}>{p.state === 'starting' || busy ? 'Starting' : 'Send and start'}</button>
       </div>
       <Problem>{error || saving.error}</Problem>

@@ -26,7 +26,7 @@ export interface State {
   link: 'connecting' | 'online' | 'offline' | 'locked';
   /** The files were updated while the app was running: this page can do more than the app behind it. */
   older?: boolean;
-  /** A subtask is an agent that has not started. Missing if the app behind this page is older. */
+  /** Agents that start later stand on the board of their task. Missing if the app behind this page is older. */
   startsSubtasks?: boolean;
   /** One can talk about a project as a whole. */
   supportsChat?: boolean;

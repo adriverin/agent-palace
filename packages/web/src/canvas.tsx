@@ -14,7 +14,7 @@ import { icons } from './icons.tsx';
 import { area, arrange, cardSize, dropCard, dropGroup, dropNew, frame, grid, groupAt, nearestCard, roam, smallest, type Point, type Spot } from './layout.ts';
 import { dependencies, isPlanned, projectOf, storedProject, taskKey, type Item, type TaskGroup } from './model.ts';
 import { PlannedCard } from './planned.tsx';
-import { AddSubtask } from './subtasks.tsx';
+import { AddAgent } from './subtasks.tsx';
 import { TaskHead } from './overview.tsx';
 
 type CardNode = Node<{ item: Item; selected: boolean }, 'card'>;
@@ -58,11 +58,11 @@ const edgeTypes = { link: LinkLine };
 
 /** A task that nobody works on: what it is about, and where its first agent goes. */
 function Room({ project, task, about }: { project: string; task: string; about: string }) {
-  const { launch, task: edit } = useActs(), of = { project: storedProject(project), name: task };
+  const { task: edit } = useActs(), of = { project: storedProject(project), name: task };
   return (
     <div className="room">
       <button className={`about nodrag ${about ? '' : 'none'}`} title={about ? 'Change it' : undefined} onClick={() => edit(of)}>{about ? <span>{about}</span> : 'Describe this task'}</button>
-      <footer><AddSubtask project={project} name={task} /><button className="nodrag" onClick={() => launch({ project: of.project, task })}>{icons.addAgent}Add an agent</button></footer>
+      <footer><AddAgent project={project} name={task} /></footer>
     </div>
   );
 }

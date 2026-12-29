@@ -10,7 +10,7 @@ import { Dialog } from './dialogs.tsx';
 import { icons } from './icons.tsx';
 import { projectOf, taskTarget } from './model.ts';
 import { useOpenAgents } from './overview.tsx';
-import { AddSubtask, TaskProgress } from './subtasks.tsx';
+import { TaskProgress } from './subtasks.tsx';
 import { Story } from './story.tsx';
 import { urgency, type Frame } from './scene.ts';
 
@@ -121,7 +121,6 @@ function BuildingSheet({ b, frame, here, go, look, open, close, customise, addAg
       {directs && <p className="why">Orchestrators {town ? 'of this project' : 'for all projects'} sit here, and whoever answers the message bar about {town ? 'it' : 'them'}.</p>}
       <div className="buttons small">
         <button className="primary" onClick={then(() => addAgent(b.id))}>{icons.addAgent}{directs ? 'Start an orchestrator' : 'Add an agent'}</button>
-        {task && <span onClick={close}><AddSubtask project={name} name={task.name} /></span>}
         {task && who.length > 0 && <button onClick={then(() => acts.write([taskTarget(name, task.name)]))}>{icons.write}Write to everyone</button>}
         {task && <button onClick={then(() => acts.task({ project: task.project, name: task.name }))}>{icons.more}Edit task</button>}
         {!away && here.building !== b.id && <button onClick={() => go({ kind: 'building', id: b.id })}>{icons.map}Jump there</button>}

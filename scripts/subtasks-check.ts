@@ -1,4 +1,4 @@
-// Drives subtasks in real Chrome with scripted agents: a card is an agent that has not started,
+// Drives agents that start later in real Chrome with scripted agents: a card is an agent that has not started,
 // and its description is its prompt. `--shots <folder>` keeps screenshots.
 import path from 'node:path';
 import type { Control } from '../packages/daemon/src/control.ts';
@@ -23,9 +23,10 @@ const finish = (key: string, text: string) => {
 const still = () => dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.then(() => undefined))));
 const add = async (title: string, about: string) => {
   if (await board.count()) await fit();
-  await agents.getByRole('button', { name: `Add subtask to ${film}` }).click();
-  await dialog.getByLabel('Title').fill(title);
-  await dialog.getByLabel('Description').fill(about);
+  await agents.getByRole('button', { name: `New agent on ${film}` }).click();
+  await dialog.getByRole('button', { name: 'Later', exact: true }).click();
+  await dialog.getByLabel('Name').fill(title);
+  await dialog.getByLabel('What should it do?').fill(about);
 };
 const long = 'say The three guides agree on the first six levels.\nRead three guides for the current patch and compare them level by level.\nWrite down the sources, and what they disagree about.';
 
@@ -34,14 +35,14 @@ try {
   await signIn();
   await show('shop');
 
-  await check('a subtask is written as a card: a title, and the prompt as its description. Nothing starts', async () => {
+  await check('an agent that starts later is written as a card, with its name and its prompt. Nothing starts', async () => {
     const before = hub.sessions.size;
     await add('Research the climb', long);
-    await seen(dialog.getByRole('heading', { name: 'New subtask' }));
+    await seen(dialog.getByRole('heading', { name: 'New agent' }));
     is('when', await dialog.getByRole('button', { name: 'Later', exact: true }).getAttribute('aria-pressed'), 'true');
     await still();
     await shot('subtasks-1-new');
-    await dialog.getByRole('button', { name: 'Add subtask' }).click();
+    await dialog.getByRole('button', { name: 'Plan it' }).click();
     await gone(dialog);
     await seen(card('Research the climb').getByText('Not started'));
     await seen(card('Research the climb').getByText('MFG-01', { exact: true }));
@@ -56,7 +57,7 @@ try {
     is('by itself', await dialog.getByLabel('Start by itself').isChecked(), true);
     await still();
     await shot('subtasks-2-after');
-    await dialog.getByRole('button', { name: 'Add subtask' }).click();
+    await dialog.getByRole('button', { name: 'Plan it' }).click();
     await gone(dialog);
     await seen(card('Write the story').getByText('Waits for Research the climb'));
     await board.locator('.react-flow__edge-path.then').first().waitFor({ state: 'attached' });
@@ -67,7 +68,7 @@ try {
     const full = await board.locator('.planned .card').evaluateAll((all) => all.filter((c) => c.scrollHeight > c.clientHeight + 1).map((c) => c.textContent!.slice(0, 40)));
     if (full.length) throw new Error(`too full: ${full}`);
   });
-  await check('its card opens as a conversation: the description is in the prompt field, and changes to it are kept', async () => {
+  await check('its card opens as a conversation: the prompt is in the field, and changes to it are kept', async () => {
     await card('Research the climb').locator('.card').click();
     await seen(panel.getByText('Not started'));
     is('field', await prompt.inputValue(), long);
@@ -122,7 +123,7 @@ try {
   });
   await check('Start on a card does the same in one click', async () => {
     await add('Choose the music', 'say Three songs suit it.');
-    await dialog.getByRole('button', { name: 'Add subtask' }).click();
+    await dialog.getByRole('button', { name: 'Plan it' }).click();
     await gone(dialog);
     await card('Choose the music').getByRole('button', { name: 'Start: Choose the music' }).click();
     await seen(card('Choose the music').getByText('Three songs suit it.'));
@@ -173,7 +174,7 @@ try {
   });
   await check('an orchestrator starts one by its code', async () => {
     await add('Write the title', 'say Climb with Miss Fortune');
-    await dialog.getByRole('button', { name: 'Add subtask' }).click();
+    await dialog.getByRole('button', { name: 'Plan it' }).click();
     await gone(dialog);
     const code = hub.codeOf(planned('Write the title')!), lead = await hub.launch('claude', { cwd: '', directs: 'shop', name: 'Lead' }), control = (await hub.control(demo.claude.given!.tools!.env.ACC_TICKET!)) as Control;
     is('what it sees', control.tasks.list().tasks.find((t) => t.task === film)!.subtasks.find((s) => s.code === code), { id: planned('Write the title')!.key.slice(-8), code, title: 'Write the title', status: 'todo', agent: 'claude', description: 'say Climb with Miss Fortune', blocked_by: [], starts: 'when the user presses Start on its card, or an orchestrator starts it' });
@@ -185,7 +186,7 @@ try {
 
   await check('Kanban: the column follows from the agent; dropping a card on “In progress” starts it, and only the user says done', async () => {
     await add('Draw the thumbnail', 'hang');
-    await dialog.getByRole('button', { name: 'Add subtask' }).click();
+    await dialog.getByRole('button', { name: 'Plan it' }).click();
     await gone(dialog);
     await page.getByRole('button', { name: 'Kanban' }).click();
     await seen(column('To do').getByRole('article', { name: 'Draw the thumbnail' }));
@@ -244,7 +245,7 @@ try {
     hub.chain.plan({ adapter: 'claude', cwd: shop, project: 'shop', task: 'Old idea', name: 'Try it', prompt: 'say tried' });
     await agents.getByRole('button', { name: 'Edit the task Old idea' }).click();
     await dialog.getByRole('button', { name: 'Remove task' }).click();
-    await seen(dialog.getByRole('alert').filter({ hasText: 'the subtask on it that has not started' }));
+    await seen(dialog.getByRole('alert').filter({ hasText: 'the agent on it that has not started' }));
     await still();
     await shot('subtasks-10-remove');
     await dialog.getByRole('button', { name: 'Confirm removal' }).click();
@@ -278,11 +279,11 @@ try {
     const all = hub.snapshot.bind(hub);
     (hub as { snapshot: unknown }).snapshot = () => { const { startsSubtasks: _, ...rest } = all(); return rest; };
     await page.reload();
-    await seen(page.getByRole('status').filter({ hasText: 'Subtasks can be seen and started once Control Centre is started again' }));
-    is('offered', await agents.getByRole('button', { name: /^Add subtask/ }).count(), 0);
+    await seen(page.getByRole('status').filter({ hasText: 'once Control Centre is started again' }));
+    is('offered', await page.getByRole('button', { name: 'Kanban' }).count(), 0);
     hub.snapshot = all;
     await page.reload();
-    await seen(agents.getByRole('button', { name: /^Add subtask/ }));
+    await seen(page.getByRole('button', { name: 'Kanban' }));
   });
   await quiet();
 } finally {

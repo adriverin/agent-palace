@@ -234,7 +234,7 @@ export function App() {
             <button className="primary" aria-label="New agent" disabled={away} onClick={() => acts.launch()}>{icons.plus}<span>New agent</span></button>
           </header>
           {state.link === 'offline' && <p className="banner" role="alert">{here ? <>Not connected to the background process. What you see may be out of date. Trying again; if it was stopped, run <code>npm start</code>.</> : 'Not connected to your Mac. Trying again. It has to be awake, and this device on the same network or, like the Mac, connected to Tailscale.'}</p>}
-          {state.startsSubtasks === false && !state.older && !away && <p className="banner calm" role="status">There is a new version. Subtasks can be seen and started once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>.</p>}
+          {state.startsSubtasks === false && !state.older && !away && <p className="banner calm" role="status">There is a new version. The board of agents by task comes with it once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>.</p>}
           {state.older && !away && <p className="banner calm" role="status">There is a new version. Agents can be planned once Control Centre is started again: press Ctrl+C where it runs, then run <code>npm start</code>. Everything else works as before.</p>}
           <main inert={state.link === 'offline'}>
             {side && (

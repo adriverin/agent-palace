@@ -128,7 +128,7 @@ export function TaskSheet({ project, name: was, onCreated, onClose }: { project:
         <p className="task-path">{icons.frame}{project || 'No project'}</p>
         <label>Task title<input type="text" required data-focus={was ? undefined : ''} placeholder="What’s the main goal?" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label><span>Description <small>optional</small></span><textarea rows={4} placeholder="Describe the shared goals, features or criteria for success." value={about} onChange={(e) => setAbout(e.target.value)} /></label>
-        {!was && <p className="why">You can add subtasks after you create this task.</p>}
+        {!was && <p className="why">Then add agents to it. They can start now, after others or later.</p>}
         {rest && <p className="why">Agents that you give no other task come here, so this one always stays. To take an agent out, put it on another task.</p>}
         {was && agents.length > 0 && (
           <fieldset className="members">
@@ -139,7 +139,7 @@ export function TaskSheet({ project, name: was, onCreated, onClose }: { project:
           </fieldset>
         )}
         {on.some(atWork) && <p className="why">{on.filter(atWork).map((s) => s.name || 'Untitled').join(', ')} still at work. Marked as done, the task stays until that has stopped.</p>}
-        {removing && <p role="alert">Removing this task also removes {later === 1 ? 'the subtask' : `${later} subtasks`} on it that {later === 1 ? 'has' : 'have'} not started, with {later === 1 ? 'its description' : 'their descriptions'}. Its agents move to “{others}”.</p>}
+        {removing && <p role="alert">Removing this task also removes {later === 1 ? 'the agent' : `${later} agents`} on it that {later === 1 ? 'has' : 'have'} not started, with {later === 1 ? 'its prompt' : 'their prompts'}. Its agents move to “{others}”.</p>}
         <Problem>{error}</Problem>
         <div className="buttons end">
           {was && !rest && <button type="button" className="remove" disabled={busy} title={`Its agents move to “${others}”`} onClick={() => {
@@ -232,7 +232,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         <Switch label="Short summaries on cards" note="One sentence on what you asked and one on what came of it, instead of the start of both texts. A small model writes them when you send a prompt, when the agent stops, and now and then in between. Each one uses a little of your plan." on={now.cardSummaries} busy={busy} onChange={(cardSummaries) => set({ cardSummaries })} />
         {now.cardSummaries && cardProblem && <p className="why careful">The last one could not be written: {cardProblem} It is tried again after ten minutes.</p>}
         <Switch label="Keep project summaries up to date" note="Writes the summary and the story of a project again when agents finish, at most every 3 minutes. Each one uses a little of your plan." on={now.autoSummaries} busy={busy} onChange={(autoSummaries) => set({ autoSummaries })} />
-        {now.planTasks !== undefined && <Switch label="Agents can plan tasks" note="Agents can read and add tasks and subtasks in their project. Orchestrators can do the same in the projects they direct. Planning starts no agents." on={now.planTasks} busy={busy} onChange={(planTasks) => set({ planTasks })} />}
+        {now.planTasks !== undefined && <Switch label="Agents can plan tasks" note="Agents can read and add tasks in their project, and agents that start later. Orchestrators can do the same in the projects they direct. Planning starts nothing." on={now.planTasks} busy={busy} onChange={(planTasks) => set({ planTasks })} />}
         <Switch label="Agents can start the next one" note="An agent can start the one that you planned after it, and one of its own if you ask it to. It never gets more rights than it has." on={now.handOver} busy={busy} onChange={(handOver) => set({ handOver })} />
         <label className="switch"><span>Summaries are written by<small>Always a small model, which is sent the latest messages of the agent. With “Its own provider”, Claude writes about Claude and Codex about Codex.</small></span>
           <select value={now.summariesBy} disabled={busy} onChange={(e) => set({ summariesBy: e.target.value })}>

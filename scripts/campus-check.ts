@@ -265,7 +265,7 @@ try {
     await key('Enter');
     await seen(hint.getByText('About Write the manual'));
     await key('e');
-    for (const name of ['Add subtask', 'Add an agent', 'Edit task', 'Customise']) await seen(dialog.getByRole('button', { name }));
+    for (const name of ['Add an agent', 'Edit task', 'Customise']) await seen(dialog.getByRole('button', { name }));
     await dialog.getByRole('button', { name: 'Edit task' }).click();
     await seen(dialog.getByRole('textbox', { name: /description/i }));
     await close();
@@ -695,11 +695,12 @@ try {
     assert.equal(layout().desks.find((d) => d.agent === first.key)?.building, world('older').buildings.find((b) => b.desks.some((d) => d.id === desk))!.id);
     // A part of a task is in the project of that task.
     await crumb('About Old plan').click();
-    await button('Add subtask to Old plan').click();
+    await dialog.getByRole('button', { name: 'Add an agent' }).click();
     await page.keyboard.type('Second part');
-    await button('Add subtask').click();
+    await button('Later').click();
+    await button('Plan it').click();
     await gone(dialog);
-    const part = demo.hub.snapshot().planned.find((p) => p.name === 'Second part')!;
+    const part = demo.hub.snapshot().planned.find((p) => p.prompt === 'Second part')!;
     assert.deepEqual([part.project, part.task], ['older', 'Old plan']);
     demo.hub.chain.unplan(part.key);
     // The same over the cards.
@@ -827,7 +828,7 @@ try {
       await there(townId(long));
       await crumb(`About ${long}`).click();
       await fits('town');
-      await dialog.getByRole('button', { name: 'New agent' }).click();
+      await dialog.getByRole('button', { name: 'New agent', exact: true }).click();
       await fits('agent');
       await close();
       await crumb(`About ${long}`).click();
@@ -843,7 +844,7 @@ try {
       await button('After others').click();
       await fits('desk-after');
       await close();
-      for (const [name, press] of [['subtask', `Add subtask to ${task}`], ['edit-task', 'Edit task'], ['customise', 'Customise']] as const) {
+      for (const [name, press] of [['edit-task', 'Edit task'], ['customise', 'Customise']] as const) {
         await jump(task);
         await crumb(`About ${task}`).click();
         await button(press).click();
