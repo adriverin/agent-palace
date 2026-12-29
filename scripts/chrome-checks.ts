@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 // The longest first, so that none of them is left to run alone at the end.
-const all = ['campus-check', 'campus-cards-check', 'double-click-check', 'ui-check', 'canvas-check', 'devices-check', 'control-check', 'tasks-check', 'subtasks-check', 'next-check', 'projects-check', 'commands-check', 'chat-check', 'states-check', 'board-check'];
+const all = ['campus-check', 'campus-cards-check', 'double-click-check', 'ui-check', 'canvas-check', 'devices-check', 'control-check', 'tasks-check', 'subtasks-check', 'next-check', 'projects-check', 'commands-check', 'chat-check', 'states-check', 'restart-check', 'board-check'];
 const left = all.values(), codes: number[] = [];
 const run = (name: string) => new Promise<number>((done) => {
   const from = Date.now(), p = spawn(process.execPath, [path.join(import.meta.dirname, `${name}.ts`), ...process.argv.slice(2)]);

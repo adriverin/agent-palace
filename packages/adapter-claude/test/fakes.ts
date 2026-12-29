@@ -46,7 +46,7 @@ export function fakeCli(agents: LiveAgent[] = []) {
   const cli: ClaudeCli & { list: LiveAgent[]; fail: boolean; ended: number[] } = {
     list: agents, fail: false, ended: [] as number[],
     end: async (pid: number) => (cli.ended.push(pid), (cli.list = cli.list.filter((a) => a.pid !== pid)), true),
-    binary: async () => '/bin/claude', version: async () => '2.1.356', history: async () => [], stored: async () => [], ownMode: async () => null,
+    binary: async () => '/bin/claude', version: async () => '2.1.356', history: async () => [], stored: async () => [], ownMode: async () => null, keeps: async () => 30,
     agents: async () => {
       if (cli.fail) throw new Error('boom');
       return cli.list;

@@ -59,5 +59,8 @@ export function inboxChanges(prev: Session, next: Session, now: number): InboxCh
   return out;
 }
 
-/** Whether an item from an earlier run can still be acted on. */
-export const survivesRestart = (kind: InboxKind) => kind === 'finished' || kind === 'failed' || kind === 'question';
+/**
+ * Whether an item from an earlier run can still be acted on. A request cannot. If it still stands, the adapter reports it
+ * again, as it does with what goes on in a terminal. But nobody else knows of a prompt that did not arrive.
+ */
+export const survivesRestart = ({ key }: Pick<InboxItem, 'key'>) => /#(turn@.*|stopped|unsent)$/s.test(key);

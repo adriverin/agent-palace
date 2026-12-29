@@ -244,6 +244,8 @@ export interface ProviderAdapter {
    */
   adopt?(nativeId: string, from: ProviderAdapter): Promise<void>;
   history(nativeId: string, o?: { limit?: number; cwd?: string }): Promise<HistoryItem[]>;
+  /** For how many days the provider keeps a conversation that nobody uses. Without this, it is for good. */
+  keepsFor?(): Promise<number>;
   /** Past conversations that could be resumed, newest first. */
   listStored(o?: { limit?: number }): Promise<StoredSession[]>;
   capabilities(nativeId: string): Capabilities;

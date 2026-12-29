@@ -57,7 +57,7 @@ test('restart: a session that ended with the app is unknown, not "working"', asy
   })();
   const s = b.hub.sessions.get(key)!;
   assert.deepEqual([s.connection, s.execution], ['stored', 'unknown']);
-  assert.deepEqual([...b.hub.inbox.values()].map((i) => i.title), ['Was working when the app closed']);
+  assert.deepEqual([...b.hub.inbox.values()].map((i) => i.title), ['Interrupted when the app stopped']);
   await assert.rejects(b.hub.send(key, 'continue'), { code: 'needs_confirmation' });
   await b.hub.send(key, 'continue', true);
   assert.equal(b.hub.sessions.get(key)!.execution, 'idle');

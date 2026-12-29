@@ -154,6 +154,7 @@ test('kept up to date, tasks are written along with their project, and only wher
   assert.deepEqual([asked().length, told()], [2, ['One', 'Two']], 'one question for all of them');
   await new Promise((r) => setTimeout(r, 5));
   await hub.send(a, 'more');
+  await new Promise((r) => setTimeout(r, 5));
   await hub.summarise({ project: 'shop' }, true);
   assert.deepEqual(told(), ['One']);
   await new Promise((r) => setTimeout(r, 5));

@@ -19,6 +19,14 @@ export function write({ project, agent, campus }: Place): string {
   return q.size ? `#${q}` : '/';
 }
 
+const last = 'acc-place';
+/** The page was opened without an address, as when the app starts: back to what was open. On a phone, what needs the user comes first. */
+export function returnToLast() {
+  const was = localStorage.getItem(last);
+  if (was?.startsWith('#') && !matchMedia('(max-width: 760px)').matches) history.replaceState(null, '', was);
+}
+export const rememberPlace = (at: Place) => localStorage.setItem(last, write(at));
+
 const listeners = new Set<() => void>();
 const changed = () => { for (const l of listeners) l(); };
 addEventListener('popstate', changed);
