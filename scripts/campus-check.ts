@@ -309,13 +309,16 @@ try {
     await show();
     await there(theMap);
     const v = generate(layout()).vacant!;
-    await click(v.stand.x + 0.5, v.stand.y + 0.5);
+    // On the site itself: in the street before it there can be the sign of the town below.
+    await click(v.sign.x + 0.5, v.sign.y - 1);
+    await seen(dialog.getByText('New project'));
+    await close();
     await says('Add a project');
     await page.waitForFunction(({ x, y }) => {
       const v: Viewpoint = JSON.parse(localStorage.getItem('acc-campus-position')!);
       return Math.hypot(v.at.x - x - 0.5, v.at.y - y - 0.5) < 0.2;
     }, v.stand);
-    await click(v.sign.x + 0.5, v.sign.y - 1);
+    await key('e');
     await seen(dialog.getByText('New project'));
     await dialog.getByLabel('Folder', { exact: true }).fill(target);
     await button('Add project').click();
@@ -617,7 +620,8 @@ try {
       const after = building();
       assert.equal(after.desks.find((x) => x.id === d.id)?.agent, who.key);
       for (const old of before.desks.filter((x) => x.agent)) assert.equal(after.desks.find((x) => x.id === old.id)?.agent, old.agent);
-      assert.deepEqual(after.plot, before.plot);
+      // It may have grown, but only away from the main street.
+      assert.equal(after.plot.x, before.plot.x);
     };
     await plan();
     assert.equal(building().desks.length, 6);
