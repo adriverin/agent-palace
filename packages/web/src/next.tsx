@@ -1,10 +1,11 @@
 // What comes after what, and the lines that say so.
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { isDefault } from '@acc/core/codes';
 import type { Planned } from '@acc/daemon/hub';
 import { IconButton, Problem, useActs, useAction, useStore } from './bits.tsx';
 import { connection } from './connection.ts';
 import { Dialog, Switch } from './dialogs.tsx';
+import { LongText } from './field.tsx';
 import { Avatar, icons, Kind, Sign } from './icons.tsx';
 import { endOf, plannedNeeds, plannedStatus, taskKey, visible, type End } from './model.ts';
 
@@ -121,7 +122,7 @@ export function ThenSheet({ from, to, onClose }: { from: string; to: string; onC
   const [prompt, setPrompt] = useState(was?.prompt ?? '');
   const [passOn, setPassOn] = useState(was?.passOn ?? true);
   const [now, setNow] = useState(a?.state === 'finished' && !was);
-  const { run, busy, error } = useAction(), { launch } = useActs();
+  const { run, busy, error } = useAction(), { launch } = useActs(), id = useId(), field = useRef<HTMLTextAreaElement>(null);
   if (!a || !b) return null;
   const item = state.sessions.get(to), of = state.sessions.get(from)?.session ?? item?.session;
   // The app does not close a program in a terminal by itself, and some agents cannot be written to at all.
@@ -138,7 +139,7 @@ export function ThenSheet({ from, to, onClose }: { from: string; to: string; onC
   return (
     <Dialog title={`After ${a.name}`} onClose={onClose}>
       <form onSubmit={submit}>
-        <label className="big">What should {b.name} do then?<textarea rows={4} data-focus required placeholder="For example: review what was changed." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
+        <div className="big"><label htmlFor={id}>What should {b.name} do then?</label><LongText id={id} field={field} rows={4} data-focus="" required placeholder="For example: review what was changed." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></div>
         <Count ends={[a]} now={now} onNow={setNow} />
         <div className="settings"><Switch label="Pass on the result" note={`${b.name} is told what ${a.name} said last.`} on={passOn} onChange={setPassOn} /></div>
         <p className="why">If {b.name} is at work then, the prompt waits until it has finished.</p>

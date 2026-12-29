@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { defaultTask, isDefault } from '@acc/core/codes';
 import type { Board, Planned } from '@acc/daemon/hub';
 import { Problem, useActs, useAction, useStore, type Where } from './bits.tsx';
 import { useCommands } from './commands.tsx';
 import { connection } from './connection.ts';
 import { AgentChoice, Dialog, seat, useAgent } from './dialogs.tsx';
+import { LongText } from './field.tsx';
 import { icons } from './icons.tsx';
 import { EffortField, ModelField } from './models.tsx';
 import { agentName, endOf, projectFolders } from './model.ts';
@@ -60,7 +61,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
     const wait = setTimeout(() => void connection.call('board', { cwd: v.cwd.trim() }).then((b) => { if (current) { setBoard(b); setBoardTask(''); } }, () => {}), 250);
     return () => { current = false; clearTimeout(wait); };
   }, [v.cwd]);
-  const box = useRef<HTMLTextAreaElement>(null), cwd = v.cwd.trim();
+  const id = useId(), box = useRef<HTMLTextAreaElement>(null), cwd = v.cwd.trim();
   const commands = useCommands({ of: agent && /^[/~]/.test(cwd) ? { adapter: agent, cwd } : null, text: v.prompt, setText: (prompt) => setV({ ...v, prompt }), field: box });
   const ready = board?.tasks.filter((t) => t.state === 'todo') ?? [];
   const promptFor = (id: string) => { const t = ready.find((x) => x.id === id); return t ? `Work on Kanvas task ${t.id}: ${t.title}` : ''; };
@@ -97,7 +98,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
   const folder = <label className="folder">Folder<input type="text" list="folders" required={!inherits} spellCheck={false} autoComplete="off" placeholder="~/Desktop/my-project" {...field('cwd')} /></label>;
   const what = (
     <>
-      <label className="big">What should it do?<textarea ref={box} {...commands.props} onKeyDown={commands.onKeyDown} rows={when === 'after' ? 3 : 4} data-focus="" required={when !== 'now'} placeholder={when === 'now' ? 'Write a prompt for this agent, or leave it blank and write to it later.' : 'Write a prompt for this agent. It does not see the conversations of the others.'} {...field('prompt')} /></label>
+      <div className="big"><label htmlFor={id}>What should it do?</label><LongText id={id} field={box} {...commands.props} onKeyDown={commands.onKeyDown} rows={when === 'after' ? 3 : 4} data-focus="" required={when !== 'now'} placeholder={when === 'now' ? 'Write a prompt for this agent, or leave it blank and write to it later.' : 'Write a prompt for this agent. It does not see the conversations of the others.'} {...field('prompt')} /></div>
       {commands.items}
     </>
   );

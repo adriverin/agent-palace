@@ -4,6 +4,7 @@ import { atWork } from '@acc/core/finished';
 import type { Settings } from '@acc/daemon/hub';
 import { IconButton, Problem, useActs, useAction, useNow, useStore } from './bits.tsx';
 import { connection, here } from './connection.ts';
+import { LongText } from './field.tsx';
 import { Avatar, Hub, icons, Kind } from './icons.tsx';
 import { least, Meter, shortly } from './limits.tsx';
 import { EffortField, ModelField } from './models.tsx';
@@ -164,7 +165,7 @@ export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { di
   const [agent, setAgent] = useAgent();
   const [directs, setDirects] = useState(first);
   const [prompt, setPrompt] = useState(begun), [model, setModel] = useState(''), [effort, setEffort] = useState('');
-  const { run, busy, error } = useAction();
+  const { run, busy, error } = useAction(), id = useId(), field = useRef<HTMLTextAreaElement>(null);
   const projects = [...new Set([...projectFolders([...sessions.values()].filter((i) => visible(i.session, 'open', '')), added).map((r) => r.project), first])].filter(Boolean);
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -192,7 +193,7 @@ export function LeadSheet({ directs: first, prompt: begun, desk, onClose }: { di
           <legend>Directs</legend>
           {['', ...projects].map((p) => <button key={p} type="button" aria-pressed={directs === p} onClick={() => setDirects(p)}>{p || 'All projects'}</button>)}
         </fieldset>
-        <label className="big">What do you want done?<textarea rows={4} data-focus placeholder="For example: finish the release. Split the work between the agents and check the result." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
+        <div className="big"><label htmlFor={id}>What do you want done?</label><LongText id={id} field={field} rows={4} data-focus="" placeholder="For example: finish the release. Split the work between the agents and check the result." value={prompt} onChange={(e) => setPrompt(e.target.value)} /></div>
         <p className="why">It is an agent of its own, so it uses your plan like the others.</p>
         <Problem>{error}</Problem>
         <div className="buttons end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !agent}>{busy ? 'Starting' : 'Start'}</button></div>

@@ -141,6 +141,54 @@ try {
     await panel.getByRole('button', { name: 'Send and start' }).click();
     await until('the agent', () => [...demo.hub.sessions.values()].some((s) => s.name === 'say ready' && s.effort === 'high' && s.model === 'claude-haiku-5-5'));
   });
+  // --- a large text ---
+  const high = async (l = dialog.getByLabel('What should it do?')) => (await l.boundingBox())!.height;
+  await check('the field for a new agent grows with its text, up to a limit', async () => {
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'New agent', exact: true }).click();
+    const field = dialog.getByLabel('What should it do?'), first = await high();
+    await field.fill('A line of the prompt\n'.repeat(9));
+    const more = await high();
+    await field.fill('A line of the prompt\n'.repeat(80));
+    const most = await high();
+    if (!(more > first + 40 && most > more && most <= 900 * 0.41)) throw new Error(`${first} ${more} ${most}`);
+  });
+  await check('it can be dragged, and made large', async () => {
+    const field = dialog.getByLabel('What should it do?'), before = await high(), handle = (await dialog.getByRole('separator', { name: 'Height of the field' }).boundingBox())!;
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + 7);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y - 93, { steps: 5 });
+    await page.mouse.up();
+    if (Math.abs((await high()) - (before - 100)) > 3) throw new Error(`${before} to ${await high()}`);
+    await dialog.getByRole('separator', { name: 'Height of the field' }).press('ArrowDown');
+    if (Math.abs((await high()) - (before - 76)) > 3) throw new Error(`key: ${await high()}`);
+    await dialog.getByRole('button', { name: 'Larger field' }).click();
+    if ((await high()) < 540 || (await field.boundingBox())!.width < 800) throw new Error(`large: ${JSON.stringify(await field.boundingBox())}`);
+    await shot('talk-11-large');
+    await field.press('Escape');
+    await seen(dialog.getByRole('button', { name: 'Larger field' }));
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await shot('talk-12-grown-dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+  });
+  await check('the same for an agent that starts later', async () => {
+    await dialog.getByRole('button', { name: 'Later', exact: true }).click();
+    await dialog.getByLabel('Name').fill('A long one');
+    await dialog.getByLabel('Folder').first().fill(`${ui.folder}/shop`);
+    await dialog.getByRole('button', { name: 'Plan it' }).click();
+    await card('A long one').click();
+    const before = await high(prompt), handle = (await panel.getByRole('separator', { name: 'Height of the field' }).boundingBox())!;
+    await page.mouse.move(handle.x + 100, handle.y + 7);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + 100, handle.y - 53, { steps: 5 });
+    await page.mouse.up();
+    if (Math.abs((await high(prompt)) - (before + 60)) > 3) throw new Error(`${before} to ${await high(prompt)}`);
+    await panel.getByRole('button', { name: 'Larger field' }).click();
+    if ((await high(prompt)) < 540) throw new Error('not large');
+    await shot('talk-13-later-large');
+    await panel.getByRole('button', { name: 'Smaller field' }).click();
+    await page.keyboard.press('Escape');
+  });
   await check('phone: they stand above the text too, and fit', async () => {
     const phone = await ui.phone('dark');
     await phone.getByRole('button').filter({ hasText: 'Find the refund rounding bug' }).first().click();

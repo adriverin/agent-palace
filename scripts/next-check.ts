@@ -244,6 +244,7 @@ try {
     await seen(plan('Do the second half').getByText('Waits for Do the first half'));
     finish(work, 'Half done.');
     await seen(node('Do the second half'));
+    await fit();
     await node('Do the second half').locator('.card').click();
     await seen(panel.getByText('Do the first half', { exact: false }));
     await shot('next-10-from-agent');

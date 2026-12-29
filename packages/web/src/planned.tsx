@@ -9,6 +9,7 @@ import { useCommands } from './commands.tsx';
 import { connection, here } from './connection.ts';
 import { Part } from './details.tsx';
 import { draftOf, setDraft } from './drafts.ts';
+import { LongText } from './field.tsx';
 import { icons, Kind } from './icons.tsx';
 import { shortly } from './limits.tsx';
 import { EffortSelect, effortsOf, ModelOptions, useModels } from './models.tsx';
@@ -125,21 +126,6 @@ function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all o
     return () => clearTimeout(wait);
   }, [text, changed]);
   useEffect(() => () => { if (latest.current.changed) void connection.call('replan', { key: p.key, prompt: latest.current.text }).catch(() => {}); }, [p.key]);
-  const fit = () => {
-    const el = field.current!, box = el.closest('.inside')!, top = box.scrollTop;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight + 2, foreign ? Infinity : innerHeight * 0.42)}px`;
-    box.scrollTop = top;
-  };
-  useEffect(fit, [text]);
-  // In a narrower panel it has more lines, and none of them may be out of sight.
-  useEffect(() => {
-    if (!foreign) return;
-    let width = 0;
-    const watch = new ResizeObserver(([e]) => { if (width !== (width = e!.contentRect.width)) fit(); });
-    watch.observe(field.current!);
-    return () => watch.disconnect();
-  }, [foreign]);
   const hidden = foreign ? visible(text).hidden : 0;
 
   const off = busy || link !== 'online' || p.state === 'starting' || !text.trim();
@@ -172,7 +158,7 @@ function FirstPrompt({ planned: p, foreign }: { planned: Planned; /** Show all o
         )}
         <EffortSelect of={effortsOf(models, p.model)} value={p.effort ?? ''} disabled={busy} onChange={(effort) => void run(() => connection.call('replan', { key: p.key, effort }))} />
       </span>
-      <textarea ref={field} rows={4} aria-label="Prompt" {...commands.props} placeholder="What should it do?" value={text} onChange={(e) => setText(e.target.value)} onBlur={save}
+      <LongText field={field} up whole={foreign} rows={4} aria-label="Prompt" {...commands.props} placeholder="What should it do?" value={text} onChange={(e) => setText(e.target.value)} onBlur={save}
         onKeyDown={(e) => { if (!commands.onKeyDown(e) && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
       <div className="row">
         <p className="why">This is its first prompt. Changes are kept. Sending it{here && ' (⌘↩)'} starts the agent.</p>

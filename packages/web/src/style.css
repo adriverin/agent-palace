@@ -332,7 +332,7 @@ main > * { min-height: 0; overflow: auto; position: relative; }
 .meter.low i { background: var(--fail); }
 
 /* --- the agents --- */
-.stage { flex: 1; min-width: 0; overflow: auto; padding: 22px 24px 130px; container-type: inline-size; }
+.stage { flex: 1; min-width: 0; overflow: auto; padding: 22px 24px 160px; container-type: inline-size; }
 .hero { font-size: 28px; font-weight: 700; letter-spacing: -.022em; line-height: 1.15; margin-bottom: 14px; }
 /* One line: which agents are shown, and what can be done with the project. */
 .bar { display: flex; gap: 6px; margin-bottom: 22px; align-items: center; }
