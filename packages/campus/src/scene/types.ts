@@ -13,7 +13,7 @@
  * - `fail`: failed.
  * - `idle`: nothing to do.
  * - `off`: nobody knows what it does, for example because its program does not answer.
- * - `planned`: has not started, whatever it waits for. With `needs: 'start'` it waits for the user.
+ * - `planned`: has not started, whatever it waits for (see `held`). With `needs: 'start'` it waits for the user.
  */
 export type Mood = 'need' | 'work' | 'waits' | 'limit' | 'good' | 'idle' | 'fail' | 'off' | 'planned';
 /** What a working agent does at the moment, worked out from its latest tool call. */
@@ -38,6 +38,8 @@ export interface AgentView {
   /** The one line worth reading now, as on its card. */
   line: string;
   mood: Mood;
+  /** It has not started, because it waits for another agent. It sits there as `planned`, but with the sign of `waits`, and counts as that. */
+  held?: true;
   /** The mood in words, such as `Needs permission` or `Waits for UTG-02`. */
   status: string;
   /** Null unless it works. */

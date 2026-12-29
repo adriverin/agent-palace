@@ -45,6 +45,8 @@ export const details = (a: AgentView) => [a.role === 'manager' ? 'Orchestrator' 
 /** What the dashboard calls each state of the picture, most urgent first. */
 export const kindOf = { fail: 'fail', need: 'need', limit: 'limit', work: 'work', waits: 'wait', good: 'good', idle: 'idle', off: 'off', planned: 'planned' } as const satisfies Record<Mood, Standing['kind']>;
 /** Each state that somebody is in, with how many. */
+/** How one stands, in the kinds of the dashboard. */
+export const kindFor = (a: Pick<AgentView, 'mood' | 'held'>) => (a.held ? 'wait' : kindOf[a.mood]);
 export const counted = (c: Counts) => Object.entries(kindOf).flatMap(([mood, kind]) => { const n = c[mood as Mood]; return n ? [{ kind, says: countOf(kind, n) }] : []; });
 /** Such as "1 waits for you · 2 working · 1 not started". */
 export const tally = (c: Counts) => counted(c).map((x) => x.says).join(' · ');

@@ -47,6 +47,8 @@ function wrap(text: string, font: string, most: number, lines: number): string[]
 }
 
 /** The sign of a state. Each has another shape, so that it is not the colour alone that tells. */
+/** Which sign stands for it. */
+const signed = (a: AgentView): Mood => (a.held ? 'waits' : a.mood);
 function sign(g: CanvasRenderingContext2D, mood: Mood, x: number, y: number, r: number, d: 0 | 1) {
   const tone = tones[toneOf(mood)], c = tone.mark[d], ink = d ? '#101014' : '#fff';
   g.lineWidth = Math.max(1.3, r * 0.3);
@@ -144,10 +146,10 @@ export function tag(a: AgentView, deep: 0 | 1, most: number, dark: boolean, near
   const name = model && a.code && a.name !== a.code && most >= 78 ? cut(a.name, thin(small), most - 12) : '';
   const w = Math.ceil(Math.max(width(title, bold(size)) + (deep ? 24 : 19), width(name, thin(small)) + 12, width(model, thin(small)) + 12)), h = name ? 44 : model ? 31 : deep ? 19 : 16;
   return {
-    look: `t|${d}|${deep}|${tone}|${a.mood}|${near}|${title}|${name}|${model}`, w, h,
+    look: `t|${d}|${deep}|${tone}|${a.mood}|${signed(a)}|${near}|${title}|${name}|${model}`, w, h,
     paint(g) {
       body(g, w, h, tone, d, near, a.mood === 'planned');
-      sign(g, a.mood, deep ? 11 : 8, h > 20 ? 10.5 : h / 2, deep ? 5 : 4, d);
+      sign(g, signed(a), deep ? 11 : 8, h > 20 ? 10.5 : h / 2, deep ? 5 : 4, d);
       g.font = bold(size); g.fillStyle = tones[tone].text[d];
       g.fillText(title, deep ? 19 : 14.5, h > 20 ? 14.5 : h / 2 + size * 0.36);
       if (!model) return;
@@ -166,14 +168,14 @@ export function sheet(a: AgentView, w: number, dark: boolean, near: boolean): Pa
   const status = cut(a.status, bold(11.5), inner - 18), lines = wrap(a.line || a.goal, thin(11.5), inner, 2), p = a.progress;
   const h = 58 + lines.length * 15 + (p ? 14 : 0) + (lines.length ? 3 : 0);
   return {
-    look: `s|${d}|${w}|${near}|${a.mood}|${a.role}|${code}|${name}|${who}|${status}|${lines.join('\n')}|${p ? `${p.done}/${p.total}` : ''}`, w, h,
+    look: `s|${d}|${w}|${near}|${a.mood}|${signed(a)}|${a.role}|${code}|${name}|${who}|${status}|${lines.join('\n')}|${p ? `${p.done}/${p.total}` : ''}`, w, h,
     paint(g) {
       body(g, w, h, tone, d, near, a.mood === 'planned');
       const ink = tones[tone].text[d];
       g.fillStyle = ink; g.font = bold(12.5); g.fillText(code, 10, 18);
       g.font = thin(12.5); g.fillText(name, 10 + codeW, 18);
       g.globalAlpha = 0.8; g.font = thin(11); g.fillText(who, 10, 33); g.globalAlpha = 1;
-      sign(g, a.mood, 15.5, 45.5, 5.5, d);
+      sign(g, signed(a), 15.5, 45.5, 5.5, d);
       g.fillStyle = ink; g.font = bold(11.5); g.fillText(status, 26, 49.5);
       g.font = thin(11.5);
       lines.forEach((l, i) => g.fillText(l, 10, 66 + i * 15));

@@ -7,7 +7,7 @@ import type { Engine, Level, Target, Viewpoint, Where } from '@acc/campus/engine
 import type { Scene } from '@acc/campus/scene';
 import { castle, theMap, townId, type Rect, type World } from '@acc/campus/world';
 import { Code, IconButton, Problem, useAction, useActs, useMedia } from './bits.tsx';
-import { details, directory, find, isOpen, kindOf, nearestTown, nextOf, projectIn, type Result } from './campus-lookup.ts';
+import { details, directory, find, isOpen, kindFor, nearestTown, nextOf, projectIn, type Result } from './campus-lookup.ts';
 import { HoverCard } from './campus-cards.tsx';
 import { States } from './guide.tsx';
 import { hide } from './campus-hidden.tsx';
@@ -58,9 +58,9 @@ function Search({ frame, here, needs, go, open, close }: { frame: Frame; /** The
           return (
             <li key={who?.key ?? ('id' in target ? target.id : '')} id={`destination-${i}`} aria-current={i === index}>
               <button onClick={(e) => choose(r, e.shiftKey)} title={away ? 'Open' : 'Jump there'}>
-                {who ? <Sign tone={kindOf[who.mood]} size={18} /> : target.kind === 'building' ? icons.frame : icons.map}
+                {who ? <Sign tone={kindFor(who)} size={18} /> : target.kind === 'building' ? icons.frame : icons.map}
                 <span><strong>{name}</strong><small>{path}</small>
-                  {who && <small className={`status ${kindOf[who.mood]}`}>{details(who)}</small>}
+                  {who && <small className={`status ${kindFor(who)}`}>{details(who)}</small>}
                   {who?.needs && who.line && <small>{who.line}</small>}
                 </span>
               </button>
@@ -194,7 +194,7 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
   });
   /** What E does here. Where the character stands by something, the engine does the same when it gets the key. */
   const hint = ((): { says: string; run: () => void; more?: ReactNode; kind?: string } | null => {
-    if (who) return { says: `${state.planned.has(who.key) ? 'Open' : 'Talk to'} ${who.code || who.name}`, run: () => talk(who.key), kind: who.needs ? 'urgent' : '', more: <small className={`status ${kindOf[who.mood]}`} title={details(who)}>{who.status}</small> };
+    if (who) return { says: `${state.planned.has(who.key) ? 'Open' : 'Talk to'} ${who.code || who.name}`, run: () => talk(who.key), kind: who.needs ? 'urgent' : '', more: <small className={`status ${kindFor(who)}`} title={details(who)}>{who.status}</small> };
     if (near?.kind === 'desk') {
       const b = world.buildings.find((x) => x.desks.some((d) => d.id === near.id));
       if (b) return { says: b.kind === 'task' ? `Add an agent to ${names(b.id) || b.name}` : b.kind === 'castle' ? 'Add an orchestrator for all projects' : town?.project ? `Add an orchestrator for ${names(town.id)}` : 'Add an agent', run: () => addAgent(b.id, near.id), kind: 'adds' };

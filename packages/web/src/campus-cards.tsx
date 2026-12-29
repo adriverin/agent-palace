@@ -7,7 +7,7 @@ import type { Session, TaskState } from '@acc/core';
 import { atWork } from '@acc/core/finished';
 import type { Brief, Planned, ProjectBrief } from '@acc/daemon/hub';
 import { Code, IconButton, Problem, StepsBar, Summarise, useAction, useActs, useNow, useStore } from './bits.tsx';
-import { counted, details, kindOf, label } from './campus-lookup.ts';
+import { counted, details, kindFor, label } from './campus-lookup.ts';
 import { Long, Name, renameTask } from './campus-name.tsx';
 import type { Aim } from './campus-hover.tsx';
 import { connection } from './connection.ts';
@@ -115,9 +115,9 @@ function PlannedAgent({ planned: p, finger, close, open }: CardProps & { planned
   const start = p.state === 'failed' ? 'Try again' : waits && p.state === 'waiting' ? 'Start now' : 'Start';
   const go = () => { if (p.imported) { close(); open(p.key); } else void run(() => connection.call('start_planned', { key: p.key })); };
   return (
-    <Card name={p.name} finger={finger} close={close} sign={<Kind id={p.adapterId} size={34} />} error={<Problem onClose={() => setError('')}>{error || p.error}</Problem>}
+    <Card name={p.name} finger={finger} close={close} sign={<Avatar session={p} size={34} />} error={<Problem onClose={() => setError('')}>{error || p.error}</Problem>}
       title={<div className="row"><Code>{shortName(p, state)}</Code><Name value={p.name} what="the agent" onSave={(name) => connection.call('replan', { key: p.key, name })} /></div>}
-      state={<span className={`status ${p.state === 'failed' || at.kind === 'need' ? at.kind : 'planned'}`} title={at.why}><span>{inWords(at)}</span></span>}
+      state={<span className={`status ${at.kind}`} title={at.why}><span>{inWords(at)}</span></span>}
       foot={<>
         <button className="primary" disabled={busy || p.state === 'starting'} title={p.imported ? 'Opens it, so that you can read its prompt before you send it' : 'Sends its prompt'} onClick={go}>{icons.play}{p.state === 'starting' ? 'Starting' : start}{p.imported && '…'}</button>
         <button onClick={() => { close(); open(p.key); }}>{icons.aside}Open</button>
@@ -145,7 +145,7 @@ function Waiting({ all, open, more }: { all: AgentView[]; open: (key: string) =>
   if (!waiting.length) return null;
   return (
     <Fact name="Waits for you">
-      <ul className="campus-waiting">{waiting.slice(0, most).map((a) => <li key={a.key}><button title={details(a)} onClick={() => open(a.key)}><Sign tone={kindOf[a.mood]} size={18} /><span><strong>{label(a)}</strong><small>{a.line || a.status}</small></span></button></li>)}</ul>
+      <ul className="campus-waiting">{waiting.slice(0, most).map((a) => <li key={a.key}><button title={details(a)} onClick={() => open(a.key)}><Sign tone={kindFor(a)} size={18} /><span><strong>{label(a)}</strong><small>{a.line || a.status}</small></span></button></li>)}</ul>
       {waiting.length > most && <button className="link" onClick={more}>{waiting.length - most} more</button>}
     </Fact>
   );

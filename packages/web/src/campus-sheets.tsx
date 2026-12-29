@@ -7,7 +7,7 @@ import type { Session } from '@acc/core';
 import { Problem, Split, useActs, useStore } from './bits.tsx';
 import { Summary } from './campus-cards.tsx';
 import type { Change, Reach } from './campus-controls.tsx';
-import { details, kindOf, label, tally } from './campus-lookup.ts';
+import { details, kindFor, label, tally } from './campus-lookup.ts';
 import { Long, Name, renameTask } from './campus-name.tsx';
 import { Dialog } from './dialogs.tsx';
 import { icons, Sign } from './icons.tsx';
@@ -45,8 +45,8 @@ const byName = <T,>(name: (x: T) => string) => (a: T, b: T) => name(a).localeCom
 const Line = ({ icon, name, about, onOpen, children }: { icon: ReactNode; name: string; about: string; onOpen: () => void; children?: ReactNode }) =>
   <li><button onClick={onOpen}>{icon}<span><strong>{name}</strong><small>{about}</small></span></button>{children}</li>;
 const Person = ({ a, open, children }: { a: AgentView; open: (key: string) => void; children?: ReactNode }) => (
-  <li><button onClick={() => open(a.key)}><Sign tone={kindOf[a.mood]} size={18} />
-    <span><strong>{label(a)}</strong><small className={`status ${kindOf[a.mood]}`}>{details(a)}</small>{(a.line || a.goal) && <small>{a.line || a.goal}</small>}</span>
+  <li><button onClick={() => open(a.key)}><Sign tone={kindFor(a)} size={18} />
+    <span><strong>{label(a)}</strong><small className={`status ${kindFor(a)}`}>{details(a)}</small>{(a.line || a.goal) && <small>{a.line || a.goal}</small>}</span>
   </button>{children}</li>
 );
 

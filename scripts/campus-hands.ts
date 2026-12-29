@@ -14,7 +14,7 @@ export function handsOn(page: Page, layout: () => CampusConfig) {
     await page.waitForTimeout(1200);
     const v = await viewpoint(), world = generate(layout(), v.place), box = (await page.locator('.campus-world').boundingBox())!, covered = await page.locator('.side').count(), c = new Camera();
     const b = world.bounds;
-    c.w = box.width; c.h = box.height; c.insets = { top: 56, bottom: 128, left: covered ? 296 : 0, right: 0 };
+    c.w = box.width; c.h = box.height; c.insets = { top: 56, bottom: 154, left: covered ? 296 : 0, right: 0 };
     c.land = { x: (b.x - edge / 3) * T, y: (b.y - edge / 3) * T, w: (b.w + (2 * edge) / 3) * T, h: (b.h + (2 * edge) / 3) * T };
     c.zoom = c.goal = v.zoom;
     // After a click the picture stays where it is, also if that is a little over the edge of the land.

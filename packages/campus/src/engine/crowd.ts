@@ -171,7 +171,7 @@ export class Crowd {
     if (a.needs === 'error' || a.mood === 'fail') return calls('sign-error');
     if (a.needs === 'start') return calls('sign-start');
     if (a.mood === 'need') return calls('sign-permission');
-    return a.mood === 'good' ? says('sign-good') : a.mood === 'waits' ? says('sign-waits') : a.mood === 'limit' ? says('sign-limit') : a.mood === 'planned' ? says('state-planned') : null;
+    return a.mood === 'good' ? says('sign-good') : a.mood === 'waits' ? says('sign-waits') : a.mood === 'limit' ? says('sign-limit') : a.mood === 'planned' ? says(a.held ? 'state-waits' : 'state-planned') : null;
   }
   /**
    * What it does, on the floor where it sits, for when nobody can be made out. Each state has another outline. As large as
@@ -181,7 +181,7 @@ export class Crowd {
     const a = s.view;
     if (!a) return;
     const { at, seat } = s.desk, calls = a.needs || a.mood === 'need' || a.mood === 'fail', up = calls && !still ? ((beat >> 1) + s.hash) & 1 : 0;
-    const p = this.get(a.mood === 'fail' || a.needs === 'error' ? 'state-fail' : a.needs ? 'state-need' : a.mood === 'work' ? `state-work${still ? 0 : (beat + s.hash) & 1}` : `state-${a.mood}`);
+    const p = this.get(a.mood === 'fail' || a.needs === 'error' ? 'state-fail' : a.needs ? 'state-need' : a.mood === 'work' ? `state-work${still ? 0 : (beat + s.hash) & 1}` : `state-${a.held ? 'waits' : a.mood}`);
     const size = Math.min(60 * zoom, 17) * (calls ? 1.25 : 1) / (20 * zoom), x = at.x * T + 16, y = (Math.min(at.y, seat.y) + 1) * T - (up * 2) / zoom;
     if (calls) to.rect(this.get('glow'), x - 40, y - 40, 80, 80, tint(lights[a.mood], 0.55), 1, shines);
     to.rect(p, x - p.ax * size, y - p.ay * size, p.w * size, p.h * size, clear, 1);
@@ -195,13 +195,13 @@ export class Crowd {
     if (!a) return;
     const age = (now - s.since) / 1000, sign = Crowd.signOf(a), pale = over ? tint(0xffffff, 0.5) : clear;
     if (all && !sign?.calls) {
-      const { at, seat } = s.desk, p = this.get(a.mood === 'work' ? `state-work${still ? 0 : (beat + s.hash) & 1}` : `state-${a.mood}`), size = Math.max(0.55, 14 / (20 * zoom));
+      const { at, seat } = s.desk, p = this.get(a.mood === 'work' ? `state-work${still ? 0 : (beat + s.hash) & 1}` : `state-${a.held ? 'waits' : a.mood}`), size = Math.max(0.55, 14 / (20 * zoom));
       return to.rect(p, (seat.x === at.x ? at.x + 1 : at.x) * T + 8 - p.ax * size, (at.y + 1) * T - 13 - p.ay * size, p.w * size, p.h * size, pale, 1, plain);
     }
     const x = s.head.x, y = s.head.y - 13 - (s.dress === 'manager' ? 4 : 0);
     if (sign) {
       // Not smaller than 26 pixels of the screen if it calls somebody, and it lands with a little bounce.
-      const p = this.get(sign.name), later = sign.name === 'state-planned', up = sign.calls && !still ? ((beat >> 1) + s.hash) & 1 : 0;
+      const p = this.get(sign.name), later = a.mood === 'planned' && !sign.calls, up = sign.calls && !still ? ((beat >> 1) + s.hash) & 1 : 0;
       const size = (later ? 0.75 : Math.max(1, (sign.calls ? 26 : 17) / (20 * zoom)) * (sign.name === 'sign-good' ? 0.8 : 1)) * (still || age > 0.45 ? 1 : 0.6 + Math.min(1.25, age * 4) * 0.4 - (age > 0.32 ? (age - 0.32) * 0.75 : 0));
       if (sign.calls) to.rect(this.get('glow'), x - 40, y - 50, 80, 80, tint(lights[a.mood], 0.55), 1, shines);
       // Who has not started has it before the dark screen, so that one still sees who that will be.

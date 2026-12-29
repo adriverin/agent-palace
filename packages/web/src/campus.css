@@ -22,11 +22,11 @@
 .trail > i { flex: none; font-style: normal; color: var(--muted); }
 /* What one most likely wants to add right here. It never gives way to a long name. */
 .trail > .add:not(.icon) { flex: none; display: flex; align-items: center; gap: 6px; margin-left: 4px; padding: 4px 12px 4px 9px; background: var(--fill); font-weight: 600; }
-.campus-hud > .segments { right: 16px; bottom: 84px; padding: 3px; background: var(--surface); }
+.campus-hud > .segments { right: 16px; bottom: 110px; padding: 3px; background: var(--surface); }
 .campus-hud .segments button { padding: 4px 13px; }
 .campus-hud .segments button[aria-pressed='true'] { background: var(--ink); color: var(--on-ink); box-shadow: none; }
 /* What one can do right here. Over the message bar, whose place is worked out in the same way in style.css. */
-.campus-hint { left: max(50% - var(--cover) / 2, 16px + min(680px, 100% - 32px) / 2); transform: translateX(-50%); bottom: 84px; max-width: calc(100% - 32px); padding: 3px; }
+.campus-hint { left: max(50% - var(--cover) / 2, 16px + min(680px, 100% - 32px) / 2); transform: translateX(-50%); bottom: 110px; max-width: calc(100% - 32px); padding: 3px; }
 .campus-hint button { max-width: 100%; padding: 4px 12px 4px 5px; gap: 8px; font-weight: 600; }
 .campus-hint span { overflow: hidden; text-overflow: ellipsis; }
 .campus-hint kbd + span ~ kbd { margin-left: 8px; }
@@ -55,7 +55,7 @@
 .mini-map circle { fill: var(--accent); stroke: var(--surface); pointer-events: none; }
 @container (max-width: 1000px) { .campus-hint { left: 16px; transform: none; max-width: calc(100% - 330px); } }
 @container (max-width: 640px) {
-  .campus-hud > .segments { left: 16px; right: auto; bottom: 126px; }
+  .campus-hud > .segments { left: 16px; right: auto; bottom: 152px; }
   .campus-hint { max-width: calc(100% - 32px); }
   .campus-hud .mini-map { width: 104px; height: 80px; }
   .campus-hud > .campus-notice { top: 104px; }

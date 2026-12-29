@@ -25,7 +25,7 @@ const rest = 320, grace = 300;
 /** Between the card and what it is about, and to the edges. In CSS pixels. */
 const gap = 10, edge = 10;
 /** The message bar and what is above it. */
-const bottom = 80;
+const bottom = 104;
 const free = () => !document.hidden && !document.querySelector('dialog[open], :popover-open');
 
 /** `children`: the card for this target. `[data-stay]` or `[aria-busy]` in it, or a field with the cursor, keeps it open although the pointer is elsewhere. */

@@ -62,7 +62,7 @@ function person(of: Item | Planned, state: Source, needs: Needs, at: Standing): 
   const harness = state.adapters.find((a) => a.id === s.adapterId)?.provider ?? s.adapterId.split('-')[0]!;
   const common = { key: s.key, name: s.name || 'Untitled', code: shortName(s, state), harness, harnessName: agentName(s.adapterId), model: modelName([], s.model) };
   if (!('session' in of)) {
-    return { ...common, role: 'worker', goal: short(of.prompt), line: short(of.error), mood: moodOf(of, at),
+    return { ...common, role: 'worker', goal: short(of.prompt), line: short(of.error), mood: moodOf(of, at), ...(at.kind === 'wait' ? { held: true as const } : {}),
       status: of.imported ? `${inWords(at)}, imported` : inWords(at), needs, doing: null, progress: null };
   }
   const { session } = of, brief = briefOf(session, state.briefs), steps = progress(session);
@@ -79,7 +79,8 @@ function place(id: string, name: string, objective: string, all: AgentView[], of
   const counts: Counts = {}, active: string[] = [], issues: PlaceView['issues'] = [], work = all.filter((a) => office || a.role === 'worker');
   for (const a of all.toSorted((a, b) => urgency(a) - urgency(b))) if (a.needs) issues.push({ agent: a.key, text: a.line || a.status });
   for (const a of work.toSorted((a, b) => urgency(a) - urgency(b))) {
-    counts[a.mood] = (counts[a.mood] ?? 0) + 1;
+    const as = a.held ? 'waits' : a.mood;
+    counts[as] = (counts[as] ?? 0) + 1;
     if ((a.needs || a.mood === 'work') && active.length < 3) active.push(a.name);
   }
   return { id, name, objective, counts, active, issues, standing, progress: office || !(work.length + done) ? null : { done, total: work.length + done } };

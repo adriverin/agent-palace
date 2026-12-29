@@ -41,7 +41,7 @@ let followed: Turn | null = null;
 const rare = 20_000;
 /** So long a new agent, or the building of a new task, may take to appear. */
 const patience = 4000;
-const insets = (covered: boolean) => ({ top: 56, bottom: 128, left: covered ? column : 0, right: 0 });
+const insets = (covered: boolean) => ({ top: 56, bottom: 154, left: covered ? column : 0, right: 0 });
 
 /** Where the user was last time, if that was in this world. The engine finds the place again, also if something there has moved since. */
 function saved({ place }: World): Viewpoint | undefined {
