@@ -229,3 +229,13 @@ test('mcp: the tools work through the program that the agent starts, also after 
   assert.equal(JSON.parse((await call('list_agents')).text).agents[0].name, 'Worker');
   assert.equal(JSON.parse((await call('list_tasks')).text).tasks[0].subtasks[0].id, id);
 });
+
+test('mcp: an agent that starts after an upgrade deleted the Node of the app gets one that is there', async (t) => {
+  const own = process.execPath, { hub, adapter } = await boot();
+  t.after(() => { process.execPath = own; });
+  await lead(hub, adapter);
+  assert.equal(adapter.given!.tools!.command, own);
+  process.execPath = '/nowhere/Cellar/node/1.0.0/bin/node';
+  await lead(hub, adapter);
+  assert.equal(adapter.given!.tools!.command, 'node');
+});

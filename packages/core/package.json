@@ -9,6 +9,7 @@
     "./blind": "./src/blind.ts",
     "./channel": "./src/channel.ts", "./conversation": "./src/conversation.ts",
     "./codes": "./src/codes.ts", "./finished": "./src/finished.ts", "./limits": "./src/limits.ts", "./line-diff": "./src/line-diff.ts",
+    "./node": "./src/node.ts",
     "./picture": "./src/picture.ts", "./rpc": "./src/rpc.ts",
     "./signature": "./src/signature.ts",
     "./testing": "./src/testing.ts"

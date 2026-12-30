@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { AgentEventBody, HistoryItem, StoredSession } from '@acc/core';
+import { nodePath } from '@acc/core/node';
 
 const run = promisify(execFile);
 
@@ -50,7 +51,7 @@ export const inTerminal = (ps: string) => new Set([...ps.matchAll(/(\d+)[ \t]+(?
 
 export function claudeCli(env: Record<string, string>): ClaudeCli {
   const options = { env, timeout: 15_000, maxBuffer: 256 * 1024 * 1024 };
-  const read = async (...args: string[]) => JSON.parse((await run(process.execPath, [path.join(import.meta.dirname, 'read.ts'), ...args], options)).stdout);
+  const read = async (...args: string[]) => JSON.parse((await run(nodePath(), [path.join(import.meta.dirname, 'read.ts'), ...args], options)).stdout);
   return {
     binary: async () => (await run('/bin/sh', ['-c', 'command -v claude'], options)).stdout.trim(),
     version: async () => /\d+\.\d+\.\d+/.exec((await run('claude', ['--version'], options)).stdout)?.[0] ?? 'unknown',

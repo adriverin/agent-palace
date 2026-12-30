@@ -181,3 +181,11 @@ test('a conversation that Claude shortened is still shown from its beginning', a
   assert.deepEqual(await read(5), ['second', 'two', 'summary', 'third', 'three'], 'no further back than asked');
   fs.rmSync(home, { recursive: true });
 });
+
+test('conversations can be read after the Node that runs the app was deleted by an upgrade', async (t) => {
+  const own = process.execPath;
+  t.after(() => { process.execPath = own; });
+  process.execPath = '/nowhere/Cellar/node/1.0.0/bin/node';
+  const env = { ...claudeEnv(), PATH: `${path.dirname(own)}:${process.env.PATH}` };
+  assert.equal(typeof (await claudeCli(env).keeps()), 'number');
+});

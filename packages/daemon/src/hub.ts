@@ -7,6 +7,7 @@ import {
   addEvent, applyEvent, atWork, chosenTask, clearing, clears, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, NeedsConfirmation, newSession, NotPossible, sessionKey, suggestPrefix, survivesRestart, withTold,
   type AdapterHealth, type AgentEvent, type Answer, type Before, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type Picture, type ProviderAdapter, type Session, type TaskState, type Usage,
 } from '@acc/core';
+import { nodePath } from '@acc/core/node';
 import { isKnown, projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
 import type { CampusConfig, CampusExport, CampusExportOptions, CampusMap } from '@acc/campus/world';
 import { Campus } from './campus.ts';
@@ -721,7 +722,7 @@ export class Hub {
   }
   private extras(ticket: string, directs: string | null, chat: boolean): Extras {
     const args = [path.join(import.meta.dirname, 'mcp.ts'), ...(directs === null ? ['next'] : chat ? ['chat'] : [])];
-    return { ...(directs === null ? {} : { instructions: (chat ? chatInstructions : instructions)(directs) }), tools: { name: 'control_centre', command: process.execPath, args, env: { ACC_INFO: this.info!, ACC_TICKET: ticket } } };
+    return { ...(directs === null ? {} : { instructions: (chat ? chatInstructions : instructions)(directs) }), tools: { name: 'control_centre', command: nodePath(), args, env: { ACC_INFO: this.info!, ACC_TICKET: ticket } } };
   }
   /** Where a project is: the folder that the user gave it, else the one where its agents are or were last. */
   folderOf(project: string): string | undefined {
