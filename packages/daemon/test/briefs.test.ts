@@ -87,7 +87,7 @@ test('summaries and settings survive a restart, and go with their session', asyn
   assert.throws(() => first.hub.set({ summaryModels: { nobody: { id: 'big', name: 'Big' } } }), /nobody cannot write summaries/);
   await first.hub.stop();
   const { hub } = await boot(new Store(file));
-  assert.deepEqual(hub.settings, { cardSummaries: true, cardMinutes: 30, autoSummaries: true, summariesBy: '', summaryModels: { fake: { id: 'big', name: 'Big' } }, network: false, handOver: true, planTasks: false });
+  assert.deepEqual(hub.settings, { cardSummaries: true, cardMinutes: 30, autoSummaries: true, summariesBy: '', summaryModels: { fake: { id: 'big', name: 'Big' } }, network: false, handOver: true, planTasks: false, starting: {} });
   assert.equal((hub.briefs.get(a)!.body as AgentBrief).stage, 'building');
   assert.deepEqual([hub.sessions.get(a)!.plan.map((p) => p.state), hub.sessions.get(a)!.prompt], [['done', 'doing'], 'plan *Read | Write']);
   hub.forget(a);

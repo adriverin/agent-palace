@@ -85,14 +85,15 @@ export class Helper {
   private full = () => `${this.busy()} agents already work or wait because of you. That is the limit: all of them use the user's plan.`;
 
   /** One that nobody planned. An agent that was itself started this way can only propose, so that a chain never grows without the user, and so can one whose prompt came with a campus file. */
-  async create(o: { prompt: string; name?: string; agent?: string; model?: string; task?: string; note?: string; now?: boolean }) {
+  async create(o: { prompt: string; name?: string; agent?: string; model?: string; effort?: string; task?: string; note?: string; now?: boolean }) {
     const s = this.me();
+    await this.hub.checkEffort(o.agent ?? s.adapterId, o);
     if (this.busy() >= most) throw new NotPossible(this.full());
     const adapter = o.agent ?? s.adapterId, asks = s.approvals === 'user' && this.hub.canAsk(adapter), propose = bound(this.hub, s);
     const key = this.hub.chain.plan({
       adapter, prompt: o.prompt, cwd: s.cwd, project: s.project, task: o.task ?? s.task, after: [s.key], starts: propose ? 'ok' : 'itself',
       // Never with more rights than this one has.
-      approvals: asks ? 'ask' : 'native', ...(o.name ? { name: o.name } : {}), ...(o.model ? { model: o.model } : {}),
+      approvals: asks ? 'ask' : 'native', ...(o.name ? { name: o.name } : {}), ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}),
     }, s.key);
     this.hub.chain.release(this.hub.links.get(`${s.key} ${key}`)!, o.note?.trim() ?? '');
     if (propose) return { planned: true, id: shortId(key), starts: `when the user agrees, because ${propose}. Tell the user what you propose` };

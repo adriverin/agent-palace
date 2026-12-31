@@ -146,6 +146,8 @@ export interface LaunchOptions extends Extras {
   model?: string;
   /** One of the levels of the model. Left out, it is what the user's own settings say. */
   effort?: string;
+  /** Taken where it offers this, for one that says so only when it runs. Never a reason to fail. Of the levels, the first one that it has. */
+  prefer?: { model?: string; efforts?: string[] };
   /** `native`, also if left out: it asks what it would ask in its own app, by the user's own settings there. `ask` sends approvals to the user. `automatic` needs `setApprovals`. */
   approvals?: 'native' | 'ask' | 'automatic';
   /** Continue from a copy of this session's conversation. */
@@ -318,6 +320,8 @@ export interface ProviderAdapter {
   setEffort?(nativeId: string, effort: string): Promise<void>;
   /** From when on that holds for one that is at work. Without this, the agent itself decides. */
   readonly effortFrom?: 'step' | 'turn';
+  /** What it offers, and at which levels, is only certain once a session is open. So a launch gets as `prefer` what the user did not choose for it. */
+  readonly offersLate?: true;
   /** Asks the provider how much of the plan is used. It costs nothing of the plan. */
   usage?(): Promise<Usage>;
   /** The model behind `oneOff`, in words. */

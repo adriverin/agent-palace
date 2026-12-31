@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  addEvent, applyEvent, atWork, chosenTask, clearing, clears, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, NeedsConfirmation, newSession, NotPossible, sessionKey, suggestPrefix, survivesRestart, withTold,
-  type AdapterHealth, type AgentEvent, type Answer, type Before, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type Picture, type ProviderAdapter, type Session, type TaskState, type Usage,
+  addEvent, applyEvent, atWork, chosenTask, clearing, clears, codeOf, defaultPrefix, defaultTask, excerpt, fillGaps, inboxChanges, isDefault, NeedsConfirmation, newSession, NotPossible, sessionKey, startsWith, suggestPrefix, survivesRestart, wantedEfforts, withTold,
+  type AdapterHealth, type AgentEvent, type Answer, type Before, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type Picture, type ProviderAdapter, type Session, type Starting, type TaskState, type Usage,
 } from '@acc/core';
 import { nodePath } from '@acc/core/node';
 import { cardIntervals, isKnown, projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
@@ -95,6 +95,8 @@ export type Subject = { key: string } | { project: string; task?: string };
 /** What a number counts within. */
 type Spot = Pick<Session, 'project' | 'task'>;
 
+/** How long an agent may take to say which models it has, before it starts without that. */
+const patience = 8_000;
 /** Between two summaries of a project that nobody asked for. */
 const pause = 3 * 60_000, day = 24 * 3_600_000;
 const taskId = (project: string, name: string) => `${project}\n${name}`;
@@ -130,6 +132,8 @@ export class Hub {
   /** Summaries, by the key of a session, by `project:` and its name, or by the `taskKey` of a task. */
   readonly briefs = new Map<string, Brief>();
   settings!: Settings;
+  /** What each agent said last about its models. */
+  private offered = new Map<string, ModelChoice[]>();
   /** By project and name. */
   readonly tasks = new Map<string, Task>();
   /** Those that the user added, by name. There are others: every folder where an agent works is one. */
@@ -688,7 +692,13 @@ export class Hub {
       if (this.settings.autoSummaries) void this.summarise({ project }, true).catch(() => {}); // the old one stays, marked as old
     }, Math.max(15_000, last + pause - Date.now())));
   }
-  set(change: Partial<Settings>) {
+  /** In `starting`, only the agents that are named change. */
+  set({ starting, ...rest }: Partial<Settings>) {
+    const change: Partial<Settings> = rest;
+    if (starting) {
+      for (const id of Object.keys(starting)) this.adapter(id);
+      change.starting = { ...this.settings.starting, ...starting };
+    }
     if (change.summariesBy && !this.adapter(change.summariesBy).oneOff) throw new NotPossible(`${change.summariesBy} cannot write summaries.`);
     if (change.summaryModels) for (const p of Object.keys(change.summaryModels)) if (![...this.adapters.values()].some((a) => a.oneOff && a.provider === p)) throw new NotPossible(`${p} cannot write summaries.`);
     if (change.cardMinutes !== undefined && !cardIntervals.includes(change.cardMinutes)) throw new NotPossible(`Summaries while an agent works can come after ${cardIntervals.filter(Boolean).join(', ')} minutes, or not at all (0).`);
@@ -797,6 +807,39 @@ export class Hub {
     this.adapter(adapterId);
   }
 
+  /** What an agent offers, as it said last if it takes long to say. Null if that is not known. */
+  private async offers(a: ProviderAdapter): Promise<ModelChoice[] | null> {
+    if (!a.models) return null;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), patience)));
+    const asked = a.models().then((all) => (this.offered.set(a.id, all), all), () => null);
+    return (await Promise.race([asked, late]).finally(() => clearTimeout(timer))) ?? this.offered.get(a.id) ?? null;
+  }
+  /**
+   * The one place that decides with which model and effort a new agent starts, whoever starts it and from where.
+   * What was chosen for it wins. Then comes what the user has set for this agent, and medium effort. A copy goes on
+   * like the conversation that it was made from.
+   */
+  private async begins(a: ProviderAdapter, o: Pick<LaunchOptions, 'model' | 'effort' | 'forkOf'>): Promise<Pick<LaunchOptions, 'model' | 'effort' | 'prefer'>> {
+    const model = o.model?.trim() ?? '', given = { ...(model ? { model } : {}), ...(o.effort ? { effort: o.effort } : {}) };
+    if ((model || !a.setModel || o.forkOf) && (o.effort || !a.setEffort)) return given;
+    const from = o.forkOf ? this.sessions.get(this.keyOf(a.id, o.forkOf)) : undefined, all = this.settings.starting[a.id] ?? {};
+    const set: Starting = { ...(all.model && a.setModel && !o.forkOf ? { model: all.model } : {}), effort: from?.effort || all.effort || '' };
+    const list = await this.offers(a), { model: named, effort, of } = startsWith(list ?? [], set, { ...given, ...(from?.model && !model ? { model: from.model } : {}) });
+    const efforts = !o.effort && a.setEffort ? wantedEfforts(set) : [];
+    if (a.offersLate) return { ...given, prefer: { ...(set.model && !model ? { model: set.model } : {}), ...(efforts.length ? { efforts } : {}) } };
+    return { ...given, ...(named && !o.forkOf ? { model: named } : {}), ...(efforts.length ? (of ? (effort ? { effort } : {}) : { prefer: { efforts } }) : {}) };
+  }
+  /** For an agent that names an effort for another one: refuses a level that the model is known not to have. */
+  async checkEffort(adapterId: string, { model, effort }: Starting) {
+    if (!effort) return;
+    const a = this.adapter(adapterId);
+    if (!a.setEffort) throw new NotPossible(ownEffort);
+    const { of } = startsWith((await this.offers(a)) ?? [], this.settings.starting[a.id], model ? { model } : {});
+    if (!of || of.efforts?.includes(effort) || (a.offersLate && !of.efforts)) return;
+    throw new NotPossible(of.efforts?.length ? `${of.name} has no effort "${effort}", only ${of.efforts.join(', ')}.` : `${of.name} has no levels of effort. Leave it out.`);
+  }
+
   /**
    * `directs` makes it an orchestrator, for one project or, if empty, for all, and with `chat` one that is only
    * there to talk to. It can do without a folder. `startedBy`: the agent that wanted it, if it was not the user.
@@ -814,6 +857,7 @@ export class Hub {
       Object.assign(options, { prompt, images });
     }
     const a = this.adapter(adapterId), helps = !!this.info && (directs !== null || this.settings.handOver || this.settings.planTasks);
+    const { model: _, effort: __, ...plain } = options, begins = await this.begins(a, options);
     // Its tools can call before the launch is over.
     const ticket = randomBytes(24).toString('base64url'), known = Promise.withResolvers<string>();
     if (helps) this.tickets.set(ticket, { directs, chat, key: known.promise });
@@ -821,7 +865,7 @@ export class Hub {
     const release = this.hold(a);
     let nativeId: string;
     try {
-      nativeId = await a.launch({ ...options, reads: this.files.folder, ...(helps ? this.extras(ticket, directs, chat) : {}) });
+      nativeId = await a.launch({ ...plain, ...begins, reads: this.files.folder, ...(helps ? this.extras(ticket, directs, chat) : {}) });
     } catch (e) {
       release();
       this.tickets.delete(ticket);
@@ -1032,7 +1076,8 @@ export class Hub {
     await to.adopt!(nativeId, from);
     const undo = this.swap(key, to, nativeId, 'whole');
     try {
-      await to.attach(nativeId, this.resuming(this.sessions.get(key)!, to));
+      const s = this.sessions.get(key)!, level = s.effort || more.effort ? undefined : (await this.begins(to, { model: model || s.model })).effort;
+      await to.attach(nativeId, { ...this.resuming(s, to), ...(level ? { effort: level } : {}) });
       await this.choose(to, nativeId, model, more);
       await to.send(nativeId, prompt.text, prompt.images);
     } catch (e) {
@@ -1047,7 +1092,9 @@ export class Hub {
     let nativeId = '', undo = () => {};
     try {
       // Where the user decided about every step, they still do.
-      nativeId = await to.launch({ cwd: s.cwd, ...(model ? { model } : {}), ...(more.effort ? { effort: more.effort } : {}), approvals: s.approvals === 'user' && (to.canAsk ?? true) ? 'ask' : 'native', ...this.toolsOf(s) });
+      // Another agent starts like any new one. The same one goes on as it was.
+      const as = { ...(model ? { model } : {}), ...(more.effort ? { effort: more.effort } : {}) };
+      nativeId = await to.launch({ cwd: s.cwd, ...(from === to ? as : await this.begins(to, as)), approvals: s.approvals === 'user' && (to.canAsk ?? true) ? 'ask' : 'native', ...this.toolsOf(s) });
       if (s.attached) await from.release(s.nativeId);
       undo = this.swap(key, to, nativeId, 'told');
       this.letIn(to, nativeId);

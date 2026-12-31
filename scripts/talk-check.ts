@@ -23,12 +23,12 @@ try {
     const at = async (label: string) => (await panel.getByLabel(label, { exact: true }).boundingBox())!;
     const [who, effort, text] = [(await ui.answers(panel).boundingBox())!, await at('Effort'), await at('Prompt')];
     if (![who, effort].every((b) => b.y + b.height <= text.y)) throw new Error('not above');
-    is(await choices('Effort'), ['Medium effort', 'Low effort', 'High effort', 'Extra high effort', 'Max effort']);
+    is(await choices('Effort'), ['Low effort', 'Medium effort', 'High effort', 'Extra high effort', 'Max effort']);
   });
   await shot('talk-1-effort');
   await check('another model has other levels', async () => {
     await ui.choose(panel, 'Model', 'Haiku 5.5');
-    is(await choices('Effort'), ['Default effort', 'Low effort', 'High effort']);
+    is(await choices('Effort'), ['Its own effort', 'Low effort', 'High effort']);
     await ui.choose(panel, 'Model', 'Opus 5.5');
     await gone(panel.getByLabel('Effort'));
     await ui.choose(panel, 'Model', 'Opus 5.6');
@@ -41,6 +41,9 @@ try {
     await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('.composer select[aria-label=Effort]')!.selectedOptions[0]!.textContent === 'High effort');
   });
   await check('one at work changes its effort at once, without a message', async () => {
+    // The field is emptied once the prompt before has gone. Until then nothing else can be sent.
+    await until('the answer before', () => session(keys.finished).said === 'with more thought');
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')!.value === '');
     await prompt.fill('hang');
     await prompt.press('Enter');
     await until('work', () => session(keys.finished).execution === 'working');
@@ -175,6 +178,57 @@ try {
     await panel.getByRole('button', { name: 'Send and start' }).click();
     await until('the agent', () => [...demo.hub.sessions.values()].some((s) => s.name === 'say ready' && s.effort === 'high' && s.model === 'claude-haiku-5-5'));
   });
+  // --- what new agents start with ---
+  const settings = async (p = page) => { await p.getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Settings', exact: true }).click(); };
+  const picked = (l: Locator) => l.evaluate((x) => (x as HTMLSelectElement).selectedOptions[0]!.textContent);
+  await check('the settings have a model and an effort for the new agents of each account, medium at first', async () => {
+    await page.keyboard.press('Escape');
+    await settings();
+    for (const [name, own] of [['Claude', 'Opus 5.6, its own choice'], ['Codex', 'GPT-6.3-Astra, its own choice'], ['Claude (account2)', 'Opus 5.6, its own choice']]) {
+      await page.waitForFunction((l) => (document.querySelector<HTMLSelectElement>(`select[aria-label="${l}"]`)?.options.length ?? 0) > 0, `Effort of new agents: ${name}`);
+      is([await picked(dialog.getByLabel(`Model of new agents: ${name}`, { exact: true })), await picked(dialog.getByLabel(`Effort of new agents: ${name}`, { exact: true }))], [own, 'Medium effort']);
+    }
+    await dialog.getByLabel('Effort of new agents: Claude', { exact: true }).scrollIntoViewIfNeeded();
+    await shot('talk-15-settings');
+    await dialog.getByLabel('Model of new agents: Claude', { exact: true }).selectOption('sonnet');
+    await until('the model', () => demo.hub.settings.starting.claude?.model === 'sonnet');
+    await seen(dialog.locator('select[aria-label="Effort of new agents: Claude"]:enabled'));
+    await dialog.getByLabel('Effort of new agents: Claude', { exact: true }).selectOption('high');
+    await until('both', () => JSON.stringify(demo.hub.settings.starting) === '{"claude":{"model":"sonnet","effort":"high"}}');
+    await page.keyboard.press('Escape');
+  });
+  await check('a new agent shows them as chosen, each level once, and starts with them', async () => {
+    await page.getByRole('button', { name: 'New agent', exact: true }).first().click();
+    await seen(dialog.getByLabel('Effort'));
+    is([await picked(dialog.getByLabel('Model', { exact: true })), await picked(dialog.getByLabel('Effort'))], ['Sonnet 5.6', 'High effort']);
+    is(await choices('Effort', dialog), ['Low effort', 'Medium effort', 'High effort', 'Extra high effort', 'Max effort']);
+    is((await dialog.getByLabel('Model', { exact: true }).locator('option').allTextContents()).join(), 'Opus 5.6,Sonnet 5.6,Haiku 5.5,Opus 5.5,Other…');
+    await shot('talk-16-new-agent-set');
+    await dialog.getByLabel('Model', { exact: true }).selectOption('haiku');
+    is(await choices('Effort', dialog), ['Low effort', 'High effort']);
+    await dialog.getByLabel('Model', { exact: true }).selectOption('');
+    await dialog.getByLabel('What should it do?').fill('say as set');
+    await dialog.getByLabel('Folder').first().fill(`${ui.folder}/shop`);
+    await dialog.getByRole('button', { name: 'Launch', exact: true }).click();
+    await until('the agent', () => [...demo.hub.sessions.values()].some((s) => s.name === 'say as set' && s.model === 'claude-sonnet-5-6' && s.effort === 'high'));
+  });
+  await check('phone: the settings and the form for a new agent fit', async () => {
+    const phone = await ui.phone(), sheet = phone.getByRole('dialog');
+    await settings(phone);
+    const effort = sheet.getByLabel('Effort of new agents: Claude', { exact: true });
+    await seen(effort);
+    await sheet.getByLabel('Effort of new agents: Claude (account2)', { exact: true }).scrollIntoViewIfNeeded();
+    await shot('talk-17-phone-settings', phone);
+    const b = (await effort.boundingBox())!;
+    if (b.x < 0 || b.x + b.width > 390 || (await sheet.evaluate((d) => d.scrollWidth > d.clientWidth))) throw new Error(JSON.stringify(b));
+    await phone.keyboard.press('Escape');
+    await phone.getByRole('button', { name: 'New agent', exact: true }).first().click();
+    await seen(sheet.getByLabel('Effort'));
+    await shot('talk-18-phone-new-agent', phone);
+    is(await picked(sheet.getByLabel('Effort')), 'High effort');
+    await phone.context().close();
+  });
+  demo.hub.set({ starting: { claude: {} } });
   // --- a large text ---
   const high = async (l = dialog.getByLabel('What should it do?')) => (await l.boundingBox())!.height;
   await check('the field for a new agent grows with its text, up to a limit', async () => {

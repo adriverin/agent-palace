@@ -51,6 +51,7 @@ export class AcpAdapter implements ProviderAdapter {
   readonly id: string;
   readonly provider = 'acp';
   readonly canAsk = false;
+  readonly offersLate = true;
   private how: AcpAgent;
   /** What to call it in messages. */
   private name: string;
@@ -202,12 +203,27 @@ export class AcpAdapter implements ProviderAdapter {
         const { configId, value } = findModel(reply.configOptions, o.model);
         reply = { ...reply, ...(await a.rpc.call('session/set_config_option', { sessionId: id, configId, value })) };
       }
+      else if (o.prefer?.model) reply = await this.preferred(a, id, reply, () => findModel(reply.configOptions, o.prefer!.model!));
       if (o.effort) reply = { ...reply, ...(await a.rpc.call('session/set_config_option', { sessionId: id, ...findEffort(reply.configOptions, o.effort) })) };
+      else {
+        const has = option(reply.configOptions, 'thought_level')?.choices.map((l) => l.value), level = o.prefer?.efforts?.find((l) => has?.includes(l));
+        if (level) reply = await this.preferred(a, id, reply, () => findEffort(reply.configOptions, level));
+      }
       return { id, reply };
     });
     if (o.instructions) this.need(id).instructions = o.instructions;
     if (o.prompt) await this.send(id, o.prompt, o.images);
     return id;
+  }
+
+  /** Sets what the user would like for new sessions. If that is not possible, the agent works as it would by itself. */
+  private async preferred(a: Agent, sessionId: string, reply: any, find: () => { configId: string; value: string }): Promise<any> {
+    try {
+      return { ...reply, ...(await a.rpc.call('session/set_config_option', { sessionId, ...find() })) };
+    } catch (e) {
+      if (e instanceof NotPossible || e instanceof RpcError) return reply;
+      throw e;
+    }
   }
 
   async attach(id: string, o: Extras & { confirmed?: boolean; cwd?: string } = {}) {

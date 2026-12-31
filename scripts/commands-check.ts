@@ -134,7 +134,7 @@ try {
     await choose(panel, 'Agent', 'Claude (account2)');
     await is('Haiku 5.5', 'Opus 5.6,✓Sonnet 5.6,Haiku 5.5,Opus 5.5');
     await choose(panel, 'Agent', 'Codex');
-    await is('GPT-6-Luna', '✓Default,GPT-6.3-Astra,GPT-6-Luna');
+    await is('GPT-6-Luna', '✓GPT-6.3-Astra,GPT-6-Luna');
     await shot('commands-4-both');
     await choose(panel, 'Agent', 'Claude');
   });

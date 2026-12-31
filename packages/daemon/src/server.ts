@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { Answer, TaskState } from '@acc/core';
+import type { Answer, Starting, TaskState } from '@acc/core';
 import { plain } from '@acc/core/channel';
 import type { CampusLevel } from '@acc/campus/world';
 import { readEdits } from './campus.ts';
@@ -72,6 +72,12 @@ const models = (p: any): { summaryModels?: Record<string, { id: string; name: st
   if (!p?.summaryModels || typeof p.summaryModels !== 'object') return {};
   const short = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 100) : '');
   return { summaryModels: Object.fromEntries(Object.entries<any>(p.summaryModels).slice(0, 20).flatMap(([provider, m]) => (short(m?.id) ? [[provider, { id: short(m.id), name: short(m.name) || short(m.id) }]] : []))) };
+};
+/** For each agent that is named, what its new ones start with. What is empty is not set any more. */
+const starting = (p: any): { starting?: Record<string, Starting> } => {
+  if (!p?.starting || typeof p.starting !== 'object') return {};
+  const short = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 100) : '');
+  return { starting: Object.fromEntries(Object.entries<any>(p.starting).slice(0, 50).map(([id, v]) => { const model = short(v?.model), effort = short(v?.effort); return [id, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) }]; })) };
 };
 const flag = (p: any, name: string): Record<string, boolean> => (typeof p?.[name] === 'boolean' ? { [name]: p[name] } : {});
 /** What goes with a prompt. */
@@ -150,7 +156,7 @@ const methods = (hub: Hub): Record<string, Method> => ({
   summarise: (p) => hub.summarise(subject(p)),
   /** What happened in it: the results of its agents and the commits. With `task`, only the results of those on it. */
   project_history: (p) => hub.pastOf(text(p, 'project'), limit(p), optional(p, 'task').task),
-  settings: (p) => hub.set({ ...optional(p, 'summariesBy'), ...models(p), ...flag(p, 'cardSummaries'), ...(number(p, 'cardMinutes') === undefined ? {} : { cardMinutes: number(p, 'cardMinutes') }), ...flag(p, 'autoSummaries'), ...flag(p, 'handOver'), ...flag(p, 'planTasks') }),
+  settings: (p) => hub.set({ ...optional(p, 'summariesBy'), ...models(p), ...starting(p), ...flag(p, 'cardSummaries'), ...(number(p, 'cardMinutes') === undefined ? {} : { cardMinutes: number(p, 'cardMinutes') }), ...flag(p, 'autoSummaries'), ...flag(p, 'handOver'), ...flag(p, 'planTasks') }),
   campus_edit: (p) => hub.campus.edit(readEdits(p.edits)),
   /** What a snapshot said about this agent, to read. */
   campus_record: (p) => hub.campus.record(text(p, 'key')),
@@ -170,7 +176,7 @@ const planning = (c: Control | Helper): Record<string, Method> => ({
   list_tasks: (p) => c.tasks.list(optional(p, 'project').project),
   create_task: (p) => c.tasks.create(optional(p, 'project').project, text(p, 'task'), optional(p, 'description').description),
   create_subtask: (p) => c.tasks.subtask(optional(p, 'project').project, text(p, 'task'), {
-    title: text(p, 'title'), about: optional(p, 'description').description, ...optional(p, 'agent'), ...optional(p, 'model'),
+    title: text(p, 'title'), about: optional(p, 'description').description, ...optional(p, 'agent'), ...optional(p, 'model'), ...optional(p, 'effort'),
     ...(p.blocked_by === undefined ? {} : { after: texts(p, 'blocked_by') }), ...(p.starts === undefined ? {} : { starts: startWords[oneOf(p, 'starts', ['by_itself', 'ask_user', 'agent_before_decides'])] }),
   }),
 });
@@ -187,7 +193,7 @@ const controls = (c: Control, gone: AbortSignal): Record<string, Method> => ({
   send_prompt: (p) => c.prompt(text(p, 'id'), text(p, 'text')),
   answer_question: (p) => c.answer(text(p, 'id'), texts(p, 'answers')),
   interrupt_agent: (p) => c.interrupt(text(p, 'id')),
-  start_agent: (p) => c.start({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'folder'), ...optional(p, 'project'), ...optional(p, 'agent'), ...optional(p, 'task'), ...list(p, 'after'), ...(p.kanvas_task === undefined ? {} : { kanvasTask: text(p, 'kanvas_task') }) }),
+  start_agent: (p) => c.start({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'folder'), ...optional(p, 'project'), ...optional(p, 'agent'), ...optional(p, 'model'), ...optional(p, 'effort'), ...optional(p, 'task'), ...list(p, 'after'), ...(p.kanvas_task === undefined ? {} : { kanvasTask: text(p, 'kanvas_task') }) }),
   start_next: (p) => c.startPlanned(text(p, 'id'), optional(p, 'note').note),
   wait_for_agents: (p) => c.wait(p.ids === undefined ? undefined : texts(p, 'ids'), number(p, 'minutes'), gone),
   report_project: (p) => c.report({ headline: text(p, 'headline'), status: text(p, 'status'), ...optional(p, 'project'), ...(p.watch === undefined ? {} : { watch: texts(p, 'watch') }), ...(p.next === undefined ? {} : { next: texts(p, 'next') }) }),
@@ -198,7 +204,7 @@ const helps = (h: Helper): Record<string, Method> => ({
   ...planning(h),
   next_agents: () => h.list(),
   start_next: (p) => h.start({ ...optional(p, 'id'), ...optional(p, 'note') }),
-  start_agent: (p) => h.create({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'agent'), ...optional(p, 'model'), ...optional(p, 'task'), ...optional(p, 'note'), ...flag(p, 'now') }),
+  start_agent: (p) => h.create({ prompt: text(p, 'prompt'), ...optional(p, 'name'), ...optional(p, 'agent'), ...optional(p, 'model'), ...optional(p, 'effort'), ...optional(p, 'task'), ...optional(p, 'note'), ...flag(p, 'now') }),
 });
 
 export interface ServerOptions {

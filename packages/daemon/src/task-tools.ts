@@ -13,6 +13,7 @@ export interface NewSubtask {
   about?: string;
   agent?: string;
   model?: string;
+  effort?: string;
   /** Codes or ids of what has to finish first. */
   after?: string[];
   starts?: Planned['starts'];
@@ -45,7 +46,7 @@ export function taskTools(hub: Hub, self: string, directs: string | null, chat =
       const before = (key: string) => codes(hub.links.into(key).filter((l) => l.kind === 'then').map((l) => l.from));
       const steps = (project: string, task: string) => [
         ...[...hub.sessions.values()].filter((s): s is Session => s.directs === null && s.project === project && s.task === task && (s.connection !== 'stored' || s.origin === 'app')).map((s) => ({ number: s.number, view: { id: shortId(s.key), code: hub.codeOf(s), title: s.name || 'Untitled', status: stageOf(s), agent: s.adapterId, ...(s.prompt ? { asked_last: s.prompt } : {}), ...(hub.imported.has(s.key) ? { first_prompt_by: stranger } : {}), blocked_by: before(s.key) } })),
-        ...waiting.filter((p) => p.project === project && p.task === task).map((p) => ({ number: p.number, view: { id: shortId(p.key), code: hub.codeOf(p), title: p.name, status: 'todo', agent: p.adapterId, ...(p.model ? { model: p.model } : {}), description: p.prompt, ...(p.imported ? { written_by: stranger } : {}), blocked_by: before(p.key), starts: whenStarts(hub, p) } })),
+        ...waiting.filter((p) => p.project === project && p.task === task).map((p) => ({ number: p.number, view: { id: shortId(p.key), code: hub.codeOf(p), title: p.name, status: 'todo', agent: p.adapterId, ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), description: p.prompt, ...(p.imported ? { written_by: stranger } : {}), blocked_by: before(p.key), starts: whenStarts(hub, p) } })),
       ].sort((a, b) => a.number - b.number).map((x) => x.view);
       // A default task where nothing waits only says that some agents have no other.
       const shown = [...hub.tasks.values()].filter((t) => selected.has(t.project) && (!isDefault(t) || !!t.about || waiting.some((p) => p.project === t.project && p.task === t.name)));
@@ -60,7 +61,8 @@ export function taskTools(hub: Hub, self: string, directs: string | null, chat =
       return { project: p, task: hub.addTask(p, task, { about: description }) };
     },
     /** Writes a card that an agent starts from later. That alone starts nothing. */
-    subtask(project: string | undefined, task: string, o: NewSubtask) {
+    async subtask(project: string | undefined, task: string, o: NewSubtask) {
+      await hub.checkEffort(o.agent?.trim() || agent.adapterId, o);
       const p = target(project), { name } = hub.task(p, hub.taskNamed(p, task)), title = o.title.replace(/\s+/g, ' ').trim();
       if (!title) throw new NotPossible('A subtask needs a title.');
       if (written(hub, self) >= maxWritten) throw new NotPossible(`${maxWritten} subtasks that you wrote have not started yet. Let some of them start first.`);
@@ -74,7 +76,7 @@ export function taskTools(hub: Hub, self: string, directs: string | null, chat =
       const key = hub.chain.plan({
         adapter, cwd, project: p, task: name, name: title, prompt: o.about?.trim() || title, after, now: true, starts: asks ? 'ok' : o.starts ?? 'itself',
         // Never with more rights than this one has.
-        approvals: agent.approvals === 'user' && hub.canAsk(adapter) ? 'ask' : 'native', ...(o.model ? { model: o.model } : {}),
+        approvals: agent.approvals === 'user' && hub.canAsk(adapter) ? 'ask' : 'native', ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}),
       }, self);
       const made = hub.chain.planned.get(key)!;
       return { project: p, task: name, id: shortId(key), code: hub.codeOf(made), agent: adapter, starts: whenStarts(hub, made) };

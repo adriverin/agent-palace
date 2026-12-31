@@ -119,6 +119,8 @@ test('effort: the levels that a model has, and the one that is really in use', a
   await rec.until('what Claude makes of it', () => effort() === 'high');
   await adapter.setEffort(id, 'low');
   assert.deepEqual([log.flags, effort()], [[{ effortLevel: 'low' }], 'low']);
+  await adapter.launch({ cwd: '/work', prefer: { efforts: ['medium'] } });
+  assert.equal(log.options.effort, 'medium', 'where the app does not know the model, Claude decides whether it can');
   await assert.rejects(adapter.setEffort(id, 'refused'), /did not change the effort: not allowed here/);
   assert.equal(effort(), 'low');
   // A model without one.

@@ -370,7 +370,7 @@ test('a subtask runs with its description as the prompt, and what comes after it
   const { hub, start, session, said } = await boot(), planner = await start('Planner', 'say planned'), { tasks } = new Helper(hub, planner);
   hub.addTask('shop', 'Film');
   const add = (title: string, o: object = {}) => tasks.subtask(undefined, 'Film', { title, about: `say ${title} is done`, ...o });
-  add('Research'), add('Story', { after: ['FL-01'] }), add('Sound', { after: ['FL-02'], starts: 'ok' }), add('Cut', { after: ['FL-02'], starts: 'agent' });
+  await add('Research'), await add('Story', { after: ['FL-01'] }), await add('Sound', { after: ['FL-02'], starts: 'ok' }), await add('Cut', { after: ['FL-02'], starts: 'agent' });
   await settle(60);
   assert.equal(hub.sessions.size, 1, 'nobody has begun it');
   const key = hub.cardNamed('shop', 'FL-01').key;
@@ -391,11 +391,11 @@ test('writing a subtask never starts one, and only who may start agents can let 
   const { hub, start, finish } = await boot(), a = await start('A', 'hang'), worker = await start('Planner', 'say x'), helper = new Helper(hub, worker), planned = (code: string) => hub.cardNamed('shop', code) as Planned;
   hub.addTask('shop', 'Film');
   const add = (o: object) => helper.tasks.subtask(undefined, 'Film', { title: 'T', about: 'say t', ...o });
-  add({ after: [a] });
+  await add({ after: [a] });
   hub.set({ handOver: false });
-  add({ after: [a] });
+  await add({ after: [a] });
   hub.set({ handOver: true });
-  add({ after: [worker] });
+  await add({ after: [worker] });
   assert.deepEqual(['FL-01', 'FL-02', 'FL-03'].map((c) => planned(c).starts), ['itself', 'ok', 'ok'], 'it may; it may not; and that one has finished already, so it would run at once');
   await settle(60);
   assert.equal(hub.sessions.size, 2);
@@ -403,12 +403,12 @@ test('writing a subtask never starts one, and only who may start agents can let 
   await settle(100);
   assert.deepEqual([hub.sessions.size, planned('FL-02').state], [3, 'ready']);
   // Another subtask starts when the user asks an agent for it, but not one that the user wants to decide about.
-  add({ title: 'Free' });
+  await add({ title: 'Free' });
   assert.match((await helper.start({ id: 'fl-04' })).starts, /^now/);
   await assert.rejects(helper.start({ id: 'FL-02' }), /user wants to decide/);
   await assert.rejects(helper.start({ id: 'FL-04' }), /has started already/);
-  for (let i = 0; i < maxWritten - 2; i++) add({});
-  assert.throws(() => add({}), /have not started yet/);
+  for (let i = 0; i < maxWritten - 2; i++) await add({});
+  await assert.rejects(add({}), /have not started yet/);
 });
 
 test('mcp: the tools of an ordinary agent, and its key opens nothing else', async () => {

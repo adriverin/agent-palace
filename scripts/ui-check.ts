@@ -230,7 +230,7 @@ try {
     const listed = (name: string) => model.locator('option', { hasText: name }).first().waitFor({ state: 'attached' });
     await d.getByRole('radio', { name: 'Claude', exact: true }).check();
     await listed('Sonnet 5.6');
-    if ((await model.inputValue()) !== '' || (await all()).join() !== 'Default,Opus 5.6,Sonnet 5.6,Haiku 5.5,Opus 5.5,Other…') throw new Error((await all()).join());
+    if ((await model.inputValue()) !== '' || (await all()).join() !== 'Opus 5.6,Sonnet 5.6,Haiku 5.5,Opus 5.5,Other…') throw new Error((await all()).join());
     if ((await model.locator('optgroup[label="Earlier models"] option').allTextContents()).join() !== 'Opus 5.5') throw new Error('the earlier one stands apart');
     await model.selectOption({ label: 'Haiku 5.5' });
     await seen(d.getByText('Fastest for quick answers'));

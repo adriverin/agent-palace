@@ -8,7 +8,7 @@ import { clearable } from './clear.tsx';
 import { useCommands } from './commands.tsx';
 import { CallError, command, connection } from './connection.ts';
 import { useAgent } from './dialogs.tsx';
-import { EnginePicker, effortStart, keepEngine, lastEngine, type Engine } from './engine.tsx';
+import { EnginePicker, effortStart, type Engine } from './engine.tsx';
 import { Avatar, Bubble, Hub, icons } from './icons.tsx';
 import { chatOf, chatScope, chatTarget, delivery, isLead, receivers, targetName, visible, type Item, type Target } from './model.ts';
 import { draftOf, setDraft } from './drafts.ts';
@@ -66,13 +66,12 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside, sma
   const group = to.length === 1 && targetName(to[0]!);
   // Who answers can be chosen for a conversation about a project; an agent stays itself, but it can change its model.
   const subject = about !== null ? chat?.session : all.length === 1 && all[0]!.d.how === 'send' ? chosen[0]!.session : undefined, pick = wanted?.for === (subject?.key ?? '') ? wanted : null;
-  const engine: Engine = pick ?? (subject ? { agent: subject.adapterId, model: '', effort: '' } : lastEngine(agent)), choice = { ...(engine.model ? { model: engine.model } : {}), ...(engine.effort ? { effort: engine.effort } : {}) };
+  const engine: Engine = pick ?? { agent: subject?.adapterId ?? agent, model: '', effort: '' }, choice = { ...(engine.model ? { model: engine.model } : {}), ...(engine.effort ? { effort: engine.effort } : {}) };
   const can = about === null ? (subject ? [subject.adapterId] : []) : adapters.filter((a) => a.health.ok || a.id === subject?.adapterId).map((a) => a.id);
   const chooseEngine = (e: Engine) => {
     setWanted({ ...e, for: subject?.key ?? '' });
     if (about === null) return;
-    // The next conversation begins with the same.
-    keepEngine(e);
+    // The next conversation begins with the same agent.
     setAgent(e.agent);
   };
   const setEffort = async (s: Session, effort: string) => {
@@ -80,7 +79,6 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside, sma
     setBusy(true); setProblem(''); setSent('');
     setWanted({ ...e, for: s.key }); // until the agent says so itself
     await connection.call('set_effort', { key: s.key, effort }).then(() => {
-      if (about !== null) keepEngine(e);
       if (s.execution === 'working') setSent(`New effort ${effortStart[at]}`);
     }, (x: Error) => setProblem(x.message));
     setWanted(null);

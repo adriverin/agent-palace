@@ -99,7 +99,7 @@ export class Connection {
   onBecame: (from: string, to: string) => void = () => {};
   /** Which session a planned agent became, by its old key. */
   readonly became = new Map<string, string>();
-  private state: State = { link: 'connecting', adapters: [], sessions: new Map(), inbox: new Map(), layout: new Map(), links: [], planned: new Map(), boards: new Map(), boardTasks: new Map(), briefs: new Map(), cardProblem: '', settings: { cardSummaries: false, cardMinutes: 15, autoSummaries: false, summariesBy: '', summaryModels: {}, network: false, handOver: true, planTasks: true }, tasks: [], projects: [], devices: [], door: {} };
+  private state: State = { link: 'connecting', adapters: [], sessions: new Map(), inbox: new Map(), layout: new Map(), links: [], planned: new Map(), boards: new Map(), boardTasks: new Map(), briefs: new Map(), cardProblem: '', settings: { cardSummaries: false, cardMinutes: 15, autoSummaries: false, summariesBy: '', summaryModels: {}, network: false, handOver: true, planTasks: true, starting: {} }, tasks: [], projects: [], devices: [], door: {} };
   private listeners = new Set<() => void>();
   /** Several changes are being made that are one step. */
   private held = false;

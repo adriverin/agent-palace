@@ -439,7 +439,8 @@ export class ClaudeAdapter implements ProviderAdapter {
       sessionId: id,
       ...(o.forkOf ? { resume: o.forkOf, forkSession: true } : {}),
       ...(o.model ? { model: o.model } : {}),
-      ...(o.effort ? { effort: o.effort as EffortLevel } : {}),
+      // One that is only preferred can be named, too: Claude leaves it out by itself where the model has no levels.
+      ...(o.effort || o.prefer?.efforts?.length ? { effort: (o.effort || o.prefer!.efforts![0]) as EffortLevel } : {}),
       ...(o.approvals && o.approvals !== 'native' ? { permissionMode: modes[o.approvals] } : await this.usual(o.cwd)),
       ...(o.native as Partial<Options>),
     });

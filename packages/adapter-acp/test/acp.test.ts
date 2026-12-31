@@ -145,6 +145,16 @@ test('after a restart it resumes its own sessions at once, and others only after
   assert.equal(three.s(id).connection, 'stored');
 });
 
+test('what the user would like for new sessions is taken where the agent offers it', async () => {
+  const t = await start();
+  const wish = await t.a.launch({ cwd: root, prefer: { model: 'local/big', efforts: ['medium', 'high'] } });
+  assert.deepEqual([t.s(wish).model, t.s(wish).effort], ['local/big', 'high'], 'the first level that it has');
+  const none = await t.a.launch({ cwd: root, prefer: { model: 'gone', efforts: ['medium'] } });
+  assert.deepEqual([t.s(none).model, t.s(none).effort], ['local/small', 'low'], 'it starts as it would by itself');
+  const both = await t.a.launch({ cwd: root, effort: 'high', prefer: { model: 'local/big', efforts: ['low'] } });
+  assert.deepEqual([t.s(both).model, t.s(both).effort], ['local/big', 'high'], 'what was chosen wins');
+});
+
 test('copies, past conversations in pages, and the choice of a model', async () => {
   const t = await start(), id = await t.a.launch({ cwd: root, prompt: 'first', model: 'big' });
   await t.over(id);

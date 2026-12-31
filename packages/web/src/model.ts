@@ -1,8 +1,9 @@
 // What to show and in which order. No React and no network, so it can be tested.
-import type { Command, InboxItem, ModelChoice, Session, Usage } from '@acc/core';
+import type { Command, InboxItem, ModelChoice, Session, Starting, Usage } from '@acc/core';
 import { codeOf, isDefault } from '@acc/core/codes';
 import { atWork, finishedAt, stageOf, type Stage } from '@acc/core/finished';
 import { usedUp } from '@acc/core/limits';
+import { isModel, startsWith } from '@acc/core/starting';
 import { countOf, inWords, standing, type Kind, type World } from './standing.ts';
 import type { Abilities, AgentBrief, Board, BoardTask, Brief, Link, Planned, Project, ProjectBrief, Task, TaskRef } from '@acc/daemon/hub';
 
@@ -277,8 +278,6 @@ export function matching(all: Command[], word: string): Command[] {
 
 // --- models ----------------------------------------------------------------
 
-/** Whether a session that reports this model uses the one from the list. */
-export const isModel = (m: ModelChoice, said: string) => m.id === said || m.reported === said;
 /** `claude-opus-5-6[1m]` -> `Opus 5.6, 1M`. For while the list is not there. Others are left as they are. */
 function plainModel(said: string): string {
   const [, family, major, minor, long] = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/.exec(said) ?? [];
@@ -286,10 +285,28 @@ function plainModel(said: string): string {
 }
 /** What to call the model that a session reports. */
 export const modelName = (all: ModelChoice[], said: string) => all.find((m) => isModel(m, said))?.name ?? plainModel(said);
-/** The models in the order of the provider, with its earlier ones apart. Without the one in use, if that is named. */
-export function modelGroups(all: ModelChoice[], inUse = ''): { now: ModelChoice[]; earlier: ModelChoice[] } {
-  const left = all.filter((m) => !inUse || !isModel(m, inUse));
-  return { now: left.filter((m) => !m.earlier), earlier: left.filter((m) => m.earlier) };
+/** What a new agent starts with if one chooses nothing, or only this model. */
+export interface Fresh {
+  /** The model, if it is in the list. */
+  of: ModelChoice | undefined;
+  /** What to call it. If nobody can know yet which one the agent takes, that says so. */
+  name: string;
+  /** Set by the user, and not left to the agent. */
+  set: boolean;
+  levels: string[];
+  /** Empty if that is not known, or if there are no levels. */
+  effort: string;
+}
+/** `starting` is missing if the app behind this page is older: then the agent alone decides. */
+export function fresh(all: ModelChoice[], starting: Record<string, Starting> | undefined, agent: string, model = ''): Fresh {
+  const { model: named, effort, of } = startsWith(all, starting?.[agent], model ? { model } : {});
+  return { of, set: !!named, name: of?.name ?? (named ? modelName(all, named) : ownChoice(agent)), levels: of?.efforts ?? [], effort: (starting && effort) || of?.effort || '' };
+}
+/** For a model that only the agent itself knows. */
+export const ownChoice = (agent: string) => `Chosen by ${agentName(agent).replace(/ \(.*/, '')}`;
+/** The models in the order of the provider, with its earlier ones apart. */
+export function modelGroups(all: ModelChoice[]): { now: ModelChoice[]; earlier: ModelChoice[] } {
+  return { now: all.filter((m) => !m.earlier), earlier: all.filter((m) => m.earlier) };
 }
 
 /** An agent that can go on with a conversation in place of the one that has it. */

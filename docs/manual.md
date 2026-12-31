@@ -70,7 +70,7 @@ Try it with `npm run demo`, or `npm run demo -- --many` for 30 projects with hun
 
 Try asking an agent started here, “Read the current dashboard plan. Break guest checkout into tasks and steps, include acceptance criteria, and link the steps that depend on each other. Leave the work for later.”
 
-The agent can use `list_tasks`, `create_task` and `create_subtask` in its current project. Orchestrators can plan in the projects they direct. These tools add cards directly to the dashboard. `create_subtask` writes a card for an agent that starts later: its prompt, and if wanted which agent and model does it, what it waits for, and how it starts then. They leave existing cards and external Kanvas boards alone. The first prompt of a card that an agent wrote says so, unless you opened the card and sent it yourself.
+The agent can use `list_tasks`, `create_task` and `create_subtask` in its current project. Orchestrators can plan in the projects they direct. These tools add cards directly to the dashboard. `create_subtask` writes a card for an agent that starts later: its prompt, and if wanted which agent, model and effort does it, what it waits for, and how it starts then. They leave existing cards and external Kanvas boards alone. The first prompt of a card that an agent wrote says so, unless you opened the card and sent it yourself.
 
 **Agents can plan tasks** is on by default in Settings. You can switch it off independently of **Agents can start others**. Planning itself starts no agents: a card that would follow at once, because what it waits for has finished already, asks you first. If an older conversation lacks these tools, start a new agent from the updated dashboard.
 
@@ -86,7 +86,7 @@ You choose how it starts: **by itself**; when you have said yes under "Waits for
 
 - **Finished** means that the agent completed its turn and waits for nothing. An error, an interruption, an open permission or a question at the end does not count. If you mark an agent as done, that counts too. A task has finished when all of its agents have, also the planned ones.
 - Each line takes effect once. If you cut a line, nothing starts because of that; the planned agent then waits for you. Click a line to change or remove it, and a card that has not started to change its prompt, start it now or remove it. Agents that would wait for each other are refused.
-- **An agent can start one of its own**, if you ask it to: "when you are done, let another agent review this". It gets a card like any other. The app allows this only in the same folder, with no more rights than the agent has itself, and for at most three at a time. An agent that was started this way can only propose the next one, so a chain cannot grow without you. What waits for your yes, an agent cannot start. Under Settings you can switch all of this off.
+- **An agent can start one of its own**, if you ask it to: "when you are done, let another agent review this". It gets a card like any other. The app allows this only in the same folder, with no more rights than the agent has itself, and for at most three at a time. An agent that was started this way can only propose the next one, so a chain cannot grow without you. What waits for your yes, an agent cannot start. If you name a model or an effort, it can pass that on; otherwise the new one starts with [what you have set](#choosing-the-model-and-the-effort). Under Settings you can switch all of this off.
 - Agents get this ability when they are started or resumed here. One in a terminal can be followed by others, but cannot decide or start any. Claude and Codex also have sub-agents of their own, which are not shown here. The usual models of Codex tell the two apart; the smallest one often does not.
 
 If the app is not running when an agent finishes, the next one starts when the app is started again.
@@ -122,12 +122,15 @@ Under "New agent", "What comes next" and "New orchestrator", the list below the 
 | Codex | What its server offers your account |
 | Others | What the agent offers, once one has been started since the app began. Before that you can type the name |
 
-- **Default** names no model, so the agent uses the one from its own settings. The app cannot see which one that is before the agent has started.
+- **What new agents start with** is set under Settings, "New agents start with": a model and an effort for each Claude account, for Codex and for each other agent. The effort is medium until you set another one. Without a model, the agent uses the one from its own settings. The lists show what will really be used as the chosen entry. "Chosen by Claude", for example, means that the app cannot know the model before the agent has started, and "Its own effort" the same for the level.
+  - It holds for every agent that starts without a choice of its own: under "New agent", "What comes next" and "New orchestrator", in a conversation about a project, and for agents and cards that an orchestrator or another agent makes. A card takes what is set when it starts. What you choose for one agent always wins.
+  - If a model does not have the level that you set, it gets medium, and if it does not have that either, the app names none and the agent uses its own. The same goes for a model that is not offered any more.
+  - The app keeps this, so it is the same on every device. Conversations that exist, copies of them, short summaries, and what you start in a terminal are not touched.
 - "Other…" takes the name of a model that is not listed.
 - **Effort** has only the levels that the chosen model offers, as the agent itself reports them, and there is no list for a model without any. It stays with the conversation, like the model. You can change it at once, also while the agent works and without a message: Claude follows from its next step on, Codex from its next turn on, and other agents when they choose to. Together with another model, or for an agent that is not connected here, it holds from your next message on. For an agent in a terminal it is only for the copy that your message goes to. More effort gives more thorough answers, but takes longer and uses more of the plan. Other agents (ACP) name the levels only for the model that they use at the moment.
 - The lists come from the agents themselves, so new models appear without an update of this app. Asking uses nothing of the plan.
 - If the agent is at work, Claude changes its model at its next step, and Codex with its next turn.
-- The choice stays with the conversation, also when it is closed and resumed, or when another Claude account goes on with it. An agent of another kind starts with its own default, unless you choose there, too.
+- The choice stays with the conversation, also when it is closed and resumed, or when another Claude account goes on with it. An agent of another kind starts like any new one, unless you choose there, too.
 - A long conversation has to be read again by the new model, which uses more of the plan once.
 
 ## Files and images

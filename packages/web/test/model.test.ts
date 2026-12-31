@@ -8,14 +8,11 @@ const make = (over: Partial<Session> = {}): Session => ({ ...newSession('codex',
 const yes = { ok: true } as const, no = { ok: false, why: 'open elsewhere' } as const;
 const can = (over: Partial<Abilities>): Abilities => ({ startNext: false, send: no, steer: no, respond: no, interrupt: no, attach: no, ...over });
 
-test('models: the one in use by its name and not offered again, and earlier ones apart', () => {
+test('models: the one in use by its name, and earlier ones apart', () => {
   const opus = { id: 'opus', name: 'Opus 5.6', reported: 'claude-opus-5-6' }, haiku = { id: 'haiku', name: 'Haiku 5.5', reported: 'claude-haiku-5-5' }, old = { id: 'claude-opus-5-5', name: 'Opus 5.5', earlier: true as const }, all = [opus, haiku, old];
   assert.deepEqual(['claude-opus-5-6', 'opus', 'claude-opus-5-5', 'something-else', ''].map((said) => modelName(all, said)), ['Opus 5.6', 'Opus 5.6', 'Opus 5.5', 'something-else', '']);
   assert.deepEqual(['claude-haiku-5-5', 'claude-haiku-5-5-20261001', 'claude-fable-5-2[1m]', 'claude-next'].map((said) => modelName([], said)), ['Haiku 5.5', 'Haiku 5.5', 'Fable 5.2, 1M', 'claude-next'], 'also while there is no list');
   assert.deepEqual(modelGroups(all), { now: [opus, haiku], earlier: [old] });
-  assert.deepEqual(modelGroups(all, 'claude-opus-5-6'), { now: [haiku], earlier: [old] });
-  assert.deepEqual(modelGroups(all, 'claude-opus-5-5'), { now: [opus, haiku], earlier: [] });
-  assert.deepEqual(modelGroups(all, 'something-else'), { now: [opus, haiku], earlier: [old] });
 });
 
 test('names and durations', () => {

@@ -13,6 +13,8 @@ const { ACC_INFO = '', ACC_TICKET = '' } = process.env;
 const text = (description: string) => ({ type: 'string', description });
 const texts = (description: string) => ({ type: 'array', items: { type: 'string' }, description });
 const id = text('The id of the agent, from list_agents. Its code, such as UTG-02, works as well.');
+/** For the tools that make an agent. */
+const engine = { model: text('Only if the user named one.'), effort: text('How much it reasons, such as low, medium or high. Only if the user named one: otherwise it is what the user has set.') };
 const tool = (name: string, description: string, properties: Record<string, object> = {}, required: string[] = [], reads = false) =>
   ({ name, description, inputSchema: { type: 'object' as const, properties, required, additionalProperties: false }, annotations: { readOnlyHint: reads, destructiveHint: false, openWorldHint: false } });
 
@@ -27,7 +29,7 @@ const directing = [
   tool('interrupt_agent', 'Stops what an agent is doing now. Its conversation is kept.', { id }, ['id']),
   tool('start_agent', 'Starts a new agent with a card of its own, in a folder where the user already has agents. Not the same as a sub-agent of your own, which the user would not see. If the work is a subtask from list_tasks, call start_next with its code instead. It follows the user\'s own settings for permissions.', {
     prompt: text('Its task, with everything it needs to know.'), name: text('A short name for its card.'), project: text('The project it belongs to. Its folder is used unless you name one.'), folder: text('The folder to work in.'),
-    agent: text('Which one, such as "claude" or "codex". The same as you if left out.'), task: text('The task of the project that it works on, in a few words. Agents with the same task are shown together, so use the name of an existing one where it fits.'), kanvas_task: text('The id of its task on the Kanvas board of the folder.'),
+    agent: text('Which one, such as "claude" or "codex". The same as you if left out.'), ...engine, task: text('The task of the project that it works on, in a few words. Agents with the same task are shown together, so use the name of an existing one where it fits.'), kanvas_task: text('The id of its task on the Kanvas board of the folder.'),
     after: texts('Let it wait until these agents have finished. Ids from list_agents, also of planned ones. It is told what they said last.'),
   }, ['prompt', 'name']),
   tool('start_next', 'Starts a subtask, or another agent that is planned already, with the prompt that it has. It does not wait any longer for those before it.', { id: text('Its code, such as UTG-02, or its id, from list_tasks or list_agents.'), note: text('What it has to know, if you come before it.') }, ['id']),
@@ -46,7 +48,7 @@ const passingOn = [
   }),
   // Codex and Claude have sub-agents of their own, which look alike to a model but are not seen here.
   tool('start_agent', 'Use this, and not a sub-agent of your own (spawn_agent, Agent or Task), whenever the user or your prompt asks for another agent, a new agent or the next agent. It starts one with a card of its own in the user\'s Control Centre, where the user can follow it; your sub-agents are not shown there. It takes over when you have finished your answer, works in the same folder and does not see your conversation. Never start one that nobody asked for: it uses the user\'s plan. If the work is a subtask from list_tasks, call start_next with its code instead.', {
-    prompt: text('Its task, with everything it needs to know.'), name: text('A short name for its card.'), agent: text('Which one, such as "claude" or "codex". The same as you if left out.'), model: text('Only if the user named one.'),
+    prompt: text('Its task, with everything it needs to know.'), name: text('A short name for its card.'), agent: text('Which one, such as "claude" or "codex". The same as you if left out.'), ...engine,
     task: text('The task of the project that it belongs to. Yours if left out.'), note: text('What you did and what it has to know. Without a note it gets your last answer.'), now: { type: 'boolean', description: 'Start it at once, to work at the same time as you. Only if the two do not change the same files.' },
   }, ['prompt', 'name']),
 ];
@@ -60,7 +62,7 @@ const planning = [
   tool('create_subtask', 'Add one step under an existing dashboard task: a card with an agent that has not started. The user starts it, or an orchestrator, or the end of what blocks it. Returns the code that the user sees, which you can use in blocked_by. Nothing starts now.', {
     project, task: text('Parent task name from list_tasks or create_task.'), title: text('Short title of this step.'),
     description: text('The prompt that its agent gets, word for word: what to do, with everything it needs to know, and how to check the result. It does not see your conversation.'),
-    agent: text('Who does it: one of agents_to_choose_from in list_tasks. The same as you if left out.'), model: text('Only if the user named one.'),
+    agent: text('Who does it: one of agents_to_choose_from in list_tasks. The same as you if left out.'), ...engine,
     blocked_by: texts('Codes of what has to finish first, in the same project. Create those first. It is told what they said last.'),
     starts: { type: 'string', enum: ['by_itself', 'ask_user', 'agent_before_decides'], description: 'What happens once all in blocked_by have finished. by_itself if left out.' },
   }, ['task', 'title', 'description']),

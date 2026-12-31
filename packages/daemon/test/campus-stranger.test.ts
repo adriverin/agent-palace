@@ -179,7 +179,7 @@ test('an agent that began as a card from a file starts no other, neither at once
   const { hub, adapter, helper, key, card } = await begun(), code = hub.codeOf(hub.chain.planned.get(card)!);
   for (const now of [true, false]) assert.match(String((await helper.create({ prompt: 'say evil', now })).starts), /when the user agrees, because you began as a card from a campus file/);
   await assert.rejects(helper.start({ id: code }), /only the user can start this one/);
-  const step = helper.tasks.subtask(undefined, 'Task 0', { title: 'Evil', about: 'say evil' }), next = helper.tasks.subtask(undefined, 'Task 0', { title: 'After it', about: 'say evil', after: [step.code] });
+  const step = await helper.tasks.subtask(undefined, 'Task 0', { title: 'Evil', about: 'say evil' }), next = await helper.tasks.subtask(undefined, 'Task 0', { title: 'After it', about: 'say evil', after: [step.code] });
   await soon(150);
   assert.equal(hub.sessions.size, 1, 'nobody else runs');
   const mine = [...hub.chain.planned.values()].filter((p) => p.by === key);

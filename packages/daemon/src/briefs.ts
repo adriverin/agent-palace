@@ -1,7 +1,7 @@
 // Summaries: what each agent is after and how far it is, and how a project
 // stands. A small model writes them from the conversations: for the cards as agents
 // go on (cards.ts), for a project on request or after agents finish their turns.
-import { NotPossible, readSigned, withoutTold, type HistoryItem, type Session } from '@acc/core';
+import { NotPossible, readSigned, withoutTold, type HistoryItem, type Session, type Starting } from '@acc/core';
 import type { Past } from './past.ts';
 
 export const stages = ['planning', 'building', 'checking', 'blocked', 'finished'] as const;
@@ -57,10 +57,12 @@ export interface Settings {
   handOver: boolean;
   /** Allow dashboard planning independently of starting other agents. */
   planTasks: boolean;
+  /** The model and the effort of new agents, by adapter. See `startsWith`. */
+  starting: Record<string, Starting>;
 }
 /** What `cardMinutes` can be. The page offers the same. */
 export const cardIntervals = [0, 5, 15, 30, 60];
-export const defaults: Settings = { cardSummaries: true, cardMinutes: 15, autoSummaries: false, summariesBy: '', summaryModels: {}, network: false, handOver: true, planTasks: true };
+export const defaults: Settings = { cardSummaries: true, cardMinutes: 15, autoSummaries: false, summariesBy: '', summaryModels: {}, network: false, handOver: true, planTasks: true, starting: {} };
 
 const text = { type: 'string' }, list = { type: 'array', items: text };
 const part = { headline: { type: 'string' }, status: { type: 'string' }, watch: { type: 'array', items: { type: 'string' } }, next: { type: 'array', items: { type: 'string' } } };

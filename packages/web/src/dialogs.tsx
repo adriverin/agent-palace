@@ -8,7 +8,7 @@ import { connection, here, type Adapter } from './connection.ts';
 import { LongText } from './field.tsx';
 import { Avatar, Hub, icons, Kind } from './icons.tsx';
 import { least, Meter, shortly } from './limits.tsx';
-import { EffortField, ModelField, ModelOptions, useModels } from './models.tsx';
+import { EffortField, ModelField, ModelOptions, StartsWith, useModels } from './models.tsx';
 import { agentName, duration, projectFolders, visible } from './model.ts';
 
 export function Dialog({ title, heading = title, onClose, children }: { title: string; /** In place of the title in words. */ heading?: ReactNode; onClose: () => void; children: ReactNode }) {
@@ -242,7 +242,8 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
   /** Shown at once, and taken back if it could not be saved. */
   const [wanted, setWanted] = useState<Partial<Settings>>({});
   const now = { ...settings, ...wanted };
-  const set = (change: Partial<Settings>) => { setWanted(change); void run(() => connection.call('settings', change)).then(() => setWanted({})); };
+  const set = (change: Partial<Settings>, send = change) => { setWanted(change); void run(() => connection.call('settings', send)).then(() => setWanted({})); };
+  const startable = adapters.filter((a) => a.canModel && (a.health.ok || now.starting?.[a.id]));
   const writers = adapters.filter((a) => a.summaries), chosen = writers.find((a) => a.id === now.summariesBy);
   /** One of each provider that can come to write one, because its accounts have the same models. */
   const kinds = (chosen ? [chosen] : writers).filter((a, n, all) => all.findIndex((x) => x.provider === a.provider) === n);
@@ -256,6 +257,9 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
     <Dialog title="Settings" onClose={onClose}>
       <div className="settings">
         {canNotify() && <Switch label="Notify me" note="While this page is in the background." on={notice} onChange={(on) => void toggle(on)} />}
+        {/* Missing if the app behind this page is older. */}
+        {now.starting && startable.length > 0 && <div className="starts"><h3>New agents start with</h3><p className="why">Unless you choose something else, also when another agent starts them.</p></div>}
+        {now.starting && startable.map((a) => <StartsWith key={a.id} agent={a.id} value={now.starting[a.id] ?? {}} busy={busy} onChange={(to) => set({ starting: { ...now.starting, [a.id]: to } }, { starting: { [a.id]: to } })} />)}
         <Switch label="Card summaries" note="Each one uses a little of your plan." info="One sentence on what you asked and one on what came of it. A small model writes them each time an agent stops." on={now.cardSummaries} busy={busy} onChange={(cardSummaries) => set({ cardSummaries })} />
         {now.cardSummaries && now.cardMinutes !== undefined && (
           <label className="switch"><span>While an agent works<small>Only if something has happened.</small></span>

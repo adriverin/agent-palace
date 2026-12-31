@@ -220,7 +220,7 @@ export class Control {
     return { interrupted: true, agent: s.name };
   }
 
-  async start(o: { prompt: string; folder?: string; project?: string; agent?: string; name?: string; task?: string; kanvasTask?: string; after?: string[] }) {
+  async start(o: { prompt: string; folder?: string; project?: string; agent?: string; model?: string; effort?: string; name?: string; task?: string; kanvasTask?: string; after?: string[] }) {
     if (!o.prompt.trim()) throw new NotPossible('An agent needs a prompt to start with.');
     const own = this.hub.sessions.get(this.self)!, project = this.scope || o.project;
     const known = [...this.hub.sessions.values()].filter((s) => this.mine(s) && s.cwd), of = known.filter((s) => s.project === project).sort((a, b) => b.lastEventAt - a.lastEventAt);
@@ -231,16 +231,18 @@ export class Control {
     if (!folder) throw new NotPossible(o.folder ? `Not a folder: ${o.folder}` : 'Say in which folder.');
     // Only where the user already lets agents work.
     if (![...known.map((s) => s.cwd), ...added, own.cwd].some((f) => within(real(folder), real(f)))) throw new NotPossible('You can only start agents in folders where the user already has some, or in your own. Ask the user to start one there.');
+    const as = { ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}) };
+    await this.hub.checkEffort(o.agent ?? own.adapterId, as);
     const name = o.name?.trim() || readSigned(o.prompt).text.trim().split('\n')[0]!.slice(0, 60);
     if (o.after?.length) {
       if (written(this.hub, this.self) >= maxWritten) throw new NotPossible(`You have planned ${maxWritten} agents already. Let some of them start first.`);
       const after = o.after.map((id) => this.plan(id)?.key ?? this.find(id).key);
-      const key = this.hub.chain.plan({ adapter: o.agent ?? own.adapterId, cwd: folder, prompt: o.prompt, name, after, now: true, ...(o.task ? { task: o.task } : {}), ...(project ? { project } : {}) }, this.self);
+      const key = this.hub.chain.plan({ adapter: o.agent ?? own.adapterId, cwd: folder, prompt: o.prompt, name, after, now: true, ...as, ...(o.task ? { task: o.task } : {}), ...(project ? { project } : {}) }, this.self);
       return { planned: true, id: shortId(key), code: this.hub.codeOf(this.hub.chain.planned.get(key)!), starts: whenStarts(this.hub, this.hub.chain.planned.get(key)!) };
     }
     this.room();
     const key = await this.hub.launch(o.agent ?? own.adapterId, {
-      cwd: folder, prompt: sign(this.name(), o.prompt.trim()), name, startedBy: this.self,
+      cwd: folder, prompt: sign(this.name(), o.prompt.trim()), name, startedBy: this.self, ...as,
       ...(o.task ? { task: o.task } : {}), ...(project ? { project } : {}), ...(o.kanvasTask ? { boardTask: o.kanvasTask } : {}),
     });
     this.expect(key);
