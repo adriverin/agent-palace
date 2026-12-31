@@ -15,6 +15,8 @@ export interface Adapter {
   canAutomatic: boolean;
   /** Can change the model of a conversation. Missing if the app behind this page is older. */
   canModel?: boolean;
+  /** From when on another effort holds for an agent at work, if it can be changed without a prompt. Missing if the app behind this page cannot do that yet. */
+  effortFrom?: 'step' | 'turn' | 'agent';
   /** Takes over whole conversations of its kind. Missing if the app behind this page cannot change agents yet. */
   adopts?: boolean;
   /** The model it writes summaries with, if it can. */
@@ -97,7 +99,7 @@ export class Connection {
   onBecame: (from: string, to: string) => void = () => {};
   /** Which session a planned agent became, by its old key. */
   readonly became = new Map<string, string>();
-  private state: State = { link: 'connecting', adapters: [], sessions: new Map(), inbox: new Map(), layout: new Map(), links: [], planned: new Map(), boards: new Map(), boardTasks: new Map(), briefs: new Map(), cardProblem: '', settings: { cardSummaries: false, autoSummaries: false, summariesBy: '', summaryModels: {}, network: false, handOver: true, planTasks: true }, tasks: [], projects: [], devices: [], door: {} };
+  private state: State = { link: 'connecting', adapters: [], sessions: new Map(), inbox: new Map(), layout: new Map(), links: [], planned: new Map(), boards: new Map(), boardTasks: new Map(), briefs: new Map(), cardProblem: '', settings: { cardSummaries: false, cardMinutes: 15, autoSummaries: false, summariesBy: '', summaryModels: {}, network: false, handOver: true, planTasks: true }, tasks: [], projects: [], devices: [], door: {} };
   private listeners = new Set<() => void>();
   /** Several changes are being made that are one step. */
   private held = false;

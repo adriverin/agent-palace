@@ -10,7 +10,8 @@ import { clearable, ClearContext } from './clear.tsx';
 import { connection } from './connection.ts';
 import { Conversation } from './conversation.tsx';
 import { Details } from './details.tsx';
-import { EnginePicker, type Engine } from './engine.tsx';
+import { EnginePicker, effortStart, type Engine } from './engine.tsx';
+import { effortName } from './models.tsx';
 import { draftOf, setDraft } from './drafts.ts';
 import { Avatar, icons } from './icons.tsx';
 import { agentName, compose, goOn, handing, progress, successors, type Item } from './model.ts';
@@ -76,6 +77,9 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
   const choice = () => ({ ...(engine.model ? { model: engine.model } : {}), ...(engine.effort ? { effort: engine.effort } : {}) });
   const [text, setText] = useState(() => draftOf(s.key));
   const form = useRef<HTMLFormElement>(null), files = useFiles(s.key, form, '.panel');
+  /** Its effort was changed while it works, and that is not over. */
+  const [altered, setAltered] = useState(false), working = s.execution === 'working';
+  useEffect(() => { if (!working) setAltered(false); }, [working]);
   const [asking, setAsking] = useState(false), [clearing, setClearing] = useState(false);
   const { run, busy, error } = useAction();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -104,6 +108,11 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
     setWanted(null);
     onSent();
   };
+  const setEffort = async (effort: string) => {
+    setWanted({ ...engine, effort }); // until the agent says so itself
+    setAltered(await run(() => connection.call('set_effort', { key: s.key, effort })) && working);
+    setWanted(null);
+  };
   const copy = async () => {
     setAsking(false);
     await run(async () => { const { key } = await launchCopy(s, text, { ...(s.effort && !engine.model ? { effort: s.effort } : {}), ...choice(), ...files.given() }); files.sent(); open(key); });
@@ -116,7 +125,7 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
     setWanted(null);
     onSent();
   };
-  const note = hand ? hand.note : c.mode === 'confirm' ? '' : c.mode === 'copy' ? `${c.note} A copy gets this instead.` : c.note || (spent ? `The plan of ${agentName(s.adapterId)} is used up${spent.until ? ` until ${clock(spent.until, now)}` : ''}.${others.some((o) => !o.spent) ? ' Another agent can go on.' : ''}` : '');
+  const note = hand ? hand.note : c.mode === 'confirm' ? '' : c.mode === 'copy' ? `${c.note} A copy gets this instead${engine.model || engine.effort ? ', with what you chose. This one stays as it is' : ''}.` : altered && s.effort ? `${effortName(s.effort)} effort ${effortStart[adapters.find((a) => a.id === s.adapterId)?.effortFrom ?? 'agent']}.` : c.note || (spent ? `The plan of ${agentName(s.adapterId)} is used up${spent.until ? ` until ${clock(spent.until, now)}` : ''}.${others.some((o) => !o.spent) ? ' Another agent can go on.' : ''}` : '');
   const go = () => void (next ? pass() : c.mode === 'copy' && !clears(text) ? (text.trim() || files.paths.length) && !off && copy() : send());
   return (
     <form className="composer" ref={form} {...meant} {...files.props} onSubmit={(e) => { e.preventDefault(); go(); }}>
@@ -139,7 +148,7 @@ function Composer({ item, online, onSent, ref }: { item: Item; online: boolean; 
               note={note && <div className="writer-note"><p>{note}</p></div>}
               choices={<>
                 {/* An agent of another kind begins with its usual model. */}
-                <EnginePicker near session={s} agents={[s.adapterId, ...others.map((o) => o.id)]} value={engine} fixed={c.mode === 'off' || c.mode === 'wait'} disabled={busy} onChoose={(e) => setWanted(e.agent === engine.agent ? e : { agent: e.agent, model: '', effort: '' })} />
+                <EnginePicker near session={s} agents={[s.adapterId, ...others.map((o) => o.id)]} value={engine} fixed={c.mode === 'off' || c.mode === 'wait'} copy={c.mode === 'copy'} disabled={busy || !online} {...(item.can.send.ok ? { onEffort: (e) => void setEffort(e) } : {})} onChoose={(e) => setWanted(e.agent === engine.agent ? e : { agent: e.agent, model: '', effort: '' })} />
                 <span className="spring" />
                 {clearable(s) && <IconButton label="Clear context" title="Clear context: the agent forgets the conversation" disabled={busy || !online} onClick={() => setClearing(true)}>{icons.erase}</IconButton>}
               </>} />

@@ -336,7 +336,7 @@ Each phase ends with something usable, and the next starts only when its checks 
 ### Short summaries on the cards
 
 - **The clock is in one place** (`daemon/src/cards.ts`). It looks whenever a session changes and answers one question: when does this card need a new text? A summary keeps what it was written from (the start of the prompt and of the answer, and whether the agent was at work), so an unchanged card never costs anything, also after a restart.
-- **The intervals grow while an agent works**: the next summary comes after as long as the agent has been at it, between 45 seconds and 5 minutes. A job of an hour needs about 15 of them, however many steps it takes.
+- **While an agent works, the user sets the interval** (`cardMinutes`, 15 at first, 0 for none). It counts from when the agent began or from its last summary, not from the last prompt, so that somebody who writes often still gets one. A job of an hour needs about 4 of them, however many steps it takes. At first the intervals grew from 45 seconds to 5 minutes, and most summaries were written for agents still at work.
 - **A summary is an estimate and is shown as one.** It never replaces a request, a question, an error or the state. As soon as the prompt or the final answer is another one, the card shows the text itself until the new summary is there.
 - **Privacy decides who writes**: the provider that has the conversation already, unless the user names one. If it fails, there is a pause of ten minutes for that provider and no switch to another.
 - **The canvas made room**: cards were 224 instead of 192 high, and the upgrade moved every saved place apart by as much. They are now 336 wide and 176 high, and the tenth migration scales the saved places in the same way.

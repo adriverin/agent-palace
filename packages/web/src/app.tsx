@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { rememberPlace, usePlace } from './address.ts';
 import { ActsContext, Clock, IconButton, useMedia, useStore, type Acts, type Where } from './bits.tsx';
 import type { CampusProps, Turn } from './campus.tsx';
+import { useKeyboard } from './keyboard.ts';
 import { command, connection, here } from './connection.ts';
 import { LeadSheet, PastConversations, SettingsSheet, TaskSheet, wantsNotice } from './dialogs.tsx';
 import { Dock } from './dock.tsx';
@@ -148,7 +149,7 @@ export function App() {
       const s = connection.getState().sessions.get(now.current.agent ?? '')?.session, last = localStorage.getItem('acc-project');
       const name = now.current.project ?? (s && s.directs === null ? projectOf(s) : last);
       if (where && connection.getState().older) delete where.after;
-      setSheet({ kind: 'launch', ...(where ? { where } : name !== null ? { where: { project: storedProject(name) } } : {}) });
+      setSheet({ kind: 'launch', ...(where ? { where } : name !== null ? { where: { project: storedProject(name), ...(now.current.project === null ? { proposed: true as const } : {}) } } : {}) });
     },
     then: (ends) => setSheet({ kind: 'then', ...ends }),
     lead: (o) => setSheet({ kind: 'lead', ...(now.current.project ? { directs: storedProject(now.current.project) } : {}), ...o }),
@@ -193,15 +194,7 @@ export function App() {
       setTab('conversation');
     };
   }, [move]);
-  // The keyboard of a phone covers the page instead of making it smaller.
-  useEffect(() => {
-    const v = window.visualViewport;
-    if (!small || !v) return;
-    const fit = () => { app.current?.style.setProperty('--screen', `${v.height}px`); if (v.offsetTop) scrollTo(0, 0); };
-    fit();
-    v.addEventListener('resize', fit);
-    return () => { v.removeEventListener('resize', fit); app.current?.style.removeProperty('--screen'); };
-  }, [small, state.link === 'locked']);
+  useKeyboard(small);
 
   if (state.link === 'locked') return <Door />;
   const item = selected ? state.sessions.get(selected) : undefined, card = selected && !item ? state.planned.get(selected) : undefined, opened = !!(item || card), away = state.link !== 'online', done = () => setSheet(null);
@@ -258,7 +251,7 @@ export function App() {
             {!(single && opened) && (
               <div className="middle">
                 {campus ? <Campus bar={bar} covered={side} project={project} selected={selected} turn={turned} onTravel={travel} /> : <Stage kept={cards} project={project} view={view} {...(small ? {} : { onView: choose, bar })} covered={side} selected={selected} />}
-                {state.sessions.size + state.projects.length > 0 && <Dock to={receivers.length ? receivers : usual} onTo={choice} focus={focus} scope={scope} talk={talk} onTalk={setTalk} onEmpty={release} aside={selected} />}
+                {state.sessions.size + state.projects.length > 0 && <Dock to={receivers.length ? receivers : usual} onTo={choice} focus={focus} scope={scope} talk={talk} onTalk={setTalk} onEmpty={release} aside={selected} small={small} />}
               </div>
             )}
             {item && <Panel key={item.session.key} item={item} tab={tab} onTab={setTab} onClose={() => open(null)}>{!small && (!single || side) && width.handle}</Panel>}

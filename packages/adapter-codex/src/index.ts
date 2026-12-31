@@ -66,6 +66,7 @@ const yes: Can = { ok: true };
 export class CodexAdapter implements ProviderAdapter {
   readonly id = 'codex';
   readonly provider = 'codex';
+  readonly effortFrom = 'turn';
   oneOffModel = 'Codex';
   /** The smallest model that Codex offers, for `oneOff`. Without one it is the user's usual model. */
   private small: Promise<string | undefined> = Promise.resolve(undefined);

@@ -43,6 +43,8 @@ export const projectSubject = (project: string) => `project:${project}`;
 export interface Settings {
   /** Two short sentences on each card, in place of the start of the prompt and of the answer. Costs a little of the plan each time. */
   cardSummaries: boolean;
+  /** While an agent works, its card gets a new one after this many minutes. 0: only once it has stopped. */
+  cardMinutes: number;
   /** Also keep the summary of each project up to date. */
   autoSummaries: boolean;
   /** The adapter that writes them. Empty: that of the agent itself, and for a project with several kinds the first one that can. */
@@ -56,7 +58,9 @@ export interface Settings {
   /** Allow dashboard planning independently of starting other agents. */
   planTasks: boolean;
 }
-export const defaults: Settings = { cardSummaries: true, autoSummaries: false, summariesBy: '', summaryModels: {}, network: false, handOver: true, planTasks: true };
+/** What `cardMinutes` can be. The page offers the same. */
+export const cardIntervals = [0, 5, 15, 30, 60];
+export const defaults: Settings = { cardSummaries: true, cardMinutes: 15, autoSummaries: false, summariesBy: '', summaryModels: {}, network: false, handOver: true, planTasks: true };
 
 const text = { type: 'string' }, list = { type: 'array', items: text };
 const part = { headline: { type: 'string' }, status: { type: 'string' }, watch: { type: 'array', items: { type: 'string' } }, next: { type: 'array', items: { type: 'string' } } };

@@ -216,6 +216,8 @@ export function Summarise({ of, again, label, action }: { of: { key: string } | 
 /** Where a new agent belongs, and what it comes after. */
 export interface Where {
   project: string;
+  /** No project is in view, so this one is only a guess, and another can be chosen. */
+  proposed?: true;
   task?: string;
   after?: string[];
   /** Where its card goes, if it was put there. */

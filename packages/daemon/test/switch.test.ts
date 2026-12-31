@@ -203,6 +203,22 @@ test('effort: chosen with a prompt, kept with the conversation, and given again 
   await b.stop();
 });
 
+test('effort: changed at once while it works, without a prompt', async () => {
+  const w = await world()(), key = await w.hub.launch('claude', { cwd: dir, prompt: 'hang', effort: 'low' });
+  await w.hub.setEffort(key, 'high');
+  const s = w.s(key);
+  assert.deepEqual([w.one.calls, s.effort, s.execution, s.prompt], [['effort high'], 'high', 'working', 'hang'], 'nothing is sent and nothing stops');
+  await assert.rejects(w.hub.setEffort(key, ' '), { code: 'not_possible' });
+  await w.hub.release(key);
+  await assert.rejects(w.hub.setEffort(key, 'low'), { code: 'not_possible' });
+  assert.equal(w.s(key).effort, 'high');
+  Object.assign(w.codex, { setEffort: undefined });
+  const other = await w.hub.launch('codex', { cwd: dir, prompt: 'hang' });
+  await assert.rejects(w.hub.setEffort(other, 'low'), { code: 'not_possible', message: /its own settings/ });
+  assert.deepEqual(w.hub.snapshot().adapters.map((a) => a.effortFrom), ['agent', 'agent', undefined]);
+  await w.stop();
+});
+
 test('a cleared context: the same card with an empty conversation, and what was said can still be read', async () => {
   const boot = world(), w = await boot(), key = await w.hub.launch('claude', { cwd: dir, prompt: 'say one', name: 'Refunds', task: 'Ship it', project: 'Shop', model: 'small', effort: 'high', approvals: 'ask' });
   const other = await w.hub.launch('codex', { cwd: dir, prompt: 'say x' }), old = w.s(key).nativeId, code = w.hub.codeOf(w.s(key));

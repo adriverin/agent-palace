@@ -127,9 +127,7 @@ try {
 
   // --- in the message bar ---
   await check('the message bar takes them too, also without a word', async () => {
-    await page.getByRole('button', { name: /^Message/ }).first().click().catch(() => {});
-    await dock.getByRole('button', { name: /^To: / }).click();
-    await dock.getByRole('list', { name: 'website' }).getByRole('button', { name: /^Format the landing page/ }).click();
+    await page.getByRole('button', { name: 'Write to Format the landing page' }).click();
     const field = dock.getByLabel('Message', { exact: true });
     await paste(field, [image]);
     await until('it to arrive', async () => (await chips(dock).locator('progress').count()) === 0 && (await names(dock)).length === 1);

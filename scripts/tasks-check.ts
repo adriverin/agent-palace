@@ -42,12 +42,13 @@ try {
 
   // --- a new agent goes where one looks ---
   const newAgent = page.getByRole('button', { name: 'New agent', exact: true });
-  const proposed = async () => { const r = [await dialog.locator('.chips [aria-pressed=true]').textContent(), path.basename(await dialog.getByLabel('Folder', { exact: true }).inputValue()), await dialog.getByLabel('Task', { exact: false }).first().inputValue()]; await page.keyboard.press('Escape'); await gone(dialog); return r.join(); };
-  await check('new agent: it opens on the project in view, or on the last one', async () => {
-    const all: string[] = [];
-    for (const p of ['shop', 'website']) { await show(p); await newAgent.click(); all.push(await proposed()); }
+  const proposed = async () => { const r = [await dialog.locator('.chips [aria-pressed=true], .task-path').textContent(), path.basename(await dialog.getByLabel('Folder', { exact: true }).inputValue()), await dialog.getByLabel('Task', { exact: false }).first().inputValue()]; await page.keyboard.press('Escape'); await gone(dialog); return r.join(); };
+  await check('new agent: it belongs to the project in view, and only over all projects another can be chosen', async () => {
+    const all: string[] = [], choice = dialog.getByRole('group', { name: 'Project' });
+    for (const p of ['shop', 'website']) { await show(p); await newAgent.click(); await seen(dialog); if (await choice.count()) throw new Error(`a choice in ${p}`); all.push(await proposed()); }
     await show();
     await newAgent.click();
+    await seen(choice);
     all.push(await proposed());
     await agents.getByRole('button', { name: 'New agent in payments-api' }).click();
     all.push(await proposed());
@@ -256,6 +257,7 @@ try {
   await check('a folder that is new becomes a project of its own', async () => {
     const dir = path.join(folder, 'mobile-app');
     fs.mkdirSync(dir);
+    await show();
     await newAgent.click();
     await dialog.getByLabel('Folder', { exact: true }).fill(dir);
     await dialog.getByLabel('What should it do?').fill('say hello');
@@ -263,7 +265,7 @@ try {
     await panel.waitFor();
     await projects.getByRole('button', { name: 'mobile-app', exact: true }).waitFor();
     await page.waitForTimeout(200);
-    return (await current()) === 'mobile-app' && demo.hub.sessions.size > 0;
+    return [...demo.hub.sessions.values()].some((s) => s.project === 'mobile-app' && s.cwd === dir);
   });
 
   // --- the width of the right panel ---

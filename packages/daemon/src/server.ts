@@ -105,6 +105,7 @@ const methods = (hub: Hub): Record<string, Method> => ({
   continue_with: (p) => hub.continueWith(text(p, 'key'), text(p, 'adapter'), text(p, 'text'), optional(p, 'model').model, more(p)),
   respond: (p) => hub.respond(text(p, 'key'), text(p, 'requestId'), answer(p)),
   approvals: (p) => hub.setApprovals(text(p, 'key'), oneOf(p, 'to', ['ask', 'automatic'])),
+  set_effort: (p) => hub.setEffort(text(p, 'key'), text(p, 'effort')),
   interrupt: (p) => hub.interrupt(text(p, 'key')),
   clear: (p) => hub.clear(text(p, 'key'), p.confirmed === true),
   history: (p) => hub.history(text(p, 'key'), limit(p), 'marked'),
@@ -149,7 +150,7 @@ const methods = (hub: Hub): Record<string, Method> => ({
   summarise: (p) => hub.summarise(subject(p)),
   /** What happened in it: the results of its agents and the commits. With `task`, only the results of those on it. */
   project_history: (p) => hub.pastOf(text(p, 'project'), limit(p), optional(p, 'task').task),
-  settings: (p) => hub.set({ ...optional(p, 'summariesBy'), ...models(p), ...flag(p, 'cardSummaries'), ...flag(p, 'autoSummaries'), ...flag(p, 'handOver'), ...flag(p, 'planTasks') }),
+  settings: (p) => hub.set({ ...optional(p, 'summariesBy'), ...models(p), ...flag(p, 'cardSummaries'), ...(number(p, 'cardMinutes') === undefined ? {} : { cardMinutes: number(p, 'cardMinutes') }), ...flag(p, 'autoSummaries'), ...flag(p, 'handOver'), ...flag(p, 'planTasks') }),
   campus_edit: (p) => hub.campus.edit(readEdits(p.edits)),
   /** What a snapshot said about this agent, to read. */
   campus_record: (p) => hub.campus.record(text(p, 'key')),

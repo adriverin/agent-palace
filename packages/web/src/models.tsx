@@ -42,12 +42,12 @@ export function effortsOf(all: ModelChoice[] | null, model: string): { levels: s
   return { levels: m?.efforts ?? [], usual: m?.effort ?? '' };
 }
 
-/** The choice of effort in a row above a prompt. `now`: the level that goes on if none is chosen. Nothing is shown for a model without one. */
-export function EffortSelect({ of: { levels }, value, now = '', disabled, className, onChange }: { of: ReturnType<typeof effortsOf>; value: string; now?: string; disabled?: boolean; className?: string; onChange: (effort: string) => void }) {
+/** The choice of effort in a row above a prompt. `now`: the level that goes on if none is chosen. `hint`: when a change holds. Nothing is shown for a model without one. */
+export function EffortSelect({ of: { levels }, value, now = '', disabled, className, hint, onChange }: { of: ReturnType<typeof effortsOf>; value: string; now?: string; hint?: string; disabled?: boolean; className?: string; onChange: (effort: string) => void }) {
   if (!levels.length) return null;
   const stays = levels.includes(now) ? now : '';
   return (
-    <select aria-label="Effort" title="How much it reasons" className={className} value={levels.includes(value) && value !== stays ? value : ''} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+    <select aria-label="Effort" title={`How much it reasons${hint ? `. A change holds ${hint}` : ''}`} className={className} value={levels.includes(value) && value !== stays ? value : ''} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
       <option value="">{stays ? effortName(stays) : 'Default'} effort</option>
       {levels.filter((l) => l !== stays).map((l) => <option key={l} value={l}>{effortName(l)} effort</option>)}
     </select>

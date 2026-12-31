@@ -26,7 +26,9 @@ export function LongText({ field, value, up = false, whole = false, onKeyDown, .
     let width = 0;
     const watch = new ResizeObserver(([e]) => { if (width !== (width = e!.contentRect.width)) fit(); });
     watch.observe(field.current!);
-    return () => watch.disconnect();
+    // When the keyboard comes, there is room for less.
+    visualViewport?.addEventListener('resize', fit);
+    return () => { watch.disconnect(); visualViewport?.removeEventListener('resize', fit); };
   }, [large, dragged, whole]);
   const resize = (h: number) => { setLarge(false); setDragged(Math.round(Math.min(Math.max(h, least), seen() * 0.8))); };
   const height = () => field.current!.getBoundingClientRect().height;

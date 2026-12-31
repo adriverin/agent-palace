@@ -148,15 +148,13 @@ try {
 
   await check('the bar at the bottom offers them for one agent, with $ for skills, but not for several', async () => {
     const field = dock.getByLabel('Message', { exact: true });
-    await dock.getByRole('button', { name: /^To: / }).click();
-    await dock.getByRole('button', { name: 'Format the landing page' }).click();
+    await page.getByRole('button', { name: 'Write to Format the landing page' }).click();
     await field.fill('Describe it with $rel');
     await seen(option('$release-notes'));
     await shot('commands-2-bar');
     await field.press('Tab');
     if ((await field.inputValue()) !== 'Describe it with $release-notes ') throw new Error(await field.inputValue());
-    await dock.getByRole('button', { name: /^To: / }).click();
-    await dock.getByRole('button', { name: 'Everyone', exact: true }).click();
+    await page.getByRole('button', { name: 'Write to everyone in website' }).click();
     await field.fill('/');
     await page.waitForTimeout(150);
     if (await list.isVisible()) return false;

@@ -40,6 +40,21 @@ try {
     await until('the new level', () => session(keys.finished).effort === 'high');
     await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('.composer select[aria-label=Effort]')!.selectedOptions[0]!.textContent === 'High effort');
   });
+  await check('one at work changes its effort at once, without a message', async () => {
+    await prompt.fill('hang');
+    await prompt.press('Enter');
+    await until('work', () => session(keys.finished).execution === 'working');
+    await panel.getByLabel('Effort').selectOption('low');
+    await until('the new level', () => session(keys.finished).effort === 'low');
+    await seen(panel.getByText(/^Low effort /));
+    is([session(keys.finished).execution, session(keys.finished).prompt], ['working', 'hang']);
+    await shot('talk-14-effort-at-work');
+    await panel.getByLabel('Effort').selectOption('high');
+    await until('the level before', () => session(keys.finished).effort === 'high');
+    await panel.getByRole('button', { name: 'Interrupt' }).click();
+    await until('its end', () => session(keys.finished).execution !== 'working');
+    await gone(panel.getByText(/^High effort /));
+  });
   await check('an agent without such a setting shows no list', async () => {
     const all = demo.codex.offers;
     demo.codex.offers = all.map(({ efforts: _, effort: __, ...m }) => m);
@@ -127,6 +142,17 @@ try {
     await seen(page.getByRole('region', { name: /^About/ }).locator('.cut'));
     is(await message.inputValue(), '');
   });
+  await check('there, too, one at work changes its effort at once', async () => {
+    const chat = () => [...demo.hub.sessions.values()].find((s) => s.chat)!;
+    await message.fill('hang');
+    await message.press('Enter');
+    await until('work', () => chat().execution === 'working');
+    await dock.getByLabel('Effort').selectOption('low');
+    await until('the new level', () => chat().effort === 'low');
+    await seen(dock.getByText(/^New effort /));
+    is([chat().execution, await message.inputValue()], ['working', '']);
+    await demo.hub.interrupt(chat().key);
+  });
   await page.keyboard.press('Escape');
   await check('a new agent can be given an effort, and one that starts later', async () => {
     await page.getByRole('button', { name: 'New agent', exact: true }).first().click();
@@ -204,6 +230,7 @@ try {
     await shot('talk-5-phone', phone);
     if (effort.y > text.y || effort.x + effort.width > 390) throw new Error(JSON.stringify(effort));
     await phone.keyboard.press('Escape');
+    await phone.getByRole('button', { name: /^Write a message/ }).click();
     await phone.getByRole('form', { name: 'Message agents' }).getByLabel('Message', { exact: true }).click();
     await shot('talk-6-phone-dock', phone);
     await phone.context().close();

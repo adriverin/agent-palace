@@ -76,8 +76,7 @@ try {
     await page.keyboard.press('Meta+k');
     if (!(await message.evaluate((e) => e === document.activeElement))) return false;
     await page.keyboard.type('say From the bar');
-    await to.click(); // until someone is chosen, it would be about the projects as a whole
-    await dock.locator('.picker').getByRole('button', { name: 'Find the refund rounding bug' }).click();
+    await agents.getByRole('button', { name: 'Write to Find the refund rounding bug' }).click(); // until someone is chosen, it would be about the projects as a whole
     await shot('control-1-bar');
     await message.press('Enter');
     await seen(dock.getByText('Sent to Find the refund rounding bug'));
@@ -101,37 +100,37 @@ try {
     await seen(dock.getByText(/^Sent to .*/));
     return [planner, keys.working, keys.finished].every((k) => session(k).said === 'Got it') && session(keys.permission).requests.length === 1;
   });
-  await check('the message bar: several chosen by hand', async () => {
+  await check('the message bar: only conversations about projects and orchestrators can be chosen in it', async () => {
+    await dock.getByRole('button', { name: 'To: All projects' }).waitFor();
     await to.click();
-    await dock.locator('.picker').getByRole('button', { name: 'Test the checkout' }).click();
-    await to.click();
-    await dock.getByRole('checkbox', { name: 'Also Compress images' }).check();
+    const offered = await dock.locator('.picker').getByRole('button').allInnerTexts();
     await page.keyboard.press('Escape');
-    await message.fill('say Both of you');
-    await send.click();
-    await seen(dock.getByText('Sent to'));
-    return session(planner).said === 'Both of you' && session(keys.failed).said === 'Both of you' && session(keys.finished).said === 'Got it';
+    if (offered.length !== 2 || !offered[0]!.startsWith('All projects') || !offered[1]!.startsWith('New orchestrator')) throw new Error(offered.join());
   });
   await check('the message bar: what does not arrive stays, for those who did not get it', async () => {
     const real = demo.codex.send.bind(demo.codex);
     demo.codex.send = async () => { throw new Error('The server is busy.'); };
     await dock.getByRole('button', { name: 'To: All projects' }).waitFor(); // several are never kept for the next message
-    await to.click();
-    for (const n of ['Test the checkout', 'Compress images']) await dock.getByRole('checkbox', { name: `Also ${n}` }).check();
-    await page.keyboard.press('Escape');
+    await project('shop').getByRole('button', { name: 'Write to everyone in shop' }).click();
     await message.fill('say Again');
     await send.click();
     await seen(dock.getByText('Test the checkout: The server is busy.'));
     demo.codex.send = real;
     if ((await message.inputValue()) !== 'say Again' || !(await to.getAttribute('aria-label'))!.endsWith('Test the checkout')) return false;
+    // The others have it already.
+    const again = demo.claude.send.bind(demo.claude);
+    let twice = 0;
+    demo.claude.send = async (...a) => { twice++; return again(...a); };
     await send.click();
     await seen(dock.getByText('Sent to Test the checkout'));
-    return demo.second.calls.filter((c) => c.includes('say Again')).length <= 1 && session(planner).said === 'Again' && session(keys.failed).said === 'Again';
+    demo.claude.send = again;
+    return !twice && session(planner).said === 'Again' && session(keys.finished).said === 'Again';
   });
   await check('the message bar: what needs a decision is opened, and the text goes along', async () => {
-    await to.click();
-    await dock.locator('.picker').getByRole('button', { name: 'Write the migration' }).click();
+    // It was chosen while it could still get a message.
     await message.fill('say later');
+    await page.evaluate((key) => localStorage.setItem('acc-to', JSON.stringify([key])), [...demo.hub.sessions.values()].find((s) => s.name === 'Write the migration')!.key);
+    await page.reload();
     await dock.getByRole('button', { name: 'Open', exact: true }).click();
     await seen(panel.getByRole('button', { name: 'Resume and send' }));
     const moved = (await panel.getByLabel('Prompt').inputValue()) === 'say later' && (await message.inputValue()) === '';
@@ -215,7 +214,8 @@ try {
     await seen(c.getByText('The nightly export writes', { exact: false }));
     if (await c.locator('.short').count()) throw new Error('a summary that nobody asked for');
     await shot('control-11-texts');
-    const set = async (on: boolean) => { await more('Settings'); await summaries.setChecked(on); await page.waitForTimeout(100); await shot('control-12-settings'); await page.keyboard.press('Escape'); };
+    const often = page.getByRole('dialog').getByRole('combobox', { name: 'Card summaries while an agent works' });
+    const set = async (on: boolean) => { await more('Settings'); await summaries.setChecked(on); if (on) { await often.selectOption('Every 30 minutes'); await page.waitForTimeout(100); if (demo.hub.settings.cardMinutes !== 30 || (await often.inputValue()) !== '30') throw new Error('the interval was not kept'); } else await often.waitFor({ state: 'hidden' }); await page.waitForTimeout(100); await shot('control-12-settings'); await page.keyboard.press('Escape'); };
     await set(true);
     await seen(c.getByText('Finish Move the export', { exact: true }));
     await seen(c.getByText('Move the export is under way.'));
@@ -223,6 +223,8 @@ try {
     await shot('control-13-short');
     // At work, it also says how far it is and what it does at the moment.
     await demo.hub.send(key, 'hang');
+    await seen(c.locator('.goal').getByText('hang', { exact: true })); // the prompt itself, until the next summary
+    await demo.hub.summarise({ key });
     await seen(c.locator('.steps').getByText('Building npm test'));
     await seen(c.getByText('Finish Move the export', { exact: true }));
     await shot('control-14-working');
@@ -323,15 +325,17 @@ try {
     await seen(entry('Release the shop').getByRole('button', { name: 'Allow once' })); // still for the user alone
     await shot('control-6-orchestrator');
   });
-  await check('a message to it is one step away, and "everyone" does not include it', async () => {
+  await check('a message to it is one step away, and it is one of those that the bar offers', async () => {
     await project('Orchestrator').getByRole('button', { name: 'Write', exact: true }).click();
     await message.fill('say Working on it');
     await message.press('Enter');
     await seen(project('Orchestrator').getByText('Working on it'));
     await to.click();
-    await dock.locator('.picker').getByRole('button', { name: 'Everyone', exact: true }).click();
-    const reach = /Reaches (\d+) of (\d+)/.exec((await dock.locator('.writer-note').textContent())!)!;
-    return Number(reach[2]) === [...demo.hub.sessions.values()].filter((s) => s.directs === null).length;
+    const offered = dock.locator('.picker').getByRole('list', { name: 'Orchestrators' }).getByRole('button');
+    await seen(offered);
+    const right = (await offered.count()) === 1 && (await offered.innerText()).includes('Directs all projects');
+    await page.keyboard.press('Escape');
+    return right;
   });
   await check('on the canvas, a line leads from it to those it directed', async () => {
     await show('shop');

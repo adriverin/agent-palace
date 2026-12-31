@@ -30,12 +30,12 @@ export const span = (minutes: number): string => {
   return n === 1 ? unit[0]!.toUpperCase() + unit.slice(1) : `${n} ${unit}s`;
 };
 
-/** How the providers say it: "You've hit your 5-hour limit · resets 2:30am (Europe/Zurich)", "Usage limit reached. It resets at 18:00." A model that wrote too many tokens has reached a limit as well, but not that of the plan. */
+/** How the providers say it: "You've hit your 5-hour limit · resets 2:30am (Europe/Zurich)", "You’ve hit your usage limit. … try again at 3:27 PM.", or "… at Dec 31st, 2026 3:27 PM." A model that wrote too many tokens has reached a limit as well, but not that of the plan. */
 const says = /\b(?:usage|session|weekly|monthly|daily|spending|opus|sonnet|fable|\d+[- ]hours?) (?:limit|quota)\b|\bhit your (?:\S+ ){0,3}limit\b|\bout of (?:extra )?(?:usage|credits)\b|\bquota\b.*\b(?:exceeded|exhausted|used up)\b/i;
 const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 /** The time that such a text names, as the next one after it was written. In the time of this device, which is what providers use. */
 function named(text: string, after: number): number | null {
-  const [, month, day, hour, minute = '0', half] = /\bresets?(?: at| on)? (?:([a-z]{3})[a-z]* (\d{1,2})(?:,? at|,)? )?(\d{1,2})(?::(\d\d))?\s?(am|pm)?\b/i.exec(text) ?? [];
+  const [, month, day, hour, minute = '0', half] = /\b(?:resets?|try again)(?: at| on)? (?:([a-z]{3})[a-z]* (\d{1,2})(?:st|nd|rd|th)?(?:, \d{4})?(?:,? at|,)? )?(\d{1,2})(?::(\d\d))?\s?(am|pm)?\b/i.exec(text) ?? [];
   if (!hour || (!half && !/:\d\d/.test(text))) return null;
   const at = new Date(after), h = half ? (Number(hour) % 12) + (half.toLowerCase() === 'pm' ? 12 : 0) : Number(hour), m = month ? months.indexOf(month.toLowerCase()) : -1;
   if (m >= 0) at.setMonth(m, Number(day));
@@ -43,6 +43,8 @@ function named(text: string, after: number): number | null {
   if (at.getTime() <= after) m >= 0 ? at.setFullYear(at.getFullYear() + 1) : at.setDate(at.getDate() + 1);
   return at.getTime();
 }
+/** In percent. With less, a plan may still be the one that has just been used up. */
+const plenty = 10;
 /**
  * Whether an agent stopped because its plan was used up, and until when that is so: null if nobody says. That
  * time can be over. What the plan says now counts for more than what it said then, because others use it as well.
@@ -52,5 +54,9 @@ export function planStop(turn: { endedAt: number; error?: string } | null, u: Us
   const over = usedUp(u, now);
   if (over?.until) return over;
   const said = named(turn.error, turn.endedAt), known = u?.limits.filter((l) => l.used >= 100 && l.resetsAt && l.resetsAt > turn.endedAt).map((l) => l.resetsAt!) ?? [];
-  return { until: said ?? (known.length ? Math.max(...known) : null) };
+  if (said !== null || known.length) return { until: said ?? Math.max(...known) };
+  // Once the plan is full again, a new reading no longer has the time that has passed. That there is plenty left says the same.
+  // Just after the stop a reading can lag behind and show a little left, which says nothing.
+  const full = !!u?.limits.length && u.at > turn.endedAt && u.limits.every((l) => left(l, now) >= plenty);
+  return { until: full ? Math.min(u.at, now) : null };
 }

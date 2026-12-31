@@ -1,7 +1,7 @@
 // The two sentences on each card: what the agent was asked, and what it has done or
-// is doing. A small model writes them when a prompt comes in, when the agent stops
-// and, less and less often, while it works. Until then, and if the user turned this
-// off, a card shows the start of the texts themselves.
+// is doing. A small model writes them when the agent stops and, as often as the user
+// chose, while it works. Until then, and if the user turned this off, a card shows
+// the start of the texts themselves.
 import { NotPossible, type Session } from '@acc/core';
 import type { AgentBrief, Brief } from './briefs.ts';
 import type { Hub } from './hub.ts';
@@ -15,13 +15,12 @@ const atOnce = 2;
 export interface Rhythm {
   /** Events come in bursts. */
   delay: number;
-  /** While it works: the first time after this, then after as long as it has been at it, but at least every `most`. */
-  first: number;
-  most: number;
+  /** How long a minute of the setting `cardMinutes` is. Shorter in tests. */
+  minute: number;
   /** After a failure, such as a plan that is used up. */
   pause: number;
 }
-export const rhythm: Rhythm = { delay: 1500, first: 45_000, most: 5 * 60_000, pause: 10 * 60_000 };
+export const rhythm: Rhythm = { delay: 1500, minute: 60_000, pause: 10 * 60_000 };
 
 const isBusy = (s: Session) => s.connection === 'live' && s.execution !== 'idle' && s.execution !== 'unknown' && s.execution !== 'failed';
 
@@ -34,7 +33,8 @@ export class Cards {
   private writing = new Set<string>();
   /** What the last one was written from. */
   private last = new Map<string, NonNullable<AgentBrief['of']> & { activity: string; at: number }>();
-  private began = new Map<string, { prompt: string; at: number }>();
+  /** Since when it has been at work. A prompt in between does not start this again, or one who writes often would never get a summary. */
+  private began = new Map<string, number>();
   /** By the adapter that writes. */
   private paused = new Map<string, number>();
 
@@ -77,15 +77,14 @@ export class Cards {
     const not = this.paused.get(writer.id) ?? 0, brief = briefs.get(s.key) as Brief<AgentBrief> | undefined, last = this.last.get(s.key);
     // The user can have asked for one meanwhile.
     const of = last && last.at >= (brief?.madeAt ?? 0) ? last : brief?.body.of;
+    if (isBusy(s)) {
+      if (!this.began.has(s.key)) this.began.set(s.key, now);
+      if (!settings.cardMinutes || (last && last.prompt === s.prompt && last.activity === s.activity && last.said === s.said)) return null;
+      return Math.max(not, Math.max(this.began.get(s.key)!, last?.at ?? 0) + settings.cardMinutes * this.rhythm.minute);
+    }
+    this.began.delete(s.key);
     // A short prompt after others, such as "yes", means nothing by itself.
     const long = !!brief || s.prompt.length > fits.prompt;
-    if (isBusy(s)) {
-      if (this.began.get(s.key)?.prompt !== s.prompt) this.began.set(s.key, { prompt: s.prompt, at: now });
-      if (long && of?.prompt !== s.prompt) return not;
-      if (last && last.prompt === s.prompt && last.activity === s.activity && last.said === s.said) return null;
-      const { at } = this.began.get(s.key)!, latest = last?.prompt === s.prompt ? Math.max(at, last.at) : at;
-      return Math.max(not, latest + Math.min(this.rhythm.most, Math.max(this.rhythm.first, latest - at)));
-    }
     if (!long && s.said.length <= fits.said) return null;
     return of && of.prompt === s.prompt && of.said === s.said && !of.busy ? null : not;
   }

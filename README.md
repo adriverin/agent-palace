@@ -21,8 +21,8 @@ Both pictures are from the demo below, with scripted agents.
 ## Start
 
 ```sh
-git clone https://github.com/adriverin/agent_dashboard.git
-cd agent_dashboard
+git clone https://github.com/adriverin/agent-palace.git
+cd agent-palace
 npm install
 npm start
 ```
@@ -73,7 +73,7 @@ A Claude terminal can be read, but to answer its requests from the page you firs
 npm run doctor
 ```
 
-It says why an agent is missing or why the app does not start, and what to do. It works while the app is stopped, and changes nothing. Its output names folders and accounts of your computer, so look through it before you post it in public, for example in an [issue](https://github.com/adriverin/agent_dashboard/issues).
+It says why an agent is missing or why the app does not start, and what to do. It works while the app is stopped, and changes nothing. Its output names folders and accounts of your computer, so look through it before you post it in public, for example in an [issue](https://github.com/adriverin/agent-palace/issues).
 
 ## From a terminal
 

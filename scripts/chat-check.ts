@@ -149,10 +149,9 @@ try {
     if (chats().find((s) => s.directs === 'website')?.adapterId !== 'codex') throw new Error('it does not begin with the agent that was chosen last');
     return chats().some((s) => s.directs === 'website') && chats().filter((s) => s.directs === 'shop' && s.taskState !== 'done').length === 0;
   });
-  await check('chat: from the bar one still writes to an agent', async () => {
+  await check('chat: from its card one still writes to an agent', async () => {
     await show('shop');
-    await to.click();
-    await dock.locator('.picker').getByRole('button', { name: 'Find the refund rounding bug' }).click();
+    await agents.getByRole('button', { name: 'Write to Find the refund rounding bug' }).click();
     // An agent stays itself, so there are only its models.
     await dock.getByRole('button', { name: /^Answers: Claude/ }).click();
     if (await dock.locator('.engine-menu').getByRole('region', { name: 'Agent' }).count()) throw new Error('its agent could be changed here');
@@ -166,6 +165,7 @@ try {
   await check('chat: on a phone it fits', async () => {
     const p = await phone();
     await show('website', p);
+    await p.getByRole('button', { name: /^Write a message/ }).tap();
     await p.getByRole('button', { name: 'Show the conversation' }).tap();
     const box = p.getByRole('region', { name: 'About website' });
     await box.waitFor();

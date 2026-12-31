@@ -256,7 +256,16 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
     <Dialog title="Settings" onClose={onClose}>
       <div className="settings">
         {canNotify() && <Switch label="Notify me" note="While this page is in the background." on={notice} onChange={(on) => void toggle(on)} />}
-        <Switch label="Card summaries" note="Each one uses a little of your plan." info="One sentence on what you asked and one on what came of it. A model writes them when you send a prompt, when the agent stops and now and then in between." on={now.cardSummaries} busy={busy} onChange={(cardSummaries) => set({ cardSummaries })} />
+        <Switch label="Card summaries" note="Each one uses a little of your plan." info="One sentence on what you asked and one on what came of it. A small model writes them each time an agent stops." on={now.cardSummaries} busy={busy} onChange={(cardSummaries) => set({ cardSummaries })} />
+        {now.cardSummaries && now.cardMinutes !== undefined && (
+          <label className="switch"><span>While an agent works<small>Only if something has happened.</small></span>
+            <select aria-label="Card summaries while an agent works" value={now.cardMinutes} disabled={busy} onChange={(e) => set({ cardMinutes: Number(e.target.value) })}>
+              {[5, 15, 30].map((n) => <option key={n} value={n}>Every {n} minutes</option>)}
+              <option value={60}>Every hour</option>
+              <option value={0}>Not until it stops</option>
+            </select>
+          </label>
+        )}
         {now.cardSummaries && cardProblem && <p className="why careful">The last one failed: {cardProblem} Next try in ten minutes.</p>}
         <Switch label="Automatic project summaries" note="Each one uses a little of your plan." info="Projects and tasks are summarised again when agents finish, at most every 3 minutes." on={now.autoSummaries} busy={busy} onChange={(autoSummaries) => set({ autoSummaries })} />
         {now.planTasks !== undefined && <Switch label="Agents can plan tasks" note="They can read and add tasks, and agents that start later. Nothing starts by that." info="Agents plan in their own project, orchestrators in those that they direct." on={now.planTasks} busy={busy} onChange={(planTasks) => set({ planTasks })} />}

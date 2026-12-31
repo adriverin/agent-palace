@@ -140,6 +140,16 @@ try {
     hub.sessions.set(limited, { ...s, lastTurn: { ...s.lastTurn!, endedAt: past - 60_000, error: `Usage limit reached. It resets at ${String(new Date(past).getHours()).padStart(2, '0')}:${String(new Date(past).getMinutes()).padStart(2, '0')}.` } });
     hub.edit(limited, { name: 'Translate the subtitles' });
     await says('Translate the subtitles', 'Waits for you: the plan is full again');
+    // The numbers of the next window arrive, and no longer have the time that has passed. The notification keeps its button.
+    second.plan = { limits: [{ name: '5 hours', used: 0, resetsAt: Date.now() + 5 * 3_600_000 }] };
+    await hub.limits.refresh();
+    hub.sessions.set(limited, { ...hub.sessions.get(limited)!, lastTurn: { ...s.lastTurn!, endedAt: past - 60_000, error: 'Usage limit reached.' } });
+    hub.edit(limited, { name: 'Translate the subtitles' });
+    await ui.tab('Notifications');
+    const entry = page.getByRole('region', { name: 'Notifications' }).locator('.entry.attention').filter({ hasText: 'Translate the subtitles' });
+    await seen(entry.getByText('Waits for you: the plan is full again'));
+    await seen(entry.getByRole('button', { name: 'Go on', exact: true }));
+    await ui.tab('Projects');
     await card('Translate the subtitles').getByRole('button', { name: /go on$/ }).click();
     await says('Translate the subtitles', 'Finished');
   });

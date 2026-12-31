@@ -12,7 +12,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-cards-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (what: string, f: () => boolean) => { for (let i = 0; i < 400; i++) { if (f()) return; await pause(5); } throw new Error(`waited for: ${what}`); };
-const quick: Rhythm = { delay: 5, first: 60_000, most: 60_000, pause: 60_000 };
+const quick: Rhythm = { delay: 5, minute: 60_000, pause: 60_000 };
 /** Long enough for anything that should not happen to happen. */
 const quiet = () => pause(60);
 
@@ -23,6 +23,8 @@ async function boot(o: { file?: string; cards?: Partial<Rhythm>; adapters?: Fake
   return { hub, adapter: adapters[0]!, problems, asked: () => adapters.flatMap((a) => a.calls.filter((c) => c.startsWith('oneOff'))), brief: (key: string) => hub.briefs.get(key)?.body as AgentBrief | undefined };
 }
 const long = 'say The refund was off by a cent because every line was rounded by itself. It is rounded once now, at the end, and all of the tests pass.';
+/** It stays at work after this. */
+const working = `plan Look at how refunds are added up | ${'Correct it and test it '.repeat(4)}`;
 
 test('a card gets its summary once the agent has stopped, and only one, also after a restart', async () => {
   const file = path.join(dir, 'once.db'), one = await boot({ file }), key = await one.hub.launch('fake', { cwd: dir, prompt: long, name: 'Fixer' });
@@ -66,17 +68,36 @@ test('switched off, nothing is asked, and switching it on catches up', async () 
   await hub.stop();
 });
 
-test('while it works: once for the prompt, then only if something happened, and not often', async () => {
-  const { hub, adapter, asked } = await boot({ cards: { first: 150, most: 150 } });
-  const key = await hub.launch('fake', { cwd: dir, prompt: `plan Look at how refunds are added up | ${'Correct it and test it '.repeat(4)}` }), id = key.split('/')[1]!;
-  await until('the one for the prompt', () => asked().length === 1);
+test('while it works: nothing for the prompt, then as often as chosen, and only if something happened', async () => {
+  const { hub, adapter, asked } = await boot({ cards: { minute: 10 } }), step = (i: number) => adapter.emit(id, { kind: 'tool', toolId: `t${i}`, name: 'shell', summary: `Bash: step ${i}`, status: 'started' }); // 15 minutes are 150 ms
+  const key = await hub.launch('fake', { cwd: dir, prompt: working }), id = key.split('/')[1]!;
+  await quiet();
+  assert.equal(asked().length, 0, 'none for the prompt');
+  await until('the first', () => asked().length === 1);
   await pause(250);
   assert.equal(asked().length, 1, 'nothing has happened since');
-  for (let i = 0; i < 20; i++) adapter.emit(id, { kind: 'tool', toolId: `t${i}`, name: 'shell', summary: `Bash: step ${i}`, status: 'started' });
+  for (let i = 0; i < 20; i++) step(i);
   await until('the one for the steps', () => asked().length === 2);
-  for (let i = 20; i < 40; i++) adapter.emit(id, { kind: 'tool', toolId: `t${i}`, name: 'shell', summary: `Bash: step ${i}`, status: 'started' });
-  await pause(50);
+  for (let i = 20; i < 40; i++) step(i);
+  await quiet();
   assert.equal(asked().length, 2, 'the next has to wait');
+  await hub.stop();
+});
+
+test('while it works: only once it has stopped, if the user wants that, and another choice counts at once', async () => {
+  const { hub, adapter, asked } = await boot({ cards: { minute: 10 } });
+  hub.set({ cardMinutes: 0 });
+  const key = await hub.launch('fake', { cwd: dir, prompt: working }), id = key.split('/')[1]!;
+  await pause(250);
+  assert.equal(asked().length, 0);
+  hub.set({ cardMinutes: 5 });
+  await until('it is late already', () => asked().length === 1);
+  hub.set({ cardMinutes: 0 });
+  adapter.emit(id, { kind: 'tool', toolId: 't', name: 'shell', summary: 'Bash: a step', status: 'started' });
+  await pause(250);
+  assert.equal(asked().length, 1);
+  await hub.interrupt(key);
+  await until('it has stopped', () => asked().length === 2);
   await hub.stop();
 });
 

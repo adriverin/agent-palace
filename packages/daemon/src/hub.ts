@@ -8,7 +8,7 @@ import {
   type AdapterHealth, type AgentEvent, type Answer, type Before, type Capabilities, type Command, type Extras, type HistoryItem, type InboxItem, type LaunchOptions, type ModelChoice, type Picture, type ProviderAdapter, type Session, type TaskState, type Usage,
 } from '@acc/core';
 import { nodePath } from '@acc/core/node';
-import { isKnown, projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
+import { cardIntervals, isKnown, projectSubject, question, readAnswer, schemaFor, type AgentBrief, type Background, type Brief, type Material, type ProjectBrief, type Settings } from './briefs.ts';
 import type { CampusConfig, CampusExport, CampusExportOptions, CampusMap } from '@acc/campus/world';
 import { Campus } from './campus.ts';
 import { bringIn, check, exportCampus } from './campus-file.ts';
@@ -691,10 +691,12 @@ export class Hub {
   set(change: Partial<Settings>) {
     if (change.summariesBy && !this.adapter(change.summariesBy).oneOff) throw new NotPossible(`${change.summariesBy} cannot write summaries.`);
     if (change.summaryModels) for (const p of Object.keys(change.summaryModels)) if (![...this.adapters.values()].some((a) => a.oneOff && a.provider === p)) throw new NotPossible(`${p} cannot write summaries.`);
+    if (change.cardMinutes !== undefined && !cardIntervals.includes(change.cardMinutes)) throw new NotPossible(`Summaries while an agent works can come after ${cardIntervals.filter(Boolean).join(', ')} minutes, or not at all (0).`);
     this.settings = { ...this.settings, ...change };
     this.store.saveSettings(this.settings);
     this.tell({ type: 'settings', settings: this.settings });
     if (change.cardSummaries !== undefined || change.summariesBy !== undefined || change.summaryModels) this.cards.tryAgain();
+    else if (change.cardMinutes !== undefined) this.cards.lookAtAll();
     if (change.handOver !== undefined) for (const s of this.sessions.values()) this.publish(s);
   }
 
@@ -742,7 +744,7 @@ export class Hub {
   // --- commands ---------------------------------------------------------
 
   adapterList() {
-    return [...this.adapters.values()].map((a) => ({ id: a.id, provider: a.provider, canAsk: a.canAsk ?? true, canAutomatic: !!a.setApprovals, canModel: !!a.setModel, adopts: !!a.adopt, ...(a.oneOff ? { summaries: a.oneOffModel ?? a.id } : {}), ...(this.limits.usage.has(a.id) ? { usage: this.limits.usage.get(a.id)! } : {}), health: this.health.get(a.id) ?? { ok: false, note: 'Starting.' } }));
+    return [...this.adapters.values()].map((a) => ({ id: a.id, provider: a.provider, canAsk: a.canAsk ?? true, canAutomatic: !!a.setApprovals, canModel: !!a.setModel, ...(a.setEffort ? { effortFrom: a.effortFrom ?? 'agent' as const } : {}), adopts: !!a.adopt, ...(a.oneOff ? { summaries: a.oneOffModel ?? a.id } : {}), ...(this.limits.usage.has(a.id) ? { usage: this.limits.usage.get(a.id)! } : {}), health: this.health.get(a.id) ?? { ok: false, note: 'Starting.' } }));
   }
   snapshot() {
     return {
@@ -1122,6 +1124,15 @@ export class Hub {
     if (!a.setApprovals) throw new NotPossible(ownSettings);
     if (s.connection === 'live') return a.setApprovals(s.nativeId, to);
     this.keep({ ...s, approvals: to === 'ask' ? 'user' : 'automatic' }); // for when it is resumed
+  }
+  /** Another level of reasoning without a prompt, also while it works. One that is not attached gets it with its next prompt instead. */
+  async setEffort(key: string, effort: string) {
+    if (!effort.trim()) throw new NotPossible('Say which effort.');
+    const { s, a } = this.get(key), can = a.capabilities(s.nativeId).send;
+    this.settled(key);
+    this.settable(a, '', { effort });
+    if (!can.ok) throw new NotPossible(can.why);
+    await this.choose(a, s.nativeId, '', { effort });
   }
   /** What can be typed to an agent that is here, or to one that would start in a folder. */
   async commands(of: { key: string } | { adapter: string; cwd: string }): Promise<Command[]> {

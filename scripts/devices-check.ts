@@ -2,7 +2,7 @@
 // phone on the network. The phone is Chrome with the size, touch and user agent of an
 // iPhone. The network is this Mac only. `--shots <folder>` keeps screenshots.
 import path from 'node:path';
-import type { Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
 import { askOnMac } from '../packages/daemon/src/ask.ts';
 import { openDemo } from './chrome.ts';
 
@@ -182,7 +182,7 @@ try {
     await p.waitForTimeout(350);
     await fits();
     await shot(p, 'devices-9-launch');
-    if ((await dialog.locator('.chips [aria-pressed=true]').textContent()) !== 'payments-api') return false;
+    if ((await dialog.locator('.task-path').textContent()) !== 'payments-api' || await dialog.getByRole('group', { name: 'Project' }).count()) return false;
     await dialog.getByLabel('What should it do?').fill('say Started from the phone');
     await dialog.getByRole('button', { name: 'Launch' }).tap();
     await seen(p.getByRole('complementary').getByText('Started from the phone', { exact: true }));
@@ -209,7 +209,7 @@ try {
   });
   await check('phone: the last card is not hidden by the message bar, and search opens over the filters', async () => {
     await p.locator('main').evaluate((m) => m.scrollTo(0, 1e6));
-    const last = (await p.locator('.tile, .task').last().boundingBox())!, bar = (await p.getByRole('form', { name: 'Message agents' }).boundingBox())!;
+    const last = (await p.locator('.tile, .task').last().boundingBox())!, bar = (await p.getByRole('button', { name: /^Write a message/ }).boundingBox())!;
     if (last.y + last.height > bar.y) throw new Error(`${last.y + last.height} under ${bar.y}`);
     await p.locator('main').evaluate((m) => m.scrollTo(0, 0));
     await p.getByLabel('Search agents').fill('migration');
@@ -237,6 +237,69 @@ try {
     const invites = await p.getByRole('button', { name: 'Open on phone' }).count();
     await p.getByRole('button', { name: 'More', exact: true }).tap();
     return invites === 0;
+  });
+
+  await check('phone: no field is behind the keyboard, which covers the page', async () => {
+    // Chrome has no keyboard here. So this says what Safari says when one comes: less can be seen, and the page is as high as before.
+    const height = 664, keys = 320;
+    const keyboard = (covers: number, pushed = 0) => p.evaluate(([height, top]) => {
+      const v = window.visualViewport!;
+      Object.defineProperties(v, { height: { configurable: true, value: height }, offsetTop: { configurable: true, value: top } });
+      v.dispatchEvent(new Event('resize'));
+    }, [height - covers, pushed] as const);
+    const above = async (what: string, field: Locator, pushed = 0) => {
+      await p.waitForTimeout(450);
+      const b = (await field.boundingBox())!;
+      if (b.y < pushed || b.y + b.height > height - keys + pushed) throw new Error(`${what}: from ${b.y} to ${b.y + b.height}, seen until ${height - keys + pushed}`);
+    };
+    const dialog = p.getByRole('dialog');
+    await go('payments-api');
+    const bar = p.getByRole('form', { name: 'Message agents' }).getByRole('textbox'), bubble = p.getByRole('button', { name: /^Write a message/ });
+    if (await bar.isVisible()) throw new Error('the bar is there before one writes');
+    await shot(p, 'devices-12-bubble');
+    await bubble.tap();
+    if (!(await bar.evaluate((e) => e === document.activeElement))) throw new Error('one cannot write at once');
+    await keyboard(keys);
+    await above('message bar', bar);
+    await shot(p, 'devices-12-keyboard-bar');
+    await bar.fill('Not yet');
+    await p.locator('.topbar').tap({ position: { x: 200, y: 4 } });
+    await keyboard(0);
+    // What was begun is kept, and the button says so.
+    await gone(bar);
+    await p.getByRole('button', { name: 'Write a message. Not sent yet.' }).tap();
+    if ((await bar.inputValue()) !== 'Not yet' || (await bar.boundingBox())!.height < 20) throw new Error('the message is lost');
+    await bar.fill('');
+    await p.locator('.topbar').tap({ position: { x: 200, y: 4 } });
+    await seen(bubble);
+    await p.getByRole('button', { name: 'New agent', exact: true }).tap();
+    const prompt = dialog.getByLabel('What should it do?'), task = dialog.getByLabel(/^Task optional/);
+    await prompt.focus();
+    await keyboard(keys);
+    await above('prompt', prompt);
+    await shot(p, 'devices-12-keyboard-prompt');
+    await prompt.fill('One line\n'.repeat(30));
+    await above('long prompt', prompt);
+    // To the next one, while the keyboard stays.
+    await task.evaluate((e: HTMLElement) => e.focus({ preventScroll: true }));
+    await above('task', task);
+    await keyboard(keys, 60);
+    await above('task, with the page pushed up', task, 60);
+    await prompt.fill('');
+    await keyboard(0);
+    await p.waitForTimeout(350);
+    const sheet = (await dialog.boundingBox())!;
+    if (Math.abs(sheet.y + sheet.height - height) > 1) throw new Error(`the sheet ends at ${sheet.y + sheet.height}`);
+    await dialog.getByRole('button', { name: 'Close' }).tap();
+    await p.getByRole('button', { name: /Write the migration/ }).first().tap();
+    const answer = p.getByRole('complementary').getByRole('textbox').last();
+    await answer.focus();
+    await keyboard(keys);
+    await above('conversation', answer);
+    await answer.blur();
+    // From here on it says the truth again.
+    await p.evaluate(() => { const v = window.visualViewport as unknown as Record<string, unknown>; delete v.height; delete v.offsetTop; window.visualViewport!.dispatchEvent(new Event('resize')); });
+    await p.getByRole('button', { name: 'Back' }).tap();
   });
 
   await check('phone: everything also fits on the smallest ones', async () => {

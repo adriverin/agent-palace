@@ -40,4 +40,12 @@ test('an agent that stopped at the limit of its plan, and until when', () => {
   assert.deepEqual(stop("You've hit your usage limit.", plan(100, day(29, 4)), day(29, 5)), { until: day(29, 4) }, 'also once that is over');
   assert.deepEqual(stop("You've hit your 5-hour limit · resets 2:30am", plan(100, day(29, 7, 30)), day(29, 3)), { until: day(29, 7, 30) }, 'used up again meanwhile');
   assert.deepEqual(stop("You've hit your usage limit."), { until: null });
+  const codex = (when: string) => `You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at ${when}.`;
+  assert.deepEqual(['3:27 PM', 'Dec 31st, 2026 3:27 PM', 'Jan 2nd, 2027 9:05 AM'].map((w) => stop(codex(w))?.until), [day(29, 15, 27), day(31, 15, 27), new Date(2027, 0, 2, 9, 5).getTime()], 'as Codex says it');
+  assert.deepEqual(stop(codex('3:27 PM'), { at: day(29, 15, 28), limits: [{ name: '5 hours', used: 0, resetsAt: day(29, 20, 27) }] }, day(29, 15, 30)), { until: day(29, 15, 27) }, 'a new reading does not take that back');
+  // Without a time in the text, only the readings tell.
+  const read = (used: number, at: number) => stop("You've hit your usage limit.", { at, limits: [{ name: '5 hours', used, resetsAt: day(29, 9) }] }, day(29, 5));
+  assert.deepEqual(read(0, day(29, 4, 1)), { until: day(29, 4, 1) }, 'a new reading with plenty left: it is over');
+  assert.deepEqual(read(97, day(29, 1, 11)), { until: null }, 'one that lags behind');
+  assert.deepEqual(read(0, day(29, 1)), { until: null }, 'one from before the stop');
 });

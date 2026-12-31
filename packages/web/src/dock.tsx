@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { Session } from '@acc/core';
 import { clearing, clears } from '@acc/core/finished';
 import { moveFiles, useFiles } from './attach.tsx';
@@ -7,9 +8,9 @@ import { clearable } from './clear.tsx';
 import { useCommands } from './commands.tsx';
 import { CallError, command, connection } from './connection.ts';
 import { useAgent } from './dialogs.tsx';
-import { EnginePicker, keepEngine, lastEngine, type Engine } from './engine.tsx';
+import { EnginePicker, effortStart, keepEngine, lastEngine, type Engine } from './engine.tsx';
 import { Avatar, Bubble, Hub, icons } from './icons.tsx';
-import { byTask, chatOf, chatScope, chatTarget, delivery, groups, isLead, isWorker, receivers, targetName, taskTarget, visible, type Item, type Target } from './model.ts';
+import { chatOf, chatScope, chatTarget, delivery, isLead, receivers, targetName, visible, type Item, type Target } from './model.ts';
 import { draftOf, setDraft } from './drafts.ts';
 import { Talk, talkName } from './talk.tsx';
 import { Writer } from './writer.tsx';
@@ -34,13 +35,15 @@ interface Props {
   onEmpty?: () => void;
   /** The agent whose conversation is open at the side. */
   aside: string | null;
+  /** On a phone: only a round button, until one writes. */
+  small: boolean;
 }
 
-/** Talks about the project in view, or writes to one agent, to several, or to an orchestrator, from anywhere on the page. */
-export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: Props) {
-  const { sessions, tasks, adapters, supportsChat } = useStore(), { open, lead } = useActs(), code = useCode();
+/** Talks about the project in view, or writes to an orchestrator. To agents it writes only where a button at a card, a task or a project says so. */
+export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside, small }: Props) {
+  const { sessions, adapters, supportsChat } = useStore(), { open, lead } = useActs(), code = useCode();
   const [text, setText] = useState(() => draftOf('dock'));
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState(false), [unfolded, setUnfolded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState('');
   const [problem, setProblem] = useState('');
@@ -57,7 +60,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
   /** A message that can only be sent if the user agrees to this. */
   const [unsure, setUnsure] = useState<{ message: string; note: string; clear?: string } | null>(null);
 
-  const items = [...sessions.values()], open_ = items.filter((i) => visible(i.session, 'open', '')), leads = open_.filter(isLead), workers = open_.filter(isWorker);
+  const items = [...sessions.values()], leads = items.filter((i) => visible(i.session, 'open', '') && isLead(i));
   const about = chatScope(to), chat = about === null ? undefined : chatOf(about, items);
   const chosen = about === null ? receivers(to, items) : chat ? [chat] : [], all = chosen.map((i) => ({ item: i, d: delivery(i) })), ready = all.filter((x) => x.d.how !== 'no'), not = all.flatMap((x) => (x.d.how === 'no' ? [{ item: x.item, ...x.d }] : []));
   const group = to.length === 1 && targetName(to[0]!);
@@ -72,6 +75,17 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
     keepEngine(e);
     setAgent(e.agent);
   };
+  const setEffort = async (s: Session, effort: string) => {
+    const e = { ...engine, effort }, at = adapters.find((a) => a.id === s.adapterId)?.effortFrom ?? 'agent';
+    setBusy(true); setProblem(''); setSent('');
+    setWanted({ ...e, for: s.key }); // until the agent says so itself
+    await connection.call('set_effort', { key: s.key, effort }).then(() => {
+      if (about !== null) keepEngine(e);
+      if (s.execution === 'working') setSent(`New effort ${effortStart[at]}`);
+    }, (x: Error) => setProblem(x.message));
+    setWanted(null);
+    setBusy(false);
+  };
   // What a decision is needed for is asked when it comes to that. What it waits for stands in the conversation above.
   const barred = about === null ? not : not.filter((n) => !n.ask);
   const title = about !== null ? talkName(about) : group || (chosen.length ? list(chosen.map(nameOf)) : 'Send to…');
@@ -80,7 +94,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
 
   /** What was said about the last message is not true of other receivers. */
   const change = (t: Target[]) => { setSent(''); setProblem(''); setUnsure(null); onTo(t); };
-  useEffect(() => { if (focus) { setSent(''); setProblem(''); field.current?.focus(); } }, [focus]);
+  useEffect(() => { if (focus) { setSent(''); setProblem(''); setUnfolded(true); field.current?.focus(); } }, [focus]);
   useEffect(() => {
     if (!picking) return;
     const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setPicking(false);
@@ -100,6 +114,15 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
     addEventListener('pointerdown', away);
     return () => removeEventListener('pointerdown', away);
   }, [idle, onTalk]);
+  // What went wrong, or needs an answer, is not folded away.
+  const folded = small && !unfolded && !showing && !busy && !problem && !unsure;
+  useLayoutEffect(() => { if (small && unfolded) field.current?.focus(); }, [unfolded]);
+  useEffect(() => {
+    if (!small || !unfolded) return;
+    const away = (e: PointerEvent) => !area.current?.contains(e.target as Node) && setUnfolded(false);
+    addEventListener('pointerdown', away);
+    return () => removeEventListener('pointerdown', away);
+  }, [small, unfolded]);
   /** For the agent that a message would go to. */
   const askToClear = (s: Session | undefined, message: string) => {
     if (s && clearable(s)) return setUnsure({ message, note: clearing(s), clear: s.key });
@@ -179,8 +202,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
   const only = (t: Target) => { change([t]); setPicking(false); field.current?.focus(); };
   const row = (t: Target, label: string, icon: React.ReactNode, note = '') => (
     <li key={t}>
-      <button type="button" aria-label={note ? `${label}, ${note}` : label} onClick={() => only(t)}>{icon}<span>{label}{note && <small>{note}</small>}</span></button>
-      <input type="checkbox" aria-label={`Also ${label}`} title="Write to several" checked={to.includes(t)} onChange={(e) => change(e.target.checked ? [...(about === null ? to : []), t] : to.filter((x) => x !== t))} />
+      <button type="button" aria-label={note ? `${label}, ${note}` : label} aria-current={to.includes(t)} onClick={() => only(t)}>{icon}<span>{label}{note && <small>{note}</small>}</span></button>
     </li>
   );
   const talkRow = (project: string) => (
@@ -188,14 +210,20 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
   );
   const open1 = about === null && not.length === 1 && chosen.length === 1 && not[0]!.ask ? chosen[0]! : null;
   return (
-    <div className="dock-area" ref={area} onKeyDown={(e) => {
+    <div className={`dock-area ${folded ? 'folded' : ''}`} ref={area} onKeyDown={(e) => {
       if (e.key !== 'Escape' || !(picking || showing || document.activeElement === field.current)) return;
       e.stopPropagation();
       if (picking) setPicking(false);
       else if (showing) onTalk(false);
-      else field.current?.blur();
+      else { field.current?.blur(); setUnfolded(false); }
     }}>
-    {showing && <Talk project={about} item={chat} asked={asked} agent={engine.agent} onAsk={(q) => void ask(q)} onClose={() => onTalk(false)} />}
+    {showing && <Talk project={about} item={chat} asked={asked} agent={engine.agent} onAsk={(q) => void ask(q)} onClose={() => { onTalk(false); setUnfolded(false); }} />}
+    {folded && (
+      // At once: Safari opens the keyboard only for a focus that comes from the touch itself.
+      <button type="button" className="dock-bubble" aria-label={['Write a message', hint, !nothing && 'Not sent yet.'].filter(Boolean).join('. ')} onClick={() => { flushSync(() => setUnfolded(true)); if (hint) onTalk(true); }}>
+        {about === null && chosen.length === 1 ? <Avatar session={chosen[0]!.session} size={30} /> : icons.write}{(hint || !nothing) && <span className="dot" />}
+      </button>
+    )}
     <form className="dock writer" ref={box} aria-label="Message agents" {...files.props} onSubmit={(e) => void send(e)}>
       {picking && (
         <div className="picker">
@@ -204,14 +232,6 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
             {leads.map((i) => row(i.session.key, nameOf(i), <Avatar session={i.session} size={26} />, i.session.directs ? `Directs ${i.session.directs}` : 'Directs all projects'))}
             {!leads.length && <li><button type="button" onClick={() => { setPicking(false); lead(text.trim() ? { prompt: text } : {}); }}><Hub size={26} /><span>New orchestrator<small>Directs the others for you</small></span></button></li>}
           </ul>
-          {groups(workers).map((g) => (
-            <ul key={g.project} aria-label={g.project}>
-              {row(`project:${g.project}`, `Everyone in ${g.project}`, <span className="many">{g.items.length}</span>)}
-              {byTask(g.project, g.items, tasks, [], false).filter((t) => t.name && t.items.length > 1).map((t) => row(taskTarget(g.project, t.name), targetName(taskTarget(g.project, t.name)), <span className="many">{t.items.length}</span>))}
-              {g.items.map((i) => { const d = delivery(i); return row(i.session.key, nameOf(i), <Avatar session={i.session} size={26} />, [code(i.session), d.how === 'no' ? d.why : ''].filter(Boolean).join(' · ')); })}
-            </ul>
-          ))}
-          <ul aria-label="All projects">{row('all', 'Everyone', <span className="many">{workers.length}</span>)}</ul>
         </div>
       )}
       {!picking && commands.items}
@@ -235,7 +255,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside }: P
           <button type="button" className="to" aria-haspopup="true" aria-expanded={picking} onClick={() => setPicking(!picking)} aria-label={`To: ${title}`}>
             {about !== null ? (chat ? <Avatar session={chat.session} size={24} /> : <Bubble size={24} />) : chosen.length === 1 && !group ? <Avatar session={chosen[0]!.session} size={24} /> : <span className="many">{chosen.length || icons.plus}</span>}{about === null && chosen.length === 1 && !group && <Code>{code(chosen[0]!.session)}</Code>}<span className="to-name">{title}</span>{icons.down}
           </button>
-          {can.length > 0 && <EnginePicker session={subject} agents={can} value={engine} near={near} onChoose={chooseEngine} />}
+          {can.length > 0 && <EnginePicker session={subject} agents={can} value={engine} near={near} disabled={busy} onChoose={chooseEngine} {...(subject && chosen[0]?.can.send.ok ? { onEffort: (e) => void setEffort(subject, e) } : {})} />}
           <span className="spring" />
           {chat && !beside && <IconButton className="fold" label={showing ? 'Fold the conversation' : 'Show the conversation'} aria-expanded={showing} onClick={() => onTalk(!showing)}>{icons.down}</IconButton>}
         </>} />

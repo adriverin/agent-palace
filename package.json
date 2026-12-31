@@ -26,6 +26,7 @@
     "test:live-permissions": "node scripts/live-permissions.ts",
     "test:live-switch": "node scripts/live-switch.ts",
     "test:live-models": "node scripts/live-models.ts",
+    "test:live-effort": "node scripts/live-effort.ts",
     "test:live-commands": "node scripts/live-commands.ts",
     "test:live-acp": "node scripts/live-acp-check.ts",
     "check:codex": "node scripts/check-codex-protocol.ts",

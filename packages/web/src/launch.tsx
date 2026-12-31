@@ -48,7 +48,9 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
   const [meant, mean] = useState(where && { project: where.project, cwd: first });
   /** At a desk of the campus, project and task are clear. */
   const settled = !!where?.desk;
-  const project = meant && (settled || !meant.cwd || v.cwd.trim() === meant.cwd) ? meant.project : folders.find((f) => f.project && f.cwd === v.cwd.trim())?.project;
+  /** Opened inside a project, it belongs there, whatever its folder. */
+  const inside = !!where && !where.proposed;
+  const project = meant && (inside || !meant.cwd || v.cwd.trim() === meant.cwd) ? meant.project : folders.find((f) => f.project && f.cwd === v.cwd.trim())?.project;
   const recent = folders.filter((f) => f.project).slice(0, 8);
   // The one that it was opened for can always be seen, and chosen again.
   if (where && !recent.some((r) => r.project === where.project)) recent.unshift({ cwd: first, project: where.project });
@@ -117,6 +119,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
     <Dialog title={where?.after ? 'What comes next' : 'New agent'} onClose={onClose}>
       <form ref={form} onSubmit={submit} {...files.props}>
         {where?.desk && <p className="task-path">{icons.frame}{[project || 'No project', v.task || rest].join(' › ')}<small>at the free desk</small></p>}
+        {inside && !settled && <p className="task-path">{icons.frame}{project || 'No project'}</p>}
         <AgentChoice value={agent} onChange={setAgent} />
         <div className="pair">
           <ModelField key={agent} agent={agent} value={v.model} onChange={(model) => setV({ ...v, model })} />
@@ -142,7 +145,7 @@ export function Launch({ where, onClose }: { where?: Where; onClose: () => void 
         {/* Until it starts, its card is all there is of it. */}
         {when !== 'now' && name}
         <div className="place">
-          {recent.length > 0 && !where?.after && !settled && (
+          {recent.length > 0 && !inside && (
             <fieldset className="chips">
               <legend>Project</legend>
               {recent.map((r) => <button key={r.project} type="button" aria-pressed={project === r.project} title={r.cwd} onClick={() => { mean(r); setV({ ...v, cwd: r.cwd, ...(project === r.project ? {} : { task: '' }) }); }}>{r.project || 'No project'}</button>)}

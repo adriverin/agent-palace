@@ -734,8 +734,10 @@ try {
     await gone(trail);
     await show('older');
     await button('New agent').click();
-    assert.deepEqual(await chosen(), ['older']);
+    await seen(dialog.locator('.task-path', { hasText: 'older' }));
     assert.equal((await launched(made)).project, 'older');
+    // Over all projects, it can be chosen.
+    await show();
     await button('New agent').click();
     const others = dialog.getByRole('group', { name: 'Project' });
     await others.getByRole('button', { name: 'newer', exact: true }).click();

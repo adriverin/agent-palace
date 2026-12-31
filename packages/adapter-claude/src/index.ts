@@ -76,6 +76,7 @@ const settling = 1000;
 export class ClaudeAdapter implements ProviderAdapter {
   readonly id: string;
   readonly provider = 'claude';
+  readonly effortFrom = 'step';
   readonly oneOffModel = 'Claude Haiku';
   /** Where this account keeps its conversations. */
   private home: string;

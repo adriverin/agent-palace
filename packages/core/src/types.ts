@@ -316,6 +316,8 @@ export interface ProviderAdapter {
   setModel?(nativeId: string, model: string): Promise<void>;
   /** Another level of reasoning for a session that is attached, from its next step or turn on. */
   setEffort?(nativeId: string, effort: string): Promise<void>;
+  /** From when on that holds for one that is at work. Without this, the agent itself decides. */
+  readonly effortFrom?: 'step' | 'turn';
   /** Asks the provider how much of the plan is used. It costs nothing of the plan. */
   usage?(): Promise<Usage>;
   /** The model behind `oneOff`, in words. */
