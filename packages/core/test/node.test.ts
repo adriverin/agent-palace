@@ -15,7 +15,8 @@ test('the Node of this process, and after an upgrade by Homebrew the one that to
     fs.mkdirSync(bin, { recursive: true });
     fs.mkdirSync(path.dirname(link), { recursive: true });
     fs.writeFileSync(path.join(bin, 'node'), '');
-    fs.rmSync(link, { force: true });
+    // Not `rmSync`: that of Node 24.0.0 refuses a link that leads to a folder.
+    if (fs.lstatSync(link, { throwIfNoEntry: false })) fs.unlinkSync(link);
     fs.symlinkSync(path.join('../Cellar', formula, version), link);
     return path.join(bin, 'node');
   };

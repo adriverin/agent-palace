@@ -19,7 +19,9 @@ const fails = await launch('Render in 4K', 'hang', 'Upload the video', 'codex');
 codex.emit(id(fails), { kind: 'turn_ended', outcome: 'failed', error: 'The disk is full: 12 GB are missing.' });
 codex.emit(id(fails), { kind: 'execution', execution: 'idle' });
 const limited = await launch('Translate the subtitles', 'hang', 'Upload the video', 'claude-account2'); // 05
-const reset = new Date(Date.now() + 1.5 * 3_600_000), minute = two(reset.getMinutes());
+// From the demo's own numbers: worked out again a moment later, it can be the next minute.
+if (!second.plan || typeof second.plan === 'string') throw new Error('The demo has no numbers for this account.');
+const reset = new Date(second.plan.limits.find((l) => l.used === 100)!.resetsAt!), minute = two(reset.getMinutes());
 second.emit(id(limited), { kind: 'turn_ended', outcome: 'failed', error: `You've hit your 5-hour limit · resets ${reset.getHours() % 12 || 12}:${minute}${reset.getHours() < 12 ? 'am' : 'pm'} (Europe/Zurich)` });
 second.emit(id(limited), { kind: 'execution', execution: 'idle' });
 await launch('Draw the thumbnail', 'say Three drafts are ready.'); // 06
