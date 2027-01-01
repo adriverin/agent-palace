@@ -256,7 +256,13 @@ try {
     await go('payments-api');
     const bar = p.getByRole('form', { name: 'Message agents' }).getByRole('textbox'), bubble = p.getByRole('button', { name: /^Write a message/ });
     if (await bar.isVisible()) throw new Error('the bar is there before one writes');
+    const lead = await demo.hub.launch('claude', { cwd: '', directs: 'payments-api', name: 'Lead', prompt: 'say Ready.' });
+    await bubble.locator('.badge').waitFor();
+    const [face, sign] = await bubble.locator('svg').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().width));
     await shot(p, 'devices-12-bubble');
+    if (!(sign! <= face! / 2)) throw new Error(`the sign of its state hides the orchestrator: ${sign} of ${face}`);
+    demo.hub.edit(lead, { taskState: 'done' });
+    await gone(bubble.locator('.badge'));
     await bubble.tap();
     if (!(await bar.evaluate((e) => e === document.activeElement))) throw new Error('one cannot write at once');
     await keyboard(keys);

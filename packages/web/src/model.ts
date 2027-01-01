@@ -94,6 +94,9 @@ export const storedProject = (shown: string) => (shown === noProject ? '' : show
 export const isWorker = (i: Item) => i.session.directs === null;
 /** one that directs agents, */
 export const isLead = (i: Item) => i.session.directs !== null && !i.session.chat;
+/** An orchestrator that belongs to what is in view: to this project, by its stored name, or any of them where all projects are ('').
+ *  One for all projects is not among those of a project. */
+export const leadsIn = (i: Item, scope: string) => isLead(i) && (!scope || i.session.directs === scope);
 /** or one that the user talks to in the message bar. */
 export const isChat = (i: Item) => !!i.session.chat;
 

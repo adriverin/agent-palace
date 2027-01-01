@@ -991,7 +991,8 @@ dialog h3 { font-size: 14px; font-weight: 650; margin-bottom: 8px; }
   .dock-area.folded { pointer-events: none; }
   .dock-area.folded .dock { position: absolute; inset: auto 0 0; visibility: hidden; }
   .dock-bubble { position: relative; justify-self: end; width: 54px; height: 54px; padding: 0; border-radius: 50%; pointer-events: auto; background: var(--surface); color: var(--text); box-shadow: var(--floating); }
-  .dock-bubble svg { width: 24px; height: 24px; }
+  /* Not the sign of a state on an orchestrator, which has a size of its own. */
+  .dock-bubble > svg { width: 24px; height: 24px; }
   .dock-bubble .dot { position: absolute; right: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--surface); background: light-dark(#a85400, #ffb765); }
   .talk { max-height: calc(var(--screen, 100dvh) - 150px); }
   /* There is no room for both, and its state matters more. */

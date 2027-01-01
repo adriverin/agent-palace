@@ -58,7 +58,7 @@ try {
     assert.equal(await over.count(), 0);
   });
 
-  await check('the card stays while the pointer is on its way to it and on it, and marks as done with a way back', async () => {
+  await check('the card stays while the pointer is on its way to it and on it; it goes once the agent is marked as done, with a way back', async () => {
     const p = await to(keys.finished), card = about('Find the refund rounding bug');
     await point(p);
     await seen(card);
@@ -68,14 +68,25 @@ try {
     await wait(900);
     await done.click();
     await until(() => session(keys.finished).taskState === 'done');
-    await seen(card.getByText('Done', { exact: true }));
+    // At once, although the pointer has not moved.
+    await gone(over);
+    const undo = page.locator('.campus-notice').getByRole('button', { name: 'Undo' });
+    await seen(undo);
     await shot('card-done');
-    // The pointer may leave, and there is still time to take it back.
-    await page.mouse.move(700, 20);
-    await wait(1200);
-    await card.getByRole('button', { name: 'Undo' }).click();
+    // The next one can be pointed at straight away.
+    const next = await to(keys.working);
+    await point(next);
+    await seen(over);
+    await away();
+    demo.hub.edit(keys.finished, { taskState: 'needs_review' });
+    await gone(undo);
+    await point(await to(keys.finished));
+    await done.click();
+    await undo.click();
     await until(() => session(keys.finished).taskState === 'needs_review');
-    await seen(card.getByRole('button', { name: 'Mark as done' }));
+    await gone(undo);
+    await point(await to(keys.finished));
+    await seen(done);
     await away();
   });
 

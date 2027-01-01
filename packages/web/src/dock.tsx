@@ -10,7 +10,7 @@ import { CallError, command, connection } from './connection.ts';
 import { useAgent } from './dialogs.tsx';
 import { EnginePicker, effortStart, type Engine } from './engine.tsx';
 import { Avatar, Bubble, Hub, icons } from './icons.tsx';
-import { chatOf, chatScope, chatTarget, delivery, isLead, receivers, targetName, visible, type Item, type Target } from './model.ts';
+import { chatOf, chatScope, chatTarget, delivery, leadsIn, receivers, targetName, visible, type Item, type Target } from './model.ts';
 import { draftOf, setDraft } from './drafts.ts';
 import { Talk, talkName } from './talk.tsx';
 import { Writer } from './writer.tsx';
@@ -60,7 +60,7 @@ export function Dock({ to, onTo, focus, scope, talk, onTalk, onEmpty, aside, sma
   /** A message that can only be sent if the user agrees to this. */
   const [unsure, setUnsure] = useState<{ message: string; note: string; clear?: string } | null>(null);
 
-  const items = [...sessions.values()], leads = items.filter((i) => visible(i.session, 'open', '') && isLead(i));
+  const items = [...sessions.values()], leads = items.filter((i) => visible(i.session, 'open', '') && leadsIn(i, scope));
   const about = chatScope(to), chat = about === null ? undefined : chatOf(about, items);
   const chosen = about === null ? receivers(to, items) : chat ? [chat] : [], all = chosen.map((i) => ({ item: i, d: delivery(i) })), ready = all.filter((x) => x.d.how !== 'no'), not = all.flatMap((x) => (x.d.how === 'no' ? [{ item: x.item, ...x.d }] : []));
   const group = to.length === 1 && targetName(to[0]!);

@@ -30,6 +30,8 @@ export interface CardProps {
   enter: (town: string) => void;
   addTask: (project: string) => void;
   addAgent: (building: string) => void;
+  /** This agent was marked as done here. As it was before. */
+  onDone: (was: Session) => void;
 }
 
 export function HoverCard(p: CardProps) {
@@ -60,7 +62,7 @@ const Fact = ({ name, note, children }: { name: string; note?: ReactNode; childr
 export const Tally = ({ counts }: { counts: Counts }) => <p className="legend">{counted(counts).map(({ kind, says }) => <span key={kind}><Sign tone={kind} size={15} />{says}</span>)}</p>;
 
 /** So long "Undo" stays when the pointer has left. */
-const regret = 6000;
+export const regret = 6000;
 /** Marks sessions as done, and can take that back: each then has the state that it had. */
 function useDone() {
   const act = useAction(), [was, setWas] = useState<{ key: string; state: TaskState }[] | null>(null), [fresh, setFresh] = useState(false);
@@ -77,10 +79,13 @@ function useDone() {
   };
 }
 
-function Agent({ item, finger, close, open }: CardProps & { item: Item }) {
-  const { session: s, can } = item, state = useStore(), now = useNow(), acts = useActs(), { run, busy, error, setError } = useAction(), marks = useDone();
+function Agent({ item, finger, close, open, onDone }: CardProps & { item: Item }) {
+  const { session: s, can } = item, state = useStore(), now = useNow(), acts = useActs(), { run, busy, error, setError } = useAction(), [marked, setMarked] = useState(false);
   const at = standing(s, state, now), brief = briefOf(s, state.briefs), steps = progress(s), name = s.name || 'Untitled', working = s.connection === 'live' && s.execution === 'working';
   const call = (method: string, params: object = {}) => () => void run(() => connection.call(method, { key: s.key, ...params }));
+  // The card goes, so that the pointer is free for the next agent. In an effect, because by then another card can be open, and that one stays.
+  useEffect(() => { if (marked) close(); }, [marked]);
+  const done = () => void run(() => connection.call('edit', { key: s.key, taskState: 'done' })).then((ok) => { if (ok) { onDone(s); setMarked(true); } });
   // What waits for the user, exactly as under Notifications: with all that would be allowed. What comes after it has a card of its own.
   const asks = [...state.inbox.values()].filter((i) => i.sessionKey === s.key && i.kind !== 'finished' && i.kind !== 'next').sort((a, b) => a.openedAt - b.openedAt);
   const running = s.connection === 'live' && ['working', 'waiting_permission', 'waiting_input'].includes(s.execution) && s.evidence === 'observed';
@@ -88,12 +93,12 @@ function Agent({ item, finger, close, open }: CardProps & { item: Item }) {
   const asked = s.prompt || goal(s, onBoard(s.key, state.boards, state.boardTasks), brief), told = brief && (brief.body.text || [brief.body.goal, brief.body.progress].filter(Boolean).join(' '));
   const last = working ? plainStep(s.activity) : s.lastTurn?.error || s.said || plainStep(s.activity), write = delivery(item).how !== 'no' && !over;
   return (
-    <Card name={name} finger={finger} close={close} sign={<Avatar session={s} size={34} />} error={<Problem onClose={() => { setError(''); marks.setError(''); }}>{error || marks.error}</Problem>}
+    <Card name={name} finger={finger} close={close} sign={<Avatar session={s} size={34} />} error={<Problem onClose={() => setError('')}>{error}</Problem>}
       title={<div className="row"><Code>{shortName(s, state)}</Code><Name value={name} what="the agent" onSave={(name) => connection.call('edit', { key: s.key, name })} /></div>}
       state={<span className={`status ${at.kind}`} title={at.why}><span>{inWords(at)}</span>{at.time && <span className="time">{at.time}</span>}</span>}
       foot={<>
-        {over ? <button data-stay={marks.fresh ? '' : undefined} disabled={marks.busy} onClick={marks.was ? marks.undo : call('edit', { taskState: 'active' })}>{marks.was ? 'Undo' : 'Reopen'}</button>
-          : <button className={at.kind === 'good' ? 'primary' : ''} disabled={marks.busy} onClick={() => marks.done([s])}>{icons.check}Mark as done</button>}
+        {over ? <button disabled={busy} onClick={call('edit', { taskState: 'active' })}>Reopen</button>
+          : <button className={at.kind === 'good' ? 'primary' : ''} disabled={busy} onClick={done}>{icons.check}Mark as done</button>}
         {running && can.interrupt.ok && <button disabled={busy} onClick={call('interrupt')}>{icons.stop}Interrupt</button>}
         {stopped && <button disabled={busy} title={`Sends “${goOn}”`} onClick={call('send', { text: goOn })}>{icons.play}Go on</button>}
         {write && <IconButton label={`Write to ${name}`} onClick={() => { close(); acts.write([s.key]); }}>{icons.write}</IconButton>}

@@ -14,7 +14,7 @@ import { Hub, icons } from './icons.tsx';
 import { Inbox } from './inbox.tsx';
 import { Launch } from './launch.tsx';
 import { Limits } from './limits.tsx';
-import { chatScope, chatTarget, isLead, isWorker, projectOf, sortInbox, storedProject, type Item, type Target } from './model.ts';
+import { chatScope, chatTarget, isLead, isWorker, leadsIn, projectOf, sortInbox, storedProject, type Item, type Target } from './model.ts';
 import { More } from './more.tsx';
 import { NewProject } from './new-project.tsx';
 import { ThenSheet } from './next.tsx';
@@ -96,13 +96,19 @@ export function App() {
   now.current = { ...place, talk };
   /** The message bar talks about what is in view. But a message that was begun, or a conversation that is open, stays with whom it is for while the character goes elsewhere. */
   const pinned = useRef(false), chosen = useRef(false), usually = useRef<Target[]>([]);
+  /** Whom the bar writes to once this project is in view: not its conversation about another one, nor an orchestrator of another one. */
+  const keep = (t: Target[] | null, name: string | null) => {
+    if (!t || chatScope(t) !== null) return null;
+    const { sessions } = connection.getState(), scope = storedProject(name ?? '');
+    return !begun('dock') && t.some((k) => { const i = sessions.get(k); return !!i && isLead(i) && !leadsIn(i, scope); }) ? null : t;
+  };
   const go = useCallback((name: string | null) => {
     if (name !== null) localStorage.setItem('acc-project', name);
     pinned.current = false;
     move({ project: name, agent: null });
     // The bar talks about what is in view.
     setTalk(false);
-    setTo((t) => (t && chatScope(t) !== null ? null : t));
+    setTo((t) => keep(t, name));
   }, [move]);
   const open = useCallback((key: string | null, show: Tab = 'conversation', aside = false) => {
     const { sessions, planned } = connection.getState(), i = key ? sessions.get(key) : undefined, later = key ? planned.get(key) : undefined, s = i?.session, at = now.current.project;
@@ -135,7 +141,7 @@ export function App() {
   const travel = useCallback((name: string | null, instead = false) => {
     if (name === now.current.project) return;
     if (name !== null) localStorage.setItem('acc-project', name);
-    if (!now.current.talk && !begun('dock')) setTo((t) => (t && chatScope(t) !== null ? null : t));
+    if (!now.current.talk && !begun('dock')) setTo((t) => keep(t, name));
     else if (!chosen.current) { pinned.current = true; setTo(usually.current); }
     move({ project: name, agent: now.current.agent }, instead);
   }, [move]);
@@ -199,7 +205,7 @@ export function App() {
   if (state.link === 'locked') return <Door />;
   const item = selected ? state.sessions.get(selected) : undefined, card = selected && !item ? state.planned.get(selected) : undefined, opened = !!(item || card), away = state.link !== 'online', done = () => setSheet(null);
   // Until someone is chosen, a message is about what is in view. An orchestrator for that gets it, if there is one.
-  const scope = storedProject(project ?? ''), directs = (i: Item) => i.session.directs === scope || !i.session.directs || !state.supportsChat;
+  const scope = storedProject(project ?? ''), directs = (i: Item) => i.session.directs === scope || !state.supportsChat;
   const lead = [...state.sessions.values()].filter((i) => isLead(i) && directs(i) && i.session.taskState !== 'done').sort((a, b) => b.session.lastEventAt - a.session.lastEventAt)[0];
   const usual = lead ? [lead.session.key] : state.supportsChat ? [chatTarget(scope)] : [];
   const receivers = to?.filter((t) => t === 'all' || /^(project|task|chat):/.test(t) || state.sessions.has(t)) ?? [];

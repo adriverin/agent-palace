@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyEvent, newSession, type AgentEventBody, type InboxItem, type Session } from '@acc/core';
 import type { Abilities, AgentBrief, Board, Brief, Link, Planned, Task, TaskRef } from '@acc/daemon/hub';
-import { agentName, ago, bucket, byDay, byTask, chatOf, chatScope, chatTarget, columnOf, compose, delivery, dependencies, duration, findProjects, goal, groups, handing, inOrder, isChat, isLead, isWorker, matching, modelGroups, modelName, moveTo, news, onBoard, plainStep, plannedNeeds, plannedRule, plannedStatus, progress, projectFolders, projectTabs, receivers, repeats, shortName, sortInbox, status, successors, targetName, taskKey, taskTarget, typedCommand, visible, visiblePlan, workOn, type Filter } from '../src/model.ts';
+import { agentName, ago, bucket, byDay, byTask, chatOf, chatScope, chatTarget, columnOf, compose, delivery, dependencies, duration, findProjects, goal, groups, handing, inOrder, isChat, isLead, isWorker, leadsIn, matching, modelGroups, modelName, moveTo, news, onBoard, plainStep, plannedNeeds, plannedRule, plannedStatus, progress, projectFolders, projectTabs, receivers, repeats, shortName, sortInbox, status, successors, targetName, taskKey, taskTarget, typedCommand, visible, visiblePlan, workOn, type Filter } from '../src/model.ts';
 
 const make = (over: Partial<Session> = {}): Session => ({ ...newSession('codex', 'n', 'app', 0), connection: 'live', attached: true, sinceExact: true, execution: 'idle', ...over });
 const yes = { ok: true } as const, no = { ok: false, why: 'open elsewhere' } as const;
@@ -268,6 +268,13 @@ test('the conversation about a project counts as no agent, and only the open one
   assert.deepEqual(receivers(['all', 'project:shop'], all), [worker]);
   assert.deepEqual([chatScope([chatTarget('shop')]), chatScope([chatTarget('')]), chatScope(['all']), chatScope([])], ['shop', '', null, null]);
   assert.equal(status(make({ chat: true, directs: 'shop', taskState: 'needs_review' }), 0).label, 'Answered');
+});
+
+test('a project has its own orchestrators, and all of them are where all projects are', () => {
+  const on = (key: string, over: Partial<Session>) => ({ session: make({ key, ...over }), can: can({}) });
+  const all = [on('shop', { directs: 'shop' }), on('site', { directs: 'site' }), on('whole', { directs: '' }), on('chat', { directs: 'shop', chat: true }), on('worker', { project: 'shop' })];
+  const names = (scope: string) => all.filter((i) => leadsIn(i, scope)).map((i) => i.session.key);
+  assert.deepEqual([names('shop'), names('other'), names('')], [['shop'], [], ['shop', 'site', 'whole']]);
 });
 
 test('the default task stands last, and is only there when something is in it', () => {

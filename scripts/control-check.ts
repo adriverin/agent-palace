@@ -337,6 +337,26 @@ try {
     await page.keyboard.press('Escape');
     return right;
   });
+  await check('the message bar: in a project only its own orchestrators, also after one of another was chosen', async () => {
+    const offered = async () => { await to.click(); const all = await dock.locator('.picker').getByRole('list', { name: 'Orchestrators' }).getByRole('button').allInnerTexts(); await page.keyboard.press('Escape'); return all.map((t) => t.split('\n')[0]).join(); };
+    const launch = (directs: string, name: string) => demo.hub.launch('claude', { cwd: '', directs, name, prompt: 'say Ready.' });
+    const mine = await launch('shop', 'Lead of shop');
+    await show('shop');
+    await dock.getByRole('button', { name: 'To: Lead of shop' }).waitFor();
+    const inShop = await offered();
+    await show();
+    const inAll = await offered();
+    // Chosen where all are, and then another project comes into view.
+    await to.click();
+    await dock.locator('.picker').getByRole('button', { name: /^Orchestrator,/ }).click();
+    await show('shop');
+    await dock.getByRole('button', { name: 'To: Lead of shop' }).waitFor();
+    demo.hub.edit(mine, { taskState: 'done' });
+    await dock.getByRole('button', { name: 'To: shop' }).waitFor();
+    const none = await offered();
+    await show();
+    if (inShop !== 'Lead of shop' || inAll.split(',').sort().join() !== 'Lead of shop,Orchestrator' || none !== 'New orchestrator') throw new Error([inShop, inAll, none].join(' | '));
+  });
   await check('on the canvas, a line leads from it to those it directed', async () => {
     await show('shop');
     await page.locator('.react-flow__edge-path.lead').first().waitFor({ state: 'attached' });

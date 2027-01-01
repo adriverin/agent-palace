@@ -6,10 +6,11 @@ import { ahead } from '@acc/campus/engine/reach';
 import type { Engine, Level, Target, Viewpoint, Where } from '@acc/campus/engine/types';
 import type { Scene } from '@acc/campus/scene';
 import { castle, theMap, townId, type Rect, type World } from '@acc/campus/world';
+import type { Session } from '@acc/core';
 import { Code, IconButton, Problem, useAction, useActs, useMedia } from './bits.tsx';
-import { command } from './connection.ts';
+import { command, connection } from './connection.ts';
 import { details, directory, find, isOpen, kindFor, nearestTown, nextOf, projectIn, type Result } from './campus-lookup.ts';
-import { HoverCard } from './campus-cards.tsx';
+import { HoverCard, regret } from './campus-cards.tsx';
 import { KeysAndSigns } from './guide.tsx';
 import { hide } from './campus-hidden.tsx';
 import { Hover, type Aim, type Pointing } from './campus-hover.tsx';
@@ -241,11 +242,20 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
     else if (was.place !== world.place || here) setClosed('');
     stood.current = { place: world.place, id: here?.id, name: here ? names(here.id) || here.name : '' };
   }, [world, here?.id]);
+  // The card of an agent closes when it is marked as done there. The way back is here, out of the way of the next one.
+  const [marked, setMarked] = useState<Session | null>(null);
+  useEffect(() => {
+    if (!marked) return;
+    const t = setTimeout(() => setMarked(null), regret);
+    return () => clearTimeout(t);
+  }, [marked]);
+  const undo = (s: Session) => void hiding.run(async () => { await connection.call('edit', { key: s.key, taskState: s.taskState }); setMarked((now) => (now === s ? null : now)); });
   const gone = asked?.hidden && !asked.closed ? asked : undefined;
-  const notice: { says: string; does?: string; run?: () => void } | null = gone ? { says: `${projectOf(gone)} is hidden from the campus.`, does: 'Show', run: () => void hiding.run(() => hide([gone.id], false)) }
+  const notice: { says: string; does?: string; run?: () => void } | null = marked ? { says: `${marked.name || 'Untitled'} is done.`, does: 'Undo', run: () => undo(marked) }
+    : gone ? { says: `${projectOf(gone)} is hidden from the campus.`, does: 'Show', run: () => void hiding.run(() => hide([gone.id], false)) }
     : late !== null && late === absent ? { says: `Nothing is open in ${absent}, so it has no town.`, does: 'New task', run: () => addTask(storedProject(absent)) }
     : closed ? { says: `All agents in “${closed}” are done, so its building has closed.` } : null;
-  const dismiss = () => { setClosed(''); if (absent !== null) leave(null, true); focus(); };
+  const dismiss = () => { if (marked) { setMarked(null); return focus(); } setClosed(''); if (absent !== null) leave(null, true); focus(); };
 
   return <>
     <div className="campus-hud">
@@ -269,7 +279,7 @@ export function Controls({ bar, engine, pointing, world, frame, view, near, wher
       {hiding.error && <div className="campus-notice"><Problem onClose={() => hiding.setError('')}>{hiding.error}</Problem></div>}
     </div>
     <Hover engine={engine} pointing={pointing} place={world.place} focus={focus}>
-      {(target, shut, finger) => <HoverCard target={target} frame={frame} finger={finger} close={shut} open={talk} look={look} enter={(id) => leave(projectIn(config, id))} addTask={addTask} addAgent={addAgent} />}
+      {(target, shut, finger) => <HoverCard target={target} frame={frame} finger={finger} close={shut} open={talk} look={look} enter={(id) => leave(projectIn(config, id))} addTask={addTask} addAgent={addAgent} onDone={setMarked} />}
     </Hover>
     {bar && createPortal(
       <div className="campus-actions">
